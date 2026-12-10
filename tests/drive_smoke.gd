@@ -947,38 +947,92 @@ func check_stage4() -> void:
 		game.simulate(DT, not late_brake, false, late_brake, 0.0, 0.0)
 		await physics_frame
 	check(game.state == Game.State.CRASHED and game.s4_granny_active and not game.s4_no_yield_fail and game.driver.active_view == 1, "braking too late (0.90 s delay) at full speed still hits the jaywalking granny")
-	# 4. Prompt emergency braking (0.50 s delay) stops safely before granny, waits for her to cross, and clears to menu
+	# 3b. Global hazard toggle blinks lamps, resets cleanly, and bundled font covers indicator glyphs
+	game.begin(3)
+	await physics_frame
+	game.toggle_hazards()
+	var hazard_on_lit: bool = game.driver.hazards_on and game.driver.hazard_lit and game.hud.hazard_ui_state == 2
+	var glyphs_ok: bool = game.hud.bold.has_char(0x25B2) and game.hud.bold.has_char(0x25B3) and game.hud.bold.has_char(0x25C0) and game.hud.bold.has_char(0x25B6)
+	game.driver.update_hazards(0.42)
+	var hazard_off_beat: bool = game.driver.hazards_on and not game.driver.hazard_lit
+	game.toggle_hazards()
+	check(hazard_on_lit and hazard_off_beat and not game.driver.hazards_on and glyphs_ok, "hazard lights toggle on/off with blinking cycle and supported HUD glyphs")
+	# 4a. Prompt emergency braking (0.50 s delay) WITHOUT hazard lights causes a trailing rear-end crash
 	game.begin(3)
 	game.change_view(0)
 	await physics_frame
 	trigger_at = -1.0
+	while game.state == Game.State.DRIVING and game.elapsed < 20.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var should_brake := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.50 and not game.s4_granny_cleared
+		game.simulate(DT, not should_brake, false, should_brake, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s4_tail_attacking and not game.s4_stale_hazard_fail and game.driver.active_view == 1, "emergency braking on stage 4 without turning on hazard lights (F) gets rear-ended in 3rd-person")
+	# 4b. Leaving hazard lights on since spawn does NOT bypass the emergency-brake warning
+	game.begin(3)
+	await physics_frame
+	game.toggle_hazards()
+	trigger_at = -1.0
+	while game.state == Game.State.DRIVING and game.elapsed < 20.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var should_brake := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.50 and not game.s4_granny_cleared
+		game.simulate(DT, not should_brake, false, should_brake, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s4_tail_attacking and game.s4_stale_hazard_fail, "leaving hazard lights permanently on from spawn still triggers a rear-end crash on emergency brake")
+	# 4c. Prompt emergency braking (0.50 s delay) WITH hazard lights (0.35 s into braking) halts tail car safely and clears to menu
+	game.begin(3)
+	game.change_view(0)
+	await physics_frame
+	trigger_at = -1.0
+	var pressed_hazard := false
 	var min_bumper_gap := INF
 	var limb_swung := false
 	while game.state == Game.State.DRIVING and game.elapsed < 30.0:
 		if trigger_at < 0.0 and game.s4_granny_active:
 			trigger_at = game.elapsed
 		var should_brake := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.50 and not game.s4_granny_cleared
+		if should_brake and not pressed_hazard and game.elapsed - trigger_at >= 0.85:
+			game.toggle_hazards()
+			pressed_hazard = true
 		game.simulate(DT, not should_brake, false, should_brake, 0.0, 0.0)
 		if game.s4_granny_active and not game.s4_granny_cleared:
 			min_bumper_gap = minf(min_bumper_gap, (game.driver.position.z - game.Driver.HALF_LENGTH) - game.s4_granny_z)
 			if absf(game.s4_granny_limbs[2].rotation.x) > 0.70:
 				limb_swung = true
 		await physics_frame
-	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"speed" and game.s4_yielded and game.s4_granny_cleared and limb_swung and min_bumper_gap > 0.5, "prompt Space braking (0.50 s delay) yields cleanly to power-walking granny (min gap %.2f m) and clears stage 4" % min_bumper_gap)
+	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"speed" and game.s4_hazard_warned and game.s4_yielded and game.s4_granny_cleared and limb_swung and min_bumper_gap > 0.5, "prompt Space braking with hazard lights (F) yields cleanly to granny (min gap %.2f m) and halts tail car to clear stage 4" % min_bumper_gap)
 	game.primary()
 	check(game.state == Game.State.MENU, "clearing stage 4 returns to menu via primary action")
-	# 5. Slow defensive cruise (< trigger speed) triggers fallback granny at the final gap and yields comfortably to clear
+	# 5a. Slow defensive cruise (< trigger speed) triggers fallback granny and gets rear-ended without hazard lights
 	game.begin(3)
 	await physics_frame
 	trigger_at = -1.0
-	while game.state == Game.State.DRIVING and game.elapsed < 45.0:
+	while game.state == Game.State.DRIVING and game.elapsed < 40.0:
 		if trigger_at < 0.0 and game.s4_granny_active:
 			trigger_at = game.elapsed
 		var wait_granny := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.65 and not game.s4_granny_cleared
 		var gas := not wait_granny and game.driver.speed < 9.0
 		game.simulate(DT, gas, false, wait_granny, 0.0, 0.0)
 		await physics_frame
-	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"fallback" and game.s4_yielded, "slow defensive driving triggers the final-gap fallback granny and clears easily after stopping")
+	check(game.state == Game.State.CRASHED and game.s4_granny_mode == &"fallback" and game.s4_tail_attacking, "slow defensive stop for the fallback granny without hazard lights still causes a rear-end collision")
+	# 5b. Slow defensive cruise (< trigger speed) triggers fallback granny, flashes hazards (F), and clears comfortably
+	game.begin(3)
+	await physics_frame
+	trigger_at = -1.0
+	pressed_hazard = false
+	while game.state == Game.State.DRIVING and game.elapsed < 45.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var wait_granny := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.65 and not game.s4_granny_cleared
+		if wait_granny and not pressed_hazard:
+			game.toggle_hazards()
+			pressed_hazard = true
+		var gas := not wait_granny and game.driver.speed < 9.0
+		game.simulate(DT, gas, false, wait_granny, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"fallback" and game.s4_hazard_warned and game.s4_yielded, "slow defensive driving with hazard lights (F) clears the final-gap fallback granny safely")
 	# 6. Rolling past the crossing line without coming to a yield stop fails cleanly
 	game.begin(3)
 	await physics_frame

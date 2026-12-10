@@ -5,6 +5,7 @@ signal primary_pressed
 signal menu_pressed
 signal pause_pressed
 signal camera_pressed
+signal hazard_pressed
 
 const Street = preload("res://scripts/street.gd")
 const INK := Color("#182d30")
@@ -228,6 +229,9 @@ var bold: Font = preload("res://fonts/Pretendard-Bold.woff2")
 var normal: Font = preload("res://fonts/Pretendard-Regular.woff2")
 var speed_label: Label
 var camera_button: Button
+var hazard_button: Button
+var hazard_bar: ColorRect
+var hazard_ui_state := -1
 var objective_label: Label
 var hint_label: Label
 var distance_label: Label
@@ -242,6 +246,9 @@ func _ready() -> void:
 func clear() -> void:
 	speed_label = null
 	camera_button = null
+	hazard_button = null
+	hazard_bar = null
+	hazard_ui_state = -1
 	objective_label = null
 	hint_label = null
 	distance_label = null
@@ -362,22 +369,37 @@ func show_drive(stage: int, show_intro := true) -> void:
 	pin(camera_button, Vector2(1, 0), Vector2(-255, 23))
 	var pause := button(root, "Ⅱ", Vector2.ZERO, Vector2(57, 42), pause_pressed.emit)
 	pin(pause, Vector2(1, 0), Vector2(-80, 23))
+	var hazard_card := plate(root, Vector2.ZERO, Vector2(106, 71), PANEL)
+	pin(hazard_card, Vector2.ONE, Vector2(-287, -94))
+	hazard_bar = plate(hazard_card, Vector2.ZERO, Vector2(106, 4), Color("#46595b"))
+	hazard_button = button(hazard_card, "F  △\n비상등", Vector2(6, 10), Vector2(94, 55), hazard_pressed.emit)
+	hazard_button.add_theme_font_size_override("font_size", 15)
 	var meter := plate(root, Vector2.ZERO, Vector2(147, 71), PANEL)
 	pin(meter, Vector2.ONE, Vector2(-171, -94))
 	speed_label = label(meter, "0", Vector2(10, 4), Vector2(72, 60), 39, WHITE, true)
 	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	label(meter, "km/h", Vector2(88, 28), Vector2(52, 28), 16, MINT, true)
-	var keys := plate(root, Vector2.ZERO, Vector2(639, 43), PANEL)
+	var keys := plate(root, Vector2.ZERO, Vector2(736, 43), PANEL)
 	pin(keys, Vector2(0, 1), Vector2(24, -66))
-	label(keys, "WASD / 방향키  운전     Space  제동     Q·E  좌우 보기     C  시점     R  재시작", Vector2(14, 3), Vector2(613, 36), 15, WHITE, true)
+	label(keys, "WASD / 방향키  운전    Space  제동    F  비상등    Q·E  좌우 보기    C  시점    R  재시작", Vector2(14, 3), Vector2(710, 36), 15, WHITE, true)
 
-func update_drive(speed: float, view_name: String, objective: String, hint: String, remaining_meters: float) -> void:
+func update_drive(speed: float, view_name: String, objective: String, hint: String, remaining_meters: float, hazards_on := false, hazard_lit := false) -> void:
 	if speed_label:
 		speed_label.text = str(roundi(absf(speed)*3.6))
 		camera_button.text = "C    " + view_name
 		objective_label.text = objective
 		hint_label.text = hint
 		distance_label.text = "%d m" % roundi(maxf(0.0, remaining_meters))
+		if hazard_button:
+			var next_state := (2 if hazard_lit else 1) if hazards_on else 0
+			if next_state != hazard_ui_state:
+				hazard_ui_state = next_state
+				hazard_button.text = ("◀ ▲ ▶\n비상등 ON" if hazard_lit else "△\n비상등 ON") if hazards_on else "F  △\n비상등"
+				var btn_tint := Color("#d96b1f") if hazard_lit else (Color("#5a371a") if hazards_on else Color("#24393b"))
+				hazard_button.add_theme_stylebox_override("normal", style(btn_tint))
+				hazard_button.add_theme_stylebox_override("hover", style(btn_tint.lightened(0.11)))
+				hazard_button.add_theme_stylebox_override("pressed", style(btn_tint.darkened(0.08)))
+				hazard_bar.color = Color("#ffbd3d") if hazard_lit else (Color("#8f5522") if hazards_on else Color("#46595b"))
 
 func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: Vector3, cross_z: float, goal_pos: Vector3, signal_red: bool, used_right_lane: bool, clock: float) -> void:
 	if minimap:

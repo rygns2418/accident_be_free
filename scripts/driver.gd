@@ -25,6 +25,12 @@ var exterior := Node3D.new()
 var cockpit := Node3D.new()
 var camera := Camera3D.new()
 var lamps: Array[MeshInstance3D]
+var hazard_lamps: Array[MeshInstance3D] = []
+var dash_hazard_lamps: Array[MeshInstance3D] = []
+var hazard_switch_mesh: MeshInstance3D
+var hazards_on := false
+var hazard_timer := 0.0
+var hazard_lit := false
 var headlights: Array[SpotLight3D] = []
 var headlight_glows: Array[MeshInstance3D] = []
 var steering_wheel := Node3D.new()
@@ -62,6 +68,8 @@ func _ready() -> void:
 		glow.material_override = Art.emissive(Color("#fff2cc"), 2.2)
 		glow.visible = false
 		headlight_glows.append(glow)
+		hazard_lamps.append(Art.box(exterior, Vector3(side * 0.85, 0.77, -2.04), Vector3(0.18, 0.14, 0.08), Color("#5c4116")))
+		hazard_lamps.append(Art.box(exterior, Vector3(side * 0.85, 0.76, 2.05), Vector3(0.18, 0.14, 0.08), Color("#5c4116")))
 	add_child(cockpit)
 	make_cockpit()
 	# The mirror cameras render the street layer, excluding their own fittings.
@@ -95,6 +103,9 @@ func make_cockpit() -> void:
 	steering_wheel.add_child(rim)
 	Art.box(steering_wheel, Vector3.ZERO, Vector3(0.34, 0.066, 0.05), trim)
 	Art.box(steering_wheel, Vector3(0, -0.065, 0), Vector3(0.05, 0.14, 0.045), trim)
+	for side: float in [-1.0, 1.0]:
+		dash_hazard_lamps.append(Art.box(cockpit, Vector3(-0.36 + side * 0.19, 1.072, -0.78), Vector3(0.068, 0.022, 0.026), Color("#2f3c38")))
+	hazard_switch_mesh = Art.box(cockpit, Vector3(0.14, 1.072, -0.78), Vector3(0.078, 0.026, 0.026), Color("#6e2424"))
 
 func make_mirror(side: float, trim: Color) -> void:
 	var mount := Node3D.new()
@@ -141,6 +152,33 @@ func set_headlights(enabled: bool) -> void:
 	for glow in headlight_glows:
 		glow.visible = enabled
 
+func set_hazards(enabled: bool) -> void:
+	hazards_on = enabled
+	hazard_timer = 0.0
+	apply_hazard_visuals(enabled)
+
+func toggle_hazards() -> void:
+	set_hazards(not hazards_on)
+
+func update_hazards(dt: float) -> void:
+	if not hazards_on:
+		return
+	hazard_timer += dt
+	var lit := fmod(hazard_timer, 0.76) < 0.38
+	if lit != hazard_lit:
+		apply_hazard_visuals(lit)
+
+func apply_hazard_visuals(lit: bool) -> void:
+	hazard_lit = lit
+	var ext_mat := Art.emissive(Color("#ffab1f"), 2.3) if lit else Art.material(Color("#5c4116"))
+	for lamp in hazard_lamps:
+		lamp.material_override = ext_mat
+	var dash_mat := Art.emissive(Color("#ffb020"), 2.4) if lit else Art.material(Color("#2f3c38"))
+	for lamp in dash_hazard_lamps:
+		lamp.material_override = dash_mat
+	if hazard_switch_mesh:
+		hazard_switch_mesh.material_override = Art.emissive(Color("#ff3c30"), 2.1) if lit else (Art.material(Color("#a8322a")) if hazards_on else Art.material(Color("#6e2424")))
+
 func set_view(index: int) -> void:
 	view = posmod(index, CAMERA_NAMES.size())
 	look_yaw = 0.0
@@ -160,6 +198,7 @@ func configure_camera(index: int) -> void:
 
 # Sweep against the actual scene for both translation and a proposed steering angle.
 func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) -> KinematicCollision3D:
+	update_hazards(dt)
 	var old_speed := speed
 	if brake:
 		speed = move_toward(speed, 0, BRAKE_DECELERATION * dt)
@@ -207,8 +246,11 @@ func show_crash_view(collider: Object) -> void:
 	if vehicle_hit:
 		var other_pos: Vector3 = collider.global_position
 		focus = global_position.lerp(other_pos, 0.38) + Vector3.UP * 0.9
-		var side_bias := -clampf(to_local(other_pos).x, -1.0, 1.0) * 1.8
-		offset = Vector3(side_bias, 5.2, 8.8)
+		var local_other := to_local(other_pos)
+		var side_bias := -clampf(local_other.x, -1.0, 1.0) * 1.8
+		if absf(side_bias) < 0.8 and local_other.z > 2.0:
+			side_bias = -2.8
+		offset = Vector3(side_bias, 5.2, 9.6 if local_other.z > 2.0 else 8.8)
 	var dest := global_position + offset.rotated(Vector3.UP, rotation.y)
 	var query := PhysicsRayQueryParameters3D.create(focus, dest, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)

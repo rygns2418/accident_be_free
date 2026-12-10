@@ -44,6 +44,7 @@ const S4_TRIGGER_SPEED := 13.4
 const S4_GRANNY_START_X := 4.88
 const S4_GRANNY_CLEAR_X := -0.15
 const S4_GRANNY_STOP_X := -8.8
+const S4_HAZARD_WINDOW := 0.95
 const STAGE_COUNT := 4
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
@@ -99,6 +100,7 @@ var s3_south_cars: Array[Traffic] = []
 var s3_walkers: Array[Node3D] = []
 var s3_walker_legs: Array = []
 var s4_opposing_cars: Array[Traffic] = []
+var s4_tail_car: Traffic
 var s4_granny: CharacterBody3D
 var s4_granny_rig: Node3D
 var s4_granny_limbs: Array[Node3D] = []
@@ -111,8 +113,14 @@ var s4_granny_speed := 2.0
 var s4_granny_phase := 0.0
 var s4_granny_trigger_speed := 0.0
 var s4_granny_trigger_dist := 0.0
+var s4_granny_trigger_at := -1.0
+var s4_brake_started_at := -1.0
+var s4_hazard_warned := false
+var s4_tail_attacking := false
+var s4_stale_hazard_fail := false
 var s4_yielded := false
 var s4_no_yield_fail := false
+var hazard_enabled_at := -10.0
 const RED_AFTER_TURN := 6.8
 
 func _ready() -> void:
@@ -123,6 +131,7 @@ func _ready() -> void:
 	hud.menu_pressed.connect(func(): show_menu(stage))
 	hud.pause_pressed.connect(toggle_pause)
 	hud.camera_pressed.connect(func(): change_view(preferred_view+1))
+	hud.hazard_pressed.connect(toggle_hazards)
 	show_menu(0)
 
 func load_stage(index: int) -> void:
@@ -171,6 +180,7 @@ func load_stage(index: int) -> void:
 	s3_walkers.clear()
 	s3_walker_legs.clear()
 	s4_opposing_cars.clear()
+	s4_tail_car = null
 	s4_granny = null
 	s4_granny_rig = null
 	s4_granny_limbs.clear()
@@ -183,8 +193,14 @@ func load_stage(index: int) -> void:
 	s4_granny_phase = 0.0
 	s4_granny_trigger_speed = 0.0
 	s4_granny_trigger_dist = 0.0
+	s4_granny_trigger_at = -1.0
+	s4_brake_started_at = -1.0
+	s4_hazard_warned = false
+	s4_tail_attacking = false
+	s4_stale_hazard_fail = false
 	s4_yielded = false
 	s4_no_yield_fail = false
+	hazard_enabled_at = -10.0
 	stage = index
 	elapsed = 0
 	used_right_lane = stage == 0 or stage == 3
@@ -199,6 +215,7 @@ func load_stage(index: int) -> void:
 	driver.max_speed = S4_MAX_SPEED if stage == 3 else Driver.MAX_SPEED
 	driver.accel_rate = S4_ACCEL_RATE if stage == 3 else 3.7
 	driver.set_headlights(stage == 3)
+	driver.set_hazards(false)
 	driver.cockpit_for_glances = true
 	if stage == 0:
 		street.set_signal(false)
@@ -268,6 +285,12 @@ func change_view(index: int) -> void:
 		driver.set_view(preferred_view)
 		update_hud()
 
+func toggle_hazards() -> void:
+	if state == State.DRIVING:
+		driver.toggle_hazards()
+		hazard_enabled_at = elapsed if driver.hazards_on else -10.0
+		update_hud()
+
 func toggle_pause() -> void:
 	if state == State.DRIVING:
 		state = State.PAUSED
@@ -299,6 +322,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif state == State.DRIVING:
 		if key == KEY_C:
 			change_view(preferred_view+1)
+		elif key == KEY_F:
+			toggle_hazards()
 		elif key in [KEY_1, KEY_2, KEY_3]:
 			change_view(key-KEY_1)
 
@@ -529,6 +554,12 @@ func setup_stage4() -> void:
 			var tail := Street.Art.box(car, Vector3(side * 0.61, 0.76, 2.06), Vector3(0.43, 0.15, 0.05), Color.WHITE)
 			tail.material_override = Street.Art.emissive(Color("#e8382c"), 1.55)
 		s4_opposing_cars.append(car)
+	s4_tail_car = add_car(Vector3(Street.S4_LANE_X, 0.0, Street.S4_START_Z + 22.0), Vector3.FORWARD, 0.0, 2, &"s4_tail")
+	for side: float in [-1.0, 1.0]:
+		var head := Street.Art.box(s4_tail_car, Vector3(side * 0.60, 0.77, -2.05), Vector3(0.47, 0.17, 0.06), Color.WHITE)
+		head.material_override = Street.Art.emissive(Color("#fff2c9"), 3.2)
+		var tail := Street.Art.box(s4_tail_car, Vector3(side * 0.61, 0.76, 2.06), Vector3(0.43, 0.15, 0.05), Color.WHITE)
+		tail.material_override = Street.Art.emissive(Color("#e8382c"), 1.55)
 	build_s4_granny()
 
 func build_s4_granny() -> void:
@@ -596,6 +627,7 @@ func s4_launch_granny(gz: float, fwd_speed: float, bumper_dist: float, mode: Str
 	s4_granny_z = gz
 	s4_granny_trigger_speed = fwd_speed
 	s4_granny_trigger_dist = bumper_dist
+	s4_granny_trigger_at = elapsed
 	var est_v := minf(S4_MAX_SPEED, fwd_speed + 0.65) if mode == &"speed" else maxf(fwd_speed, 4.5)
 	var tta := maxf(0.85, (bumper_dist - 0.30) / est_v)
 	s4_granny_speed = clampf((S4_GRANNY_START_X - (Street.S4_LANE_X - 0.15)) / tta, 1.75, 2.38)
@@ -624,6 +656,15 @@ func update_stage4_encounter() -> void:
 			if fwd_speed > 0.25 and last_dist <= fallback_desired and last_dist >= 2.5:
 				s4_launch_granny(last_gz, fwd_speed, last_dist, &"fallback")
 		return
+	if s4_brake_started_at < 0.0 and (driver.braking or driver.speed <= s4_granny_trigger_speed - 1.8 or (driver.speed < 3.5 and bumper_z > s4_granny_z)):
+		s4_brake_started_at = elapsed
+	if s4_brake_started_at >= 0.0 and not s4_tail_attacking and not s4_hazard_warned:
+		var fresh_hazard := driver.hazards_on and (hazard_enabled_at >= s4_granny_trigger_at - 1.5 or hazard_enabled_at >= s4_brake_started_at - 3.0)
+		if fresh_hazard:
+			s4_hazard_warned = true
+		elif elapsed - s4_brake_started_at >= S4_HAZARD_WINDOW:
+			s4_tail_attacking = true
+			s4_stale_hazard_fail = driver.hazards_on
 	if not s4_yielded and bumper_z > s4_granny_z + 0.25 and driver.speed < 1.1:
 		s4_yielded = true
 	if not s4_granny_cleared and s4_granny.position.x <= S4_GRANNY_CLEAR_X:
@@ -642,6 +683,44 @@ func advance_stage4_world(dt: float, check_driver: bool) -> bool:
 		if car.position.z > 148.0:
 			car.position.z = -58.0
 			car.speed = car.cruise
+	if check_driver and s4_tail_car:
+		var sep := s4_tail_car.position.z - driver.position.z
+		var bumper_gap := sep - (Driver.HALF_LENGTH + Traffic.CAR_LENGTH * 0.5)
+		var tail_hit: KinematicCollision3D = null
+		if s4_tail_attacking:
+			var chase := maxf(23.5, driver.speed + 16.5)
+			s4_tail_car.cruise = chase
+			s4_tail_car.speed = move_toward(s4_tail_car.speed, chase, 36.0 * dt)
+			s4_tail_car.set_braking(false)
+			tail_hit = s4_tail_car.move_and_collide(Vector3.FORWARD * s4_tail_car.speed * dt)
+		elif s4_brake_started_at >= 0.0 and not s4_hazard_warned:
+			# Trailing car closes in steadily until the player flashes hazards or the grace window expires.
+			var keep_gap := 7.2
+			var closing := maxf(driver.speed + 7.5, s4_granny_trigger_speed)
+			var step := minf(closing * dt, maxf(0.0, bumper_gap - keep_gap))
+			s4_tail_car.speed = step / maxf(dt, 0.0001)
+			s4_tail_car.set_braking(false)
+			if step > 0.0001:
+				tail_hit = s4_tail_car.move_and_collide(Vector3.FORWARD * step)
+		elif s4_hazard_warned and not (s4_granny_cleared and driver.speed > 4.0 and bumper_gap > 10.0):
+			var stop_margin := maxf(0.0, bumper_gap - 2.45)
+			var decel := maxf(Traffic.BRAKE_RATE * 1.4, (s4_tail_car.speed * s4_tail_car.speed) / maxf(2.0 * stop_margin, 0.35))
+			s4_tail_car.speed = move_toward(s4_tail_car.speed, 0.0, decel * dt)
+			var step := minf(s4_tail_car.speed * dt, stop_margin)
+			s4_tail_car.set_braking(true)
+			if step > 0.0001:
+				tail_hit = s4_tail_car.move_and_collide(Vector3.FORWARD * step)
+		else:
+			var desired_tail := clampf(driver.speed + (sep - 22.0) * 0.9, 0.0, S4_MAX_SPEED + 2.5)
+			var accel := 6.5 if desired_tail > s4_tail_car.speed else 11.0
+			s4_tail_car.speed = move_toward(s4_tail_car.speed, desired_tail, accel * dt)
+			var step := minf(s4_tail_car.speed * dt, maxf(0.0, bumper_gap - 5.0))
+			s4_tail_car.set_braking(desired_tail < s4_tail_car.speed - 0.5 or s4_tail_car.speed < 0.2)
+			if step > 0.0001:
+				tail_hit = s4_tail_car.move_and_collide(Vector3.FORWARD * step)
+		if tail_hit and tail_hit.get_collider() == driver:
+			finish_crash(s4_tail_car, -tail_hit.get_normal())
+			return true
 	if check_driver and s4_granny_active and not s4_granny_done:
 		var move_speed := maxf(s4_granny_speed, 2.28) if (s4_yielded and driver.speed < 0.8) else s4_granny_speed
 		s4_granny.position.x -= move_speed * dt
@@ -1126,6 +1205,12 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 			detail = "보행자 신호가 끝나가는 타이밍에 무리하게 합류했어요.\n왼쪽 본선 횡단보도 초록불이 여유 있게 켜졌을 때 막차를 보내고 들어가세요."
 		else:
 			detail = "오르막 사각에서 좌회전해 들어온 차량과 부딪혔어요.\n합류 직전 왼쪽 본선 횡단보도가 초록불일 때는 좌회전·직진차가 모두 멈춥니다."
+	elif stage == 3 and collider == s4_tail_car:
+		title = "후방 추돌 사고"
+		if s4_stale_hazard_fail:
+			detail = "출발부터 켜 둔 비상등은 뒤차가 급제동 신호로 구분하지 못했어요.\n평소엔 끄고 주행하다 급제동할 때 F로 비상등을 켜 뒤차에 알리세요."
+		else:
+			detail = "급제동 시 비상등(F)을 켜지 않아 뒤차가 늦게 인지해 추돌했어요.\n급정거할 때는 Space와 함께 F로 비상등을 켜 뒤차에 즉시 알리세요."
 	elif stage == 3 and collider == s4_granny:
 		if s4_granny_rig:
 			s4_granny_rig.rotation.z = -0.26
@@ -1155,10 +1240,12 @@ func update_hud() -> void:
 	elif stage == 3:
 		if s4_granny_active and s4_granny.position.x <= 3.25 and not s4_granny_cleared:
 			objective = "전방 보행자 · 정지!"
-			hint = "할머니가 건널 때까지 완전히 멈추세요"
+			hint = "비상등(F) 켜짐 · 뒤차 정지 확인" if s4_hazard_warned else "할머니가 건널 때까지 완전히 멈추세요"
 		elif s4_granny_cleared:
 			objective = "통과 완료 · 도착 구역으로"
-			hint = "그대로 직진해 민트색 구역에 진입"
+			hint = "비상등(F) 끄고 민트색 구역으로 직진" if driver.hazards_on else "그대로 직진해 민트색 구역에 진입"
+		elif elapsed > 2.0 and driver.hazards_on and driver.speed >= 8.0:
+			hint = "정상 주행 중엔 비상등(F) 끄기"
 	elif stage == 2:
 		if s3_entered_ramp:
 			objective = "양보선 앞에서 신호 판단"
@@ -1194,7 +1281,7 @@ func update_hud() -> void:
 	else:
 		objective = "안전거리 유지 · 곧 E 확인"
 		hint = "뒤차 주의 · 전방 구간에서 오른쪽 거울"
-	hud.update_drive(driver.speed, Driver.CAMERA_NAMES[driver.active_view], objective, hint, remaining)
+	hud.update_drive(driver.speed, Driver.CAMERA_NAMES[driver.active_view], objective, hint, remaining, driver.hazards_on, driver.hazard_lit)
 	hud.update_minimap(pos, -driver.basis.z, -driver.camera.global_basis.z, street.cross_z, goal_pos, street.signal_red, used_right_lane, elapsed)
 
 func advance_traffic(dt: float, check_driver: bool) -> bool:
@@ -1211,7 +1298,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 	for car in traffic:
 		if not car.visible:
 			continue
-		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp"]:
+		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail"]:
 			continue
 		if car.lane == &"bay":
 			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)

@@ -723,17 +723,17 @@ func build_stage4() -> void:
 	var night_asphalt := Color("#2c343d")
 	var night_walk := Color("#393e46")
 	var night_ground := Color("#12161e")
-	var pole_zs := [137.0, 119.0, 101.0, 83.0, 65.0, 47.0, 29.0, 11.0, -7.0, -25.0, -43.0, -61.0]
+	var pole_zs := [155.0, 137.0, 119.0, 101.0, 83.0, 65.0, 47.0, 29.0, 11.0, -7.0, -25.0, -43.0, -61.0]
 	for band_z: float in pole_zs:
 		Art.box(self, Vector3(0.0, -0.41, band_z), Vector3(130.0, 0.64, 18.08), night_ground)
 		Art.box(self, Vector3(0.0, -0.055, band_z), Vector3(S4_ROAD_HALF * 2.0, 0.10, 18.04), night_asphalt)
 		for side: float in [-1.0, 1.0]:
 			Art.box(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, band_z), Vector3(5.6, 0.24, 18.04), night_walk)
 	for side: float in [-1.0, 1.0]:
-		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, 38.0), Vector3(5.6, 0.24, 224.0))
-		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 6.0), 3.0, 38.0), Vector3(1.2, 6.0, 224.0))
-		Art.box(self, Vector3(side * (S4_ROAD_HALF + 16.0), 5.75, 42.0), Vector3(0.6, 11.5, 210.0), Color("#0d131d"))
-	Art.solid(self, Vector3(0.0, 1.0, 143.0), Vector3(20.0, 2.0, 2.0))
+		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, 48.0), Vector3(5.6, 0.24, 248.0))
+		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 6.0), 3.0, 48.0), Vector3(1.2, 6.0, 248.0))
+		Art.box(self, Vector3(side * (S4_ROAD_HALF + 16.0), 5.75, 48.0), Vector3(0.6, 11.5, 236.0), Color("#0d131d"))
+	Art.solid(self, Vector3(0.0, 1.0, 166.0), Vector3(20.0, 2.0, 2.0))
 	Art.solid(self, Vector3(0.0, 1.0, -64.0), Vector3(20.0, 2.0, 2.0))
 	# Double yellow center lines, curb lines, and dashed lane dividers
 	for cx: float in [-0.17, 0.17]:
@@ -744,13 +744,13 @@ func build_stage4() -> void:
 		for band_z: float in pole_zs:
 			stripe(Vector3(side * (S4_ROAD_HALF - 0.22), 0.0, band_z), Vector3(0.11, 0.025, 18.0), Color("#b4b6ad"))
 		var dz := -28.0
-		while dz <= 136.0:
+		while dz <= 158.0:
 			stripe(Vector3(side * 3.65, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
 			dz += 7.2
 	for az: float in [118.0, 84.0, 44.0, 6.0, -24.0]:
 		arrow(Vector3(S4_LANE_X, 0.0, az), 0.0)
 	# Center black-and-yellow pedestrian guard fence with narrow breaks strictly at S4_GAPS
-	var fence_segments := [[138.0, 56.85], [55.15, 38.85], [37.15, 20.85], [19.15, 2.85], [1.15, -15.15], [-16.85, -31.5]]
+	var fence_segments := [[160.0, 56.85], [55.15, 38.85], [37.15, 20.85], [19.15, 2.85], [1.15, -15.15], [-16.85, -31.5]]
 	for seg: Array in fence_segments:
 		s4_center_fence(seg[0], seg[1])
 	# Streetlights placed mid-way between crossing gaps so every jaywalk gap sits in a darker dip
