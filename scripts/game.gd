@@ -38,7 +38,13 @@ const S3_SAFE_TAIL_MARGIN := 1.1
 const S3_LEFT_STOP_DIST := 35.8
 const S3_THROUGH_STOP_X := -10.2
 const S3_SOUTH_STOP_Z := -20.8
-const STAGE_COUNT := 3
+const S4_MAX_SPEED := 17.5
+const S4_ACCEL_RATE := 4.4
+const S4_TRIGGER_SPEED := 13.4
+const S4_GRANNY_START_X := 4.88
+const S4_GRANNY_CLEAR_X := -0.15
+const S4_GRANNY_STOP_X := -8.8
+const STAGE_COUNT := 4
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 var state := State.MENU
@@ -92,6 +98,21 @@ var s3_through_cars: Array[Traffic] = []
 var s3_south_cars: Array[Traffic] = []
 var s3_walkers: Array[Node3D] = []
 var s3_walker_legs: Array = []
+var s4_opposing_cars: Array[Traffic] = []
+var s4_granny: CharacterBody3D
+var s4_granny_rig: Node3D
+var s4_granny_limbs: Array[Node3D] = []
+var s4_granny_active := false
+var s4_granny_done := false
+var s4_granny_cleared := false
+var s4_granny_mode := &""
+var s4_granny_z := 0.0
+var s4_granny_speed := 2.0
+var s4_granny_phase := 0.0
+var s4_granny_trigger_speed := 0.0
+var s4_granny_trigger_dist := 0.0
+var s4_yielded := false
+var s4_no_yield_fail := false
 const RED_AFTER_TURN := 6.8
 
 func _ready() -> void:
@@ -149,9 +170,24 @@ func load_stage(index: int) -> void:
 	s3_south_cars.clear()
 	s3_walkers.clear()
 	s3_walker_legs.clear()
+	s4_opposing_cars.clear()
+	s4_granny = null
+	s4_granny_rig = null
+	s4_granny_limbs.clear()
+	s4_granny_active = false
+	s4_granny_done = false
+	s4_granny_cleared = false
+	s4_granny_mode = &""
+	s4_granny_z = 0.0
+	s4_granny_speed = 2.0
+	s4_granny_phase = 0.0
+	s4_granny_trigger_speed = 0.0
+	s4_granny_trigger_dist = 0.0
+	s4_yielded = false
+	s4_no_yield_fail = false
 	stage = index
 	elapsed = 0
-	used_right_lane = stage == 0
+	used_right_lane = stage == 0 or stage == 3
 	turned = false
 	street = Street.new()
 	add_child(street)
@@ -160,6 +196,9 @@ func load_stage(index: int) -> void:
 	street.add_child(driver)
 	driver.position = street.start
 	driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
+	driver.max_speed = S4_MAX_SPEED if stage == 3 else Driver.MAX_SPEED
+	driver.accel_rate = S4_ACCEL_RATE if stage == 3 else 3.7
+	driver.set_headlights(stage == 3)
 	driver.cockpit_for_glances = true
 	if stage == 0:
 		street.set_signal(false)
@@ -175,8 +214,10 @@ func load_stage(index: int) -> void:
 		prepare_s2_right_car()
 		add_car(Vector3(-4.28, 0, Street.S2_START_Z - 10.0), Vector3.FORWARD, 9.0, 2, &"left")
 		s2_tail_car = add_car(Vector3(0, 0, Street.S2_START_Z + 18.5), Vector3.FORWARD, S2_CRUISE_SPEED, 5, &"tail")
-	else:
+	elif stage == 2:
 		setup_stage3()
+	else:
+		setup_stage4()
 	prepare_oncoming_car()
 
 func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lane: StringName) -> Traffic:
@@ -191,11 +232,11 @@ func show_menu(index: int) -> void:
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
-	var focus := Vector3(7.0, 0.0, 2.0) if stage == 2 else Vector3(-8.0, 0.0, street.cross_z+13.0)
-	preview.position = focus + Vector3(-18, 35, 31)
+	var focus := Vector3(7.0, 0.0, 2.0) if stage == 2 else (Vector3(0.5, 0.0, 92.0) if stage == 3 else Vector3(-8.0, 0.0, street.cross_z+13.0))
+	preview.position = focus + (Vector3(-17, 29, 34) if stage == 3 else Vector3(-18, 35, 31))
 	preview.look_at(focus)
 	preview.projection = Camera3D.PROJECTION_ORTHOGONAL
-	preview.size = 56 if stage == 2 else 43
+	preview.size = 56 if stage == 2 else (50 if stage == 3 else 43)
 	preview.make_current()
 	hud.show_menu(stage)
 
@@ -253,7 +294,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		primary()
 	elif key == KEY_R and state != State.MENU:
 		begin(stage)
-	elif state == State.MENU and key in [KEY_1, KEY_2, KEY_3]:
+	elif state == State.MENU and key in [KEY_1, KEY_2, KEY_3, KEY_4]:
 		show_menu(key - KEY_1)
 	elif state == State.DRIVING:
 		if key == KEY_C:
@@ -473,6 +514,167 @@ func update_stage2_encounter(dt: float) -> void:
 	var actively_merging := s2_saw_right and s2_right_passed and right_x >= S2_DIVIDER_X + 0.4
 	if not used_right_lane and not actively_merging and pos.x < S2_DIVIDER_X and pos.z <= Street.S2_MERGE_DEADLINE_Z:
 		finish_missed_merge()
+
+func setup_stage4() -> void:
+	var opp_specs := [
+		[-1.95, 22.0, 14.2, 2],
+		[-5.35, -34.0, 12.8, 3],
+		[-1.95, 96.0, 14.8, 0],
+	]
+	for spec: Array in opp_specs:
+		var car := add_car(Vector3(spec[0], 0.0, spec[1]), Vector3.BACK, spec[2], spec[3], &"s4_opp")
+		for side: float in [-1.0, 1.0]:
+			var head := Street.Art.box(car, Vector3(side * 0.60, 0.77, -2.05), Vector3(0.47, 0.17, 0.06), Color.WHITE)
+			head.material_override = Street.Art.emissive(Color("#fff2c9"), 3.2)
+			var tail := Street.Art.box(car, Vector3(side * 0.61, 0.76, 2.06), Vector3(0.43, 0.15, 0.05), Color.WHITE)
+			tail.material_override = Street.Art.emissive(Color("#e8382c"), 1.55)
+		s4_opposing_cars.append(car)
+	build_s4_granny()
+
+func build_s4_granny() -> void:
+	var body := CharacterBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = 0
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.56, 1.48, 0.56)
+	var hit := CollisionShape3D.new()
+	hit.shape = shape
+	hit.position.y = 0.74
+	body.add_child(hit)
+	var rig := Node3D.new()
+	rig.rotation.x = -0.24
+	body.add_child(rig)
+	var coat := Color("#171b22")
+	var pants := Color("#111319")
+	var scarf := Color("#27242a")
+	var hair := Color("#302e32")
+	var perm_top := Color("#4b494f")
+	var skin := Color("#917869")
+	var bag_tint := Color("#1d2621")
+	# Hunched short torso, padded quilted vest, scarf, and permed bob head
+	Street.Art.box(rig, Vector3(0.0, 0.88, 0.0), Vector3(0.42, 0.50, 0.28), coat)
+	Street.Art.box(rig, Vector3(0.0, 0.71, 0.02), Vector3(0.44, 0.16, 0.30), coat.darkened(0.08))
+	Street.Art.box(rig, Vector3(0.0, 1.15, -0.02), Vector3(0.30, 0.10, 0.24), scarf)
+	var head := Node3D.new()
+	head.position = Vector3(0.0, 1.31, -0.05)
+	head.rotation.x = 0.18
+	rig.add_child(head)
+	Street.Art.box(head, Vector3(0.0, 0.0, -0.02), Vector3(0.22, 0.23, 0.22), skin)
+	Street.Art.box(head, Vector3(0.0, 0.07, 0.01), Vector3(0.27, 0.17, 0.26), hair)
+	Street.Art.box(head, Vector3(0.0, 0.14, 0.02), Vector3(0.23, 0.09, 0.22), perm_top)
+	Street.Art.box(head, Vector3(0.0, 0.04, 0.12), Vector3(0.25, 0.16, 0.11), hair)
+	var limbs: Array[Node3D] = []
+	for side: float in [-1.0, 1.0]:
+		var leg := Node3D.new()
+		leg.position = Vector3(side * 0.11, 0.64, 0.0)
+		rig.add_child(leg)
+		Street.Art.box(leg, Vector3(0.0, -0.29, 0.0), Vector3(0.14, 0.58, 0.15), pants)
+		Street.Art.box(leg, Vector3(0.0, -0.59, -0.05), Vector3(0.14, 0.09, 0.24), Color("#18191e"))
+		limbs.append(leg)
+	for side: float in [-1.0, 1.0]:
+		var arm := Node3D.new()
+		arm.position = Vector3(side * 0.27, 1.05, -0.01)
+		rig.add_child(arm)
+		Street.Art.box(arm, Vector3(0.0, -0.14, 0.02), Vector3(0.12, 0.30, 0.12), coat.lightened(0.04))
+		# Bent forearm angled forward for brisk power-walking pump
+		Street.Art.box(arm, Vector3(0.0, -0.27, -0.13), Vector3(0.11, 0.11, 0.28), coat.lightened(0.06))
+		Street.Art.box(arm, Vector3(0.0, -0.27, -0.28), Vector3(0.09, 0.09, 0.09), skin)
+		if side > 0.0:
+			Street.Art.box(arm, Vector3(0.03, -0.45, -0.22), Vector3(0.10, 0.28, 0.24), bag_tint)
+		limbs.append(arm)
+	body.position = Vector3(S4_GRANNY_START_X, 0.0, Street.S4_GAPS[0])
+	body.rotation.y = PI * 0.5
+	body.hide()
+	street.add_child(body)
+	s4_granny = body
+	s4_granny_rig = rig
+	s4_granny_limbs = limbs
+
+func s4_launch_granny(gz: float, fwd_speed: float, bumper_dist: float, mode: StringName) -> void:
+	s4_granny_active = true
+	s4_granny_mode = mode
+	s4_granny_z = gz
+	s4_granny_trigger_speed = fwd_speed
+	s4_granny_trigger_dist = bumper_dist
+	var est_v := minf(S4_MAX_SPEED, fwd_speed + 0.65) if mode == &"speed" else maxf(fwd_speed, 4.5)
+	var tta := maxf(0.85, (bumper_dist - 0.30) / est_v)
+	s4_granny_speed = clampf((S4_GRANNY_START_X - (Street.S4_LANE_X - 0.15)) / tta, 1.75, 2.38)
+	s4_granny.position = Vector3(S4_GRANNY_START_X, 0.0, gz)
+	s4_granny_rig.position = Vector3.ZERO
+	s4_granny_rig.rotation = Vector3(-0.24, 0.0, 0.0)
+	s4_granny.collision_layer = 2
+	s4_granny.show()
+
+func update_stage4_encounter() -> void:
+	var pos := driver.position
+	var bumper_z := pos.z - Driver.HALF_LENGTH
+	var fwd_speed := maxf(0.0, -driver.velocity.z)
+	if not s4_granny_active:
+		if fwd_speed >= S4_TRIGGER_SPEED:
+			var desired := clampf(fwd_speed * 1.56, 20.6, 27.4)
+			for gz: float in Street.S4_GAPS:
+				var dist := bumper_z - gz
+				if dist <= desired and dist >= desired - 3.6:
+					s4_launch_granny(gz, fwd_speed, dist, &"speed")
+					break
+		if not s4_granny_active:
+			var last_gz: float = Street.S4_GAPS[Street.S4_GAPS.size() - 1]
+			var last_dist := bumper_z - last_gz
+			var fallback_desired := clampf(maxf(fwd_speed, 5.5) * 1.56, 10.5, 22.0)
+			if fwd_speed > 0.25 and last_dist <= fallback_desired and last_dist >= 2.5:
+				s4_launch_granny(last_gz, fwd_speed, last_dist, &"fallback")
+		return
+	if not s4_yielded and bumper_z > s4_granny_z + 0.25 and driver.speed < 1.1:
+		s4_yielded = true
+	if not s4_granny_cleared and s4_granny.position.x <= S4_GRANNY_CLEAR_X:
+		s4_granny_cleared = true
+	if bumper_z < s4_granny_z - 0.15 and (not s4_yielded or not s4_granny_cleared):
+		finish_s4_no_yield()
+
+func advance_stage4_world(dt: float, check_driver: bool) -> bool:
+	street.set_s4_hazards(fmod(elapsed, 0.92) < 0.46)
+	var granny_west := s4_granny_active and not s4_granny_done and s4_granny.position.x < 1.1 and s4_granny.position.x > -7.2
+	for car in s4_opposing_cars:
+		var gap := 1000.0
+		if granny_west and car.position.z < s4_granny_z - 1.2:
+			gap = (s4_granny_z - 4.4) - car.position.z
+		car.advance(dt, gap, gap < 9.0)
+		if car.position.z > 148.0:
+			car.position.z = -58.0
+			car.speed = car.cruise
+	if check_driver and s4_granny_active and not s4_granny_done:
+		var move_speed := maxf(s4_granny_speed, 2.28) if (s4_yielded and driver.speed < 0.8) else s4_granny_speed
+		s4_granny.position.x -= move_speed * dt
+		s4_granny_phase += dt * move_speed * 5.6
+		var swing := sin(s4_granny_phase)
+		s4_granny_rig.position.y = absf(swing) * 0.06
+		s4_granny_rig.rotation.x = -0.24
+		s4_granny_rig.rotation.z = swing * 0.12
+		s4_granny_limbs[0].rotation.x = 0.22 + swing * 0.56
+		s4_granny_limbs[1].rotation.x = 0.22 - swing * 0.56
+		s4_granny_limbs[2].rotation.x = -swing * 0.96
+		s4_granny_limbs[3].rotation.x = swing * 0.96
+		if absf(driver.position.z - s4_granny.position.z) < Driver.HALF_LENGTH + 0.28 and absf(driver.position.x - s4_granny.position.x) < Driver.HALF_WIDTH + 0.28:
+			finish_crash(s4_granny, Vector3.RIGHT)
+			return true
+		if not s4_granny_cleared and s4_granny.position.x <= S4_GRANNY_CLEAR_X:
+			s4_granny_cleared = true
+		if s4_granny.position.x <= S4_GRANNY_STOP_X:
+			s4_granny_done = true
+			s4_granny.collision_layer = 0
+			s4_granny_rig.position.y = 0.0
+			s4_granny_rig.rotation.z = 0.0
+			for limb in s4_granny_limbs:
+				limb.rotation.x = 0.0
+	return false
+
+func finish_s4_no_yield() -> void:
+	state = State.CRASHED
+	s4_no_yield_fail = true
+	driver.speed = 0.0
+	driver.velocity = Vector3.ZERO
+	driver.show_crash_view(s4_granny)
+	hud.show_result("양보 정지 미이행", "무단횡단 보행자 앞에서 완전히 멈추지 않고 지나쳤어요.\n할머니가 중앙선 너머로 건너갈 때까지 정지한 뒤 출발하세요.", "다시 주행   ↻", false, false)
 
 func prepare_oncoming_car() -> void:
 	oncoming_car = add_car(Vector3(92, 0, street.cross_z - 2.55), Vector3.LEFT, ONCOMING_SPEED, 4, &"oncoming")
@@ -855,18 +1057,26 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 		update_stage2_encounter(dt)
 		if state != State.DRIVING:
 			return
-	else:
+	elif stage == 2:
 		update_stage3_encounter()
-	update_oncoming_car(dt, north_z)
+	else:
+		update_stage4_encounter()
+		if state != State.DRIVING:
+			return
+	if stage != 3:
+		update_oncoming_car(dt, north_z)
 	if advance_traffic(dt, true):
 		return
 	var pos := driver.position
 	if stage == 1 and pos.x > 2.6 and pos.x < 5.8 and pos.z > street.cross_z+4.9 and pos.z < street.start.z:
 		used_right_lane = true
-	var merge_done_x := 22.0 if stage == 2 else 7.5
-	turned = used_right_lane and pos.x > merge_done_x and absf(pos.z-street.goal.z) < 2.6
+	if stage == 3:
+		turned = s4_granny_cleared and pos.z < street.goal.z + 18.0
+	else:
+		var merge_done_x := 22.0 if stage == 2 else 7.5
+		turned = used_right_lane and pos.x > merge_done_x and absf(pos.z-street.goal.z) < 2.6
 	update_hud()
-	if inside_goal() and used_right_lane and (stage != 0 or entered_road):
+	if inside_goal() and used_right_lane and (stage != 0 or entered_road) and (stage != 3 or (s4_yielded and s4_granny_cleared)):
 		state = State.CLEAR
 		var next_text := "다음 구간   →" if stage + 1 < STAGE_COUNT else "처음으로   →"
 		hud.show_result("목적지 도착", "%s   ·   주행 시간 %.1f초" % [Hud.TITLES[stage], elapsed], next_text, true, false)
@@ -916,18 +1126,25 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 			detail = "보행자 신호가 끝나가는 타이밍에 무리하게 합류했어요.\n왼쪽 본선 횡단보도 초록불이 여유 있게 켜졌을 때 막차를 보내고 들어가세요."
 		else:
 			detail = "오르막 사각에서 좌회전해 들어온 차량과 부딪혔어요.\n합류 직전 왼쪽 본선 횡단보도가 초록불일 때는 좌회전·직진차가 모두 멈춥니다."
+	elif stage == 3 and collider == s4_granny:
+		if s4_granny_rig:
+			s4_granny_rig.rotation.z = -0.26
+		title = "무단횡단 보행자 충돌"
+		detail = "야간 불법주차 차량 뒤에서 어두운 옷차림의 할머니가 무단횡단했어요.\n시야가 가린 밤길에서는 속도를 줄이거나 전조등 끝을 보고 즉시 급제동(Space)하세요."
 	impact.tween_callback(hud.show_result.bind(title, detail, "다시 주행   ↻", false, false))
 
 func inside_goal() -> bool:
 	var delta := driver.position - street.goal
 	var along_x := absf(driver.basis.z.x)*Driver.HALF_LENGTH + absf(driver.basis.x.x)*Driver.HALF_WIDTH
 	var along_z := absf(driver.basis.z.z)*Driver.HALF_LENGTH + absf(driver.basis.x.z)*Driver.HALF_WIDTH
+	if stage == 3:
+		return absf(delta.x)+along_x <= 2.05 and absf(delta.z)+along_z <= 5.0
 	return absf(delta.x)+along_x <= 5.0 and absf(delta.z)+along_z <= 2.0
 
 func update_hud() -> void:
 	var goal_pos := street.goal
 	var pos := driver.position
-	var remaining := pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x)
+	var remaining := maxf(0.0, pos.z - goal_pos.z) if stage == 3 else (pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x))
 	if inside_goal():
 		remaining = 0.0
 	var objective: String = Hud.OBJECTIVES[stage]
@@ -935,6 +1152,13 @@ func update_hud() -> void:
 	if turned:
 		objective = "도착 구역 안으로 진입"
 		hint = "중앙선을 넘지 않고 끝까지 직진" if stage == 2 else "차체 전체가 들어가면 완료"
+	elif stage == 3:
+		if s4_granny_active and s4_granny.position.x <= 3.25 and not s4_granny_cleared:
+			objective = "전방 보행자 · 정지!"
+			hint = "할머니가 건널 때까지 완전히 멈추세요"
+		elif s4_granny_cleared:
+			objective = "통과 완료 · 도착 구역으로"
+			hint = "그대로 직진해 민트색 구역에 진입"
 	elif stage == 2:
 		if s3_entered_ramp:
 			objective = "양보선 앞에서 신호 판단"
@@ -976,6 +1200,8 @@ func update_hud() -> void:
 func advance_traffic(dt: float, check_driver: bool) -> bool:
 	if stage == 2 and advance_stage3_world(dt, check_driver):
 		return true
+	if stage == 3 and advance_stage4_world(dt, check_driver):
+		return true
 	if stage == 0 and saw_crossing_car and not street.signal_red and turn_started_at < 0 and crossing_car.position.x > 20.7:
 		var clearing_light := traffic.any(func(car: Traffic) -> bool: return car.lane == &"passing" and car.position.x < 23.0)
 		if not clearing_light:
@@ -985,7 +1211,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 	for car in traffic:
 		if not car.visible:
 			continue
-		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush"]:
+		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp"]:
 			continue
 		if car.lane == &"bay":
 			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)

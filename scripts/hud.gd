@@ -13,22 +13,25 @@ const WHITE := Color("#f6f1df")
 const MUTED := Color("#b9cac3")
 const ACCENT := Color("#ffaf70")
 const MINT := Color("#8cd5b1")
-const TITLES := ["골목 끝 우회전", "세 번째 차로", "오르막 합류로"]
+const TITLES := ["골목 끝 우회전", "세 번째 차로", "오르막 합류로", "야간 직선도로"]
 const BRIEFS := [
 	"골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.",
 	"주행 흐름을 유지하며 오른쪽 거울(E)을 확인하고,\n3차로로 옮겨 우회전해 도착 구역에 진입하세요.",
 	"오르막 전용 우회전차로는 좌회전 시야가 가려집니다.\n주변 신호를 읽어 바로 합류한 뒤 직진하세요.",
+	"어두운 왕복 4차로, 끝 차선에 불법주차가 이어집니다.\n전방을 주시하며 끝까지 직진해 도착 구역에 진입하세요.",
 ]
-const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보", "전용 우회전차로로 진입"]
+const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보", "전용 우회전차로로 진입", "직진해 도착 구역으로"]
 const HINTS := [
 	"정지선 앞에서 Q 왼쪽 확인 · 양보",
 	"25~33 km/h 유지 · 너무 느리면 뒤차 추돌",
 	"우측 분기 차로로 올라가 주변 신호 확인",
+	"야간 시야 주의 · Space 급제동",
 ]
 const START_BANNERS := [
 	"미션  ·  우회전해 민트색 도착 구역에 들어가세요",
 	"미션  ·  3차로로 옮겨 우회전 후 도착 구역에 들어가세요",
 	"미션  ·  전용 우회전차로로 합류해 도착 구역에 들어가세요",
+	"미션  ·  직진해 민트색 도착 구역에 들어가세요",
 ]
 
 class NavMap extends Control:
@@ -49,16 +52,22 @@ class NavMap extends Control:
 			center = Vector2(20.5, 14.5)
 		elif stage == 1:
 			center = Vector2(21.5, clampf(player_pos.z - 22.0, 10.5, 86.0))
-		else:
+		elif stage == 2:
 			center = Vector2(28.5, 12.5)
+		else:
+			center = Vector2(0.0, clampf(player_pos.z - 26.0, -24.0, 102.0))
 		return size * 0.5 + (world - center) * map_scale()
 
 	func map_scale() -> float:
-		var span := Vector2(69.0, 47.0) if stage == 0 else (Vector2(67.0, 71.0) if stage == 1 else Vector2(92.0, 72.0))
+		var span := Vector2(69.0, 47.0) if stage == 0 else (Vector2(67.0, 71.0) if stage == 1 else (Vector2(92.0, 72.0) if stage == 2 else Vector2(36.0, 62.0)))
 		return minf((size.x - 16.0) / span.x, (size.y - 14.0) / span.y)
 
 	func route_points() -> PackedVector2Array:
 		var pts := PackedVector2Array()
+		if stage == 3:
+			pts.append(to_map(Vector2(Street.S4_LANE_X, Street.S4_START_Z)))
+			pts.append(to_map(Vector2(Street.S4_LANE_X, goal_pos.z + 5.2)))
+			return pts
 		if stage == 2:
 			pts.append(to_map(Vector2(Street.S3_APPROACH_X, Street.S3_START_Z)))
 			var curve := Street.s3_slip_curve()
@@ -88,7 +97,8 @@ class NavMap extends Control:
 		var road_tint := Color("#4f6168")
 		var main_top := to_map(Vector2(0.0, cross_z - 5.2)).y
 		var main_bottom := to_map(Vector2(0.0, cross_z + 5.2)).y
-		draw_rect(Rect2(0.0, main_top, size.x, main_bottom - main_top), road_tint)
+		if stage != 3:
+			draw_rect(Rect2(0.0, main_top, size.x, main_bottom - main_top), road_tint)
 		var half := 2.60 if stage == 0 else 6.65
 		var v_left := to_map(Vector2(-half, 0.0)).x
 		var v_right := to_map(Vector2(half, 0.0)).x
@@ -142,17 +152,37 @@ class NavMap extends Control:
 				draw_line(Vector2(cwx - 2.2, wy), Vector2(cwx + 2.2, wy), Color("#f0edd8aa"), 1.1)
 			var bar := to_map(Vector2(2.6, 13.8))
 			draw_rect(Rect2(bar - Vector2(3.2, 1.4), Vector2(6.4, 2.8)), Color("#f3ba59"))
+		else:
+			var r_left := to_map(Vector2(-Street.S4_ROAD_HALF, 0.0)).x
+			var r_right := to_map(Vector2(Street.S4_ROAD_HALF, 0.0)).x
+			draw_rect(Rect2(r_left, 0.0, r_right - r_left, size.y), road_tint)
+			var cx := to_map(Vector2(0.0, 0.0)).x
+			draw_line(Vector2(cx - 1.0, 0.0), Vector2(cx - 1.0, size.y), Color("#f3ba59aa"), 1.2)
+			draw_line(Vector2(cx + 1.0, 0.0), Vector2(cx + 1.0, size.y), Color("#f3ba59aa"), 1.2)
+			for lx: float in [-3.65, 3.65]:
+				var px := to_map(Vector2(lx, 0.0)).x
+				draw_dashed_line(Vector2(px, 0.0), Vector2(px, size.y), Color("#f0edd855"), 1.0, 4.0)
+			# Static hatched strip indicating the illegally parked curb lane (no live traffic or pedestrian dots)
+			var p_left := to_map(Vector2(4.3, 0.0)).x
+			var p_w := maxf(2.5, 2.0 * s)
+			var p_top := to_map(Vector2(0.0, -28.0)).y
+			var p_bot := to_map(Vector2(0.0, 128.0)).y
+			draw_rect(Rect2(p_left, p_top, p_w, p_bot - p_top), Color("#26353a99"))
 		var pts := route_points()
 		draw_polyline(pts, Color("#62dbad33"), 6.5, true)
 		draw_polyline(pts, Color("#62dbad"), 2.4, true)
 		var tip := pts[pts.size() - 1]
-		draw_colored_polygon(PackedVector2Array([tip + Vector2(2.5, 0.0), tip + Vector2(-4.0, -3.5), tip + Vector2(-4.0, 3.5)]), Color("#62dbad"))
+		if stage == 3:
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(0.0, -2.5), tip + Vector2(-3.5, 4.0), tip + Vector2(3.5, 4.0)]), Color("#62dbad"))
+		else:
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(2.5, 0.0), tip + Vector2(-4.0, -3.5), tip + Vector2(-4.0, 3.5)]), Color("#62dbad"))
 		if stage == 0:
 			var sig := to_map(Vector2(20.7, 2.55))
 			draw_circle(sig, 3.6, Color("#142a2d"))
 			draw_circle(sig, 2.5, Color("#ff5134") if signal_red else Color("#66eca0"))
-		var g_tl := to_map(Vector2(goal_pos.x - 5.0, goal_pos.z - 2.0))
-		var g_size := Vector2(10.0, 4.0) * s
+		var g_half := Vector2(1.85, 5.0) if stage == 3 else Vector2(5.0, 2.0)
+		var g_tl := to_map(Vector2(goal_pos.x - g_half.x, goal_pos.z - g_half.y))
+		var g_size := g_half * 2.0 * s
 		var g_rect := Rect2(g_tl, g_size)
 		var pulse := fmod(clock * 0.9, 1.0)
 		var pad := pulse * 7.0
@@ -163,7 +193,8 @@ class NavMap extends Control:
 		if label_font:
 			var g_center := g_rect.get_center()
 			if g_rect.end.y < 2.0:
-				draw_string(label_font, Vector2(size.x * 0.5 - 38.0, 13.0), "도착 전방 →", HORIZONTAL_ALIGNMENT_CENTER, 76.0, 11, Color("#8cd5b1"))
+				var ahead_text := "도착 전방 ↑" if stage == 3 else "도착 전방 →"
+				draw_string(label_font, Vector2(size.x * 0.5 - 38.0, 13.0), ahead_text, HORIZONTAL_ALIGNMENT_CENTER, 76.0, 11, Color("#8cd5b1"))
 			else:
 				draw_string(label_font, Vector2(g_center.x - 14.0, g_rect.end.y + 13.0), "도착", HORIZONTAL_ALIGNMENT_CENTER, 28.0, 11, Color("#8cd5b1"))
 			if stage == 1 and not used_right_lane:
@@ -279,19 +310,19 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 
 func show_menu(stage: int) -> void:
 	clear()
-	var panel := plate(root, Vector2.ZERO, Vector2(436, 620), PANEL)
-	pin(panel, Vector2(0, 0.5), Vector2(40, -310))
+	var panel := plate(root, Vector2.ZERO, Vector2(436, 656), PANEL)
+	pin(panel, Vector2(0, 0.5), Vector2(40, -328))
 	plate(panel, Vector2.ZERO, Vector2(436, 5), ACCENT)
-	label(panel, "ACCIDENT  /  BEFREE", Vector2(30, 26), Vector2(360, 30), 17, ACCENT, true)
-	label(panel, "사각지대", Vector2(26, 56), Vector2(380, 97), 64, WHITE, true)
-	plate(panel, Vector2(30, 164), Vector2(376, 1), Color("#50615e"))
-	label(panel, "주행 구간 선택", Vector2(30, 178), Vector2(360, 32), 19, MUTED, true)
+	label(panel, "ACCIDENT  /  BEFREE", Vector2(30, 22), Vector2(360, 28), 17, ACCENT, true)
+	label(panel, "사각지대", Vector2(26, 50), Vector2(380, 92), 62, WHITE, true)
+	plate(panel, Vector2(30, 152), Vector2(376, 1), Color("#50615e"))
+	label(panel, "주행 구간 선택", Vector2(30, 165), Vector2(360, 30), 19, MUTED, true)
 	for i in range(TITLES.size()):
 		var mark := "   ●" if i == stage else ""
-		button(panel, "%02d    %s%s" % [i+1, TITLES[i], mark], Vector2(30, 222+i*52), Vector2(376, 44), stage_chosen.emit.bind(i), false, i == stage)
-	label(panel, BRIEFS[stage], Vector2(32, 386), Vector2(372, 82), 18)
-	button(panel, "주행 시작     →", Vector2(30, 486), Vector2(376, 57), primary_pressed.emit, true)
-	label(panel, "1 · 2 · 3   구간 선택      Enter   시작", Vector2(32, 558), Vector2(376, 32), 15, MUTED)
+		button(panel, "%02d    %s%s" % [i+1, TITLES[i], mark], Vector2(30, 206+i*48), Vector2(376, 40), stage_chosen.emit.bind(i), false, i == stage)
+	label(panel, BRIEFS[stage], Vector2(32, 406), Vector2(372, 82), 17)
+	button(panel, "주행 시작     →", Vector2(30, 514), Vector2(376, 56), primary_pressed.emit, true)
+	label(panel, "1 · 2 · 3 · 4   구간 선택      Enter   시작", Vector2(32, 592), Vector2(376, 32), 15, MUTED)
 
 func show_drive(stage: int, show_intro := true) -> void:
 	clear()
@@ -303,7 +334,8 @@ func show_drive(stage: int, show_intro := true) -> void:
 	var nav_card := plate(root, Vector2.ZERO, Vector2(280, 138), PANEL)
 	pin(nav_card, Vector2(0.5, 0), Vector2(-140, 18))
 	plate(nav_card, Vector2.ZERO, Vector2(280, 3), MINT)
-	label(nav_card, "미션 지도  ·  여기로 이동 →", Vector2(12, 6), Vector2(204, 22), 13, MINT, true)
+	var nav_heading := "미션 지도  ·  여기로 이동 ↑" if stage == 3 else "미션 지도  ·  여기로 이동 →"
+	label(nav_card, nav_heading, Vector2(12, 6), Vector2(204, 22), 13, MINT, true)
 	distance_label = label(nav_card, "", Vector2(208, 6), Vector2(60, 22), 14, WHITE, true)
 	distance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	minimap = NavMap.new()

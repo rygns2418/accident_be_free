@@ -12,6 +12,8 @@ const COCKPIT_FOV := 72.0
 const GLANCE_ANGLE := deg_to_rad(69.0)
 
 var speed := 0.0
+var max_speed := MAX_SPEED
+var accel_rate := 3.7
 var steering := 0.0
 var look_yaw := 0.0
 var slope_pitch := 0.0
@@ -23,6 +25,8 @@ var exterior := Node3D.new()
 var cockpit := Node3D.new()
 var camera := Camera3D.new()
 var lamps: Array[MeshInstance3D]
+var headlights: Array[SpotLight3D] = []
+var headlight_glows: Array[MeshInstance3D] = []
 var steering_wheel := Node3D.new()
 var braking := false
 var mirrors: Array[SubViewport] = []
@@ -40,6 +44,24 @@ func _ready() -> void:
 	add_child(hit)
 	add_child(exterior)
 	lamps = Art.car(exterior, PAINT)
+	for side: float in [-1.0, 1.0]:
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(side * 0.62, 0.80, -2.06)
+		beam.rotation_degrees = Vector3(-4.0, -side * 2.2, 0.0)
+		beam.light_color = Color("#fff2d6")
+		beam.light_energy = 8.4
+		beam.spot_range = 44.0
+		beam.spot_angle = 33.0
+		beam.spot_attenuation = 1.05
+		beam.spot_angle_attenuation = 1.08
+		beam.shadow_enabled = false
+		beam.visible = false
+		add_child(beam)
+		headlights.append(beam)
+		var glow := Art.box(exterior, Vector3(side * 0.60, 0.77, -2.05), Vector3(0.45, 0.15, 0.05), Color("#fff4d4"))
+		glow.material_override = Art.emissive(Color("#fff2cc"), 2.2)
+		glow.visible = false
+		headlight_glows.append(glow)
 	add_child(cockpit)
 	make_cockpit()
 	# The mirror cameras render the street layer, excluding their own fittings.
@@ -113,6 +135,12 @@ func make_mirror(side: float, trim: Color) -> void:
 	mount.add_child(glass)
 	glass.position.z = 0.055
 
+func set_headlights(enabled: bool) -> void:
+	for beam in headlights:
+		beam.visible = enabled
+	for glow in headlight_glows:
+		glow.visible = enabled
+
 func set_view(index: int) -> void:
 	view = posmod(index, CAMERA_NAMES.size())
 	look_yaw = 0.0
@@ -145,7 +173,7 @@ func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) 
 		else:
 			speed = move_toward(speed, -3.4, 2.5 * dt)
 	elif gas:
-		speed = move_toward(speed, MAX_SPEED, (8.0 if speed < 0 else 3.7) * dt)
+		speed = move_toward(speed, max_speed, (8.0 if speed < 0 else accel_rate) * dt)
 	else:
 		speed = move_toward(speed, 0, 1.35 * dt)
 	if not brake_reverse:

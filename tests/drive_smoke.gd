@@ -253,6 +253,7 @@ func run() -> void:
 	await check_side_impact_retry()
 	await check_centerline_oncoming_crash()
 	await check_stage3()
+	await check_stage4()
 	game.free()
 	quit(0 if failures == 0 else 1)
 
@@ -859,7 +860,7 @@ func check_stage3() -> void:
 		await physics_frame
 	check(game.state == Game.State.CLEAR and game.s3_safe_committed and game.driver.position.x > 58.0, "merging on main-road crosswalk green and driving straight clears stage 3")
 	game.primary()
-	check(game.state == Game.State.MENU, "clearing stage 3 returns to menu via primary action")
+	check(game.state == Game.State.DRIVING and game.stage == 3, "clearing stage 3 advances to stage 4 via primary action")
 	# 4. Unsafe merges during left-turn, west-east through, and late blink all trigger third-person crashes with matching reasons
 	for target_phase: StringName in [&"left", &"through", &"late_blink"]:
 		game.begin(2)
@@ -907,6 +908,109 @@ func check_stage3() -> void:
 		game.simulate(DT, true, false, false, -0.35 if not game.oncoming_triggered else 0.8, 0.0)
 		await physics_frame
 	check(game.state == Game.State.CRASHED and game.oncoming_triggered and game.driver.active_view == 1, "stage 3 crossing the yellow centerline triggers an oncoming collision")
+
+func check_stage4() -> void:
+	# 1. Start state: headlights enabled, higher speed cap, non-spoiling HUD, minimap frames player
+	game.show_menu(3)
+	await physics_frame
+	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 4, "menu previews stage 4 with four selectable stages")
+	game.primary()
+	game.change_view(0)
+	await physics_frame
+	var intro_text: String = "%s %s %s" % [game.hud.BRIEFS[3], game.hud.objective_label.text, game.hud.hint_label.text]
+	var no_spoiler := intro_text.find("할머니") == -1 and intro_text.find("무단횡단") == -1 and intro_text.find("보행자") == -1
+	var p_map := game.hud.minimap.to_map(Vector2(game.driver.position.x, game.driver.position.z))
+	var map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
+	check(game.driver.headlights.size() == 2 and game.driver.headlights[0].visible and game.driver.max_speed > game.Driver.MAX_SPEED and no_spoiler and map_rect.has_point(p_map), "stage 4 starts at night with headlights on, raised top speed, non-spoiling HUD, and valid minimap")
+	# 2. Full-throttle cruise triggers granny at high speed hidden behind bus 306 bumper, and not braking collides in 3rd-person
+	var occluded_at_spawn := false
+	while game.state == Game.State.DRIVING and game.elapsed < 16.0:
+		var was_active: bool = game.s4_granny_active
+		game.simulate(DT, true, false, false, 0.0, 0.0)
+		if not was_active and game.s4_granny_active:
+			var eye := game.driver.camera.global_position
+			var target := game.s4_granny.position + Vector3(0.0, 0.9, 0.0)
+			var ray := PhysicsRayQueryParameters3D.create(eye, target, 1)
+			occluded_at_spawn = not game.street.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s4_granny_mode == &"speed" and game.s4_granny_trigger_speed >= Game.S4_TRIGGER_SPEED and occluded_at_spawn and game.driver.active_view == 1 and not game.s4_no_yield_fail, "full throttle triggers stealth granny concealed behind parked vehicle (%.1f m/s) and hits her in 3rd-person without braking" % game.s4_granny_trigger_speed)
+	# 3. Late reaction (0.90 s after trigger at full speed) still collides
+	game.primary()
+	game.change_view(0)
+	await physics_frame
+	check(game.state == Game.State.DRIVING and is_zero_approx(game.elapsed) and not game.s4_granny_active and not game.s4_yielded and not game.s4_granny_cleared and is_zero_approx(game.driver.speed), "retry resets stage 4 granny, yield flag, and speed cleanly")
+	var trigger_at := -1.0
+	while game.state == Game.State.DRIVING and game.elapsed < 16.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var late_brake := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.90
+		game.simulate(DT, not late_brake, false, late_brake, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s4_granny_active and not game.s4_no_yield_fail and game.driver.active_view == 1, "braking too late (0.90 s delay) at full speed still hits the jaywalking granny")
+	# 4. Prompt emergency braking (0.50 s delay) stops safely before granny, waits for her to cross, and clears to menu
+	game.begin(3)
+	game.change_view(0)
+	await physics_frame
+	trigger_at = -1.0
+	var min_bumper_gap := INF
+	var limb_swung := false
+	while game.state == Game.State.DRIVING and game.elapsed < 30.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var should_brake := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.50 and not game.s4_granny_cleared
+		game.simulate(DT, not should_brake, false, should_brake, 0.0, 0.0)
+		if game.s4_granny_active and not game.s4_granny_cleared:
+			min_bumper_gap = minf(min_bumper_gap, (game.driver.position.z - game.Driver.HALF_LENGTH) - game.s4_granny_z)
+			if absf(game.s4_granny_limbs[2].rotation.x) > 0.70:
+				limb_swung = true
+		await physics_frame
+	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"speed" and game.s4_yielded and game.s4_granny_cleared and limb_swung and min_bumper_gap > 0.5, "prompt Space braking (0.50 s delay) yields cleanly to power-walking granny (min gap %.2f m) and clears stage 4" % min_bumper_gap)
+	game.primary()
+	check(game.state == Game.State.MENU, "clearing stage 4 returns to menu via primary action")
+	# 5. Slow defensive cruise (< trigger speed) triggers fallback granny at the final gap and yields comfortably to clear
+	game.begin(3)
+	await physics_frame
+	trigger_at = -1.0
+	while game.state == Game.State.DRIVING and game.elapsed < 45.0:
+		if trigger_at < 0.0 and game.s4_granny_active:
+			trigger_at = game.elapsed
+		var wait_granny := trigger_at >= 0.0 and game.elapsed - trigger_at >= 0.65 and not game.s4_granny_cleared
+		var gas := not wait_granny and game.driver.speed < 9.0
+		game.simulate(DT, gas, false, wait_granny, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"fallback" and game.s4_yielded, "slow defensive driving triggers the final-gap fallback granny and clears easily after stopping")
+	# 6. Rolling past the crossing line without coming to a yield stop fails cleanly
+	game.begin(3)
+	await physics_frame
+	game.s4_launch_granny(56.0, 14.0, 12.0, &"speed")
+	game.s4_granny.position.x = -0.05
+	game.driver.position = Vector3(game.Street.S4_LANE_X, 0.0, 59.0)
+	game.driver.speed = 6.0
+	game.driver.velocity = Vector3.FORWARD * 6.0
+	await physics_frame
+	for i in range(60):
+		if game.state != Game.State.DRIVING:
+			break
+		game.simulate(DT, true, false, false, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s4_no_yield_fail and game.driver.active_view == 1, "passing the granny without stopping to yield triggers a non-yield failure in 3rd-person")
+	# 7. Center guard fence blocks left swerve and parked lane blocks right swerve
+	game.begin(3)
+	await physics_frame
+	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
+		game.simulate(DT, true, false, false, -0.85, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.driver.position.x > 0.4, "center pedestrian guard fence blocks swerving into opposing lanes")
+	game.begin(3)
+	await physics_frame
+	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
+		game.simulate(DT, true, false, false, 0.85, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.driver.position.x < 4.2, "illegally parked cars block swerving onto the right shoulder")
+	# 8. Skipping straight back to stage 1 disables headlights and restores normal max speed
+	game.begin(0)
+	await physics_frame
+	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED), "returning to stage 1 disables headlights and restores default max speed")
 
 # Follow the route through normal controls, including the turning radius and swept collision.
 func follow_route(index: int, press_on := false, look_left := true) -> void:

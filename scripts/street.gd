@@ -26,6 +26,13 @@ const S3_LEFT_LANE_X := -1.2
 const S3_SOUTH_LANE_X := -4.2
 const S3_APPROACH_X := 2.55
 const S3_WALL_TOP_Y := 0.62
+const S4_ROAD_HALF := 7.15
+const S4_LANE_X := 1.95
+const S4_PARK_X := 5.32
+const S4_START_Z := 132.0
+const S4_GOAL_Z := -46.0
+const S4_SIGNAL_Z := -35.0
+const S4_GAPS: Array[float] = [56.0, 38.0, 20.0, 2.0, -16.0]
 const SHOP_NAMES := ["서림 서점", "필름상회", "미소 세탁", "모퉁이 커피", "한빛 전파사", "소담 식료품"]
 const FACADES := ["#e3c7a4", "#c98c74", "#a9b9b4", "#e2d9bd", "#a4b3c1", "#e2b9a4"]
 const AWNINGS := ["#376166", "#ad5d40", "#4f7475", "#546886", "#b37545", "#50796d"]
@@ -44,11 +51,16 @@ var s3_ped_label: Label3D
 var s3_ped_wait_icons: Array[MeshInstance3D] = []
 var s3_ped_walk_icons: Array[MeshInstance3D] = []
 var s3_ped_state := ""
+var s4_hazards: Array[MeshInstance3D] = []
+var s4_hazard_on := false
 
 func build(stage: int) -> void:
 	stage_index = stage
 	if stage == 2:
 		build_stage3()
+		return
+	if stage == 3:
+		build_stage4()
 		return
 	cross_z = 0.0 if stage == 0 else -18.0
 	start = Vector3(0, 0, 32 if stage == 0 else S2_START_Z)
@@ -675,3 +687,313 @@ func set_s3_signals(phase: StringName, ped_blink_off: bool, ns_yellow: bool) -> 
 		s3_ew_lamps[0].material_override = Art.emissive(Color("#ff4b33"), 1.3) if not ew_green else Art.material(Color("#4a2927"))
 		s3_ew_lamps[1].material_override = Art.material(Color("#4b3f23"))
 		s3_ew_lamps[2].material_override = Art.emissive(Color("#38ed9c"), 1.3) if ew_green else Art.material(Color("#213d34"))
+
+func build_stage4() -> void:
+	cross_z = S4_SIGNAL_Z - 3.5
+	start = Vector3(S4_LANE_X, 0.0, S4_START_Z)
+	goal = Vector3(S4_LANE_X, 0.0, S4_GOAL_Z)
+	s4_hazards.clear()
+	s4_hazard_on = false
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#060b16")
+	sky_mat.sky_horizon_color = Color("#162134")
+	sky_mat.ground_horizon_color = Color("#0c111b")
+	sky_mat.ground_bottom_color = Color("#06090f")
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#4a5c7a")
+	env.ambient_light_energy = 0.25
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_exposure = 0.92
+	var environment := WorldEnvironment.new()
+	environment.environment = env
+	add_child(environment)
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-52.0, -28.0, 0.0)
+	moon.light_color = Color("#92add6")
+	moon.light_energy = 0.11
+	moon.shadow_enabled = false
+	add_child(moon)
+	# Segment the road and walks into 18 m bands so every mesh stays well within
+	# the Compatibility renderer's 8-light per-object limit (streetlights + headlights).
+	var night_asphalt := Color("#2c343d")
+	var night_walk := Color("#393e46")
+	var night_ground := Color("#12161e")
+	var pole_zs := [137.0, 119.0, 101.0, 83.0, 65.0, 47.0, 29.0, 11.0, -7.0, -25.0, -43.0, -61.0]
+	for band_z: float in pole_zs:
+		Art.box(self, Vector3(0.0, -0.41, band_z), Vector3(130.0, 0.64, 18.08), night_ground)
+		Art.box(self, Vector3(0.0, -0.055, band_z), Vector3(S4_ROAD_HALF * 2.0, 0.10, 18.04), night_asphalt)
+		for side: float in [-1.0, 1.0]:
+			Art.box(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, band_z), Vector3(5.6, 0.24, 18.04), night_walk)
+	for side: float in [-1.0, 1.0]:
+		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, 38.0), Vector3(5.6, 0.24, 224.0))
+		Art.solid(self, Vector3(side * (S4_ROAD_HALF + 6.0), 3.0, 38.0), Vector3(1.2, 6.0, 224.0))
+		Art.box(self, Vector3(side * (S4_ROAD_HALF + 16.0), 5.75, 42.0), Vector3(0.6, 11.5, 210.0), Color("#0d131d"))
+	Art.solid(self, Vector3(0.0, 1.0, 143.0), Vector3(20.0, 2.0, 2.0))
+	Art.solid(self, Vector3(0.0, 1.0, -64.0), Vector3(20.0, 2.0, 2.0))
+	# Double yellow center lines, curb lines, and dashed lane dividers
+	for cx: float in [-0.17, 0.17]:
+		for band_z: float in pole_zs:
+			if band_z > -40.0 or band_z < -46.0:
+				stripe(Vector3(cx, 0.0, band_z), Vector3(0.11, 0.025, 18.0), Color("#cf9e3d"))
+	for side: float in [-1.0, 1.0]:
+		for band_z: float in pole_zs:
+			stripe(Vector3(side * (S4_ROAD_HALF - 0.22), 0.0, band_z), Vector3(0.11, 0.025, 18.0), Color("#b4b6ad"))
+		var dz := -28.0
+		while dz <= 136.0:
+			stripe(Vector3(side * 3.65, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
+			dz += 7.2
+	for az: float in [118.0, 84.0, 44.0, 6.0, -24.0]:
+		arrow(Vector3(S4_LANE_X, 0.0, az), 0.0)
+	# Center black-and-yellow pedestrian guard fence with narrow breaks strictly at S4_GAPS
+	var fence_segments := [[138.0, 56.85], [55.15, 38.85], [37.15, 20.85], [19.15, 2.85], [1.15, -15.15], [-16.85, -31.5]]
+	for seg: Array in fence_segments:
+		s4_center_fence(seg[0], seg[1])
+	# Streetlights placed mid-way between crossing gaps so every jaywalk gap sits in a darker dip
+	for i in range(pole_zs.size() - 1):
+		var pz: float = pole_zs[i]
+		s4_street_lamp(pz, i % 2 == 0)
+		var light := OmniLight3D.new()
+		light.position = Vector3(0.25 if i % 2 == 0 else -0.25, 5.55, pz)
+		light.light_color = Color("#ffbd72")
+		light.light_energy = 2.95 if pz != 65.0 and pz != 47.0 else 2.15
+		light.omni_range = 13.6
+		light.omni_attenuation = 1.65
+		light.shadow_enabled = false
+		add_child(light)
+	# Trimmed tall Korean avenue street trees and right-side utility poles
+	for side: float in [-1.0, 1.0]:
+		var tz := 130.0
+		while tz >= -50.0:
+			if side > 0.0 or tz < 89.0 or tz > 119.0:
+				s4_tree(Vector3(side * (S4_ROAD_HALF + 1.15), 0.16, tz))
+			tz -= 15.5
+	var uz := 124.0
+	while uz >= -20.0:
+		Art.box(self, Vector3(S4_ROAD_HALF + 0.72, 4.4, uz), Vector3(0.24, 8.8, 0.24), Color("#30363e"))
+		for band_i in range(3):
+			Art.box(self, Vector3(S4_ROAD_HALF + 0.72, 1.05 + band_i * 0.34, uz), Vector3(0.27, 0.16, 0.27), Color("#d7aa38") if band_i % 2 == 0 else Color("#181c22"))
+		uz -= 34.0
+	# Rightmost lane illegal parking wall: blue city bus before first gap, tall SUVs/vans before remaining gaps
+	var lead_colors := [Color("#2a323c"), Color("#4b525a"), Color("#1e252e"), Color("#3e3a38"), Color("#2c3c49"), Color("#565b62"), Color("#232931"), Color("#3b444d"), Color("#2d3138")]
+	var lead_zs := [124.2, 117.8, 111.4, 105.0, 98.6, 92.2, 85.9, 79.6, 73.2]
+	for i in range(lead_zs.size()):
+		s4_parked_vehicle(lead_zs[i], lead_colors[i], i % 2 == 1, i == 3 or i == 7)
+	s4_parked_bus(62.0)
+	var gap_colors := [
+		[Color("#1f2731"), Color("#464d56"), Color("#2d3640")],
+		[Color("#2c3038"), Color("#243341"), Color("#4e545c")],
+		[Color("#20262e"), Color("#3d3a36"), Color("#293744")],
+		[Color("#1c232c"), Color("#4a5159"), Color("#2f353d")],
+	]
+	for gi in range(4):
+		var gz: float = S4_GAPS[gi + 1]
+		var cols: Array = gap_colors[gi]
+		s4_parked_vehicle(gz + 3.55, cols[0], true, gi % 2 == 1)
+		s4_parked_vehicle(gz + 9.15, cols[1], gi % 2 == 0, false)
+		s4_parked_vehicle(gz + 14.65, cols[2], false, gi == 0)
+	s4_parked_vehicle(-19.45, Color("#2b333c"), false, false)
+	s4_parked_vehicle(-25.25, Color("#3f464e"), true, true)
+	# Distant roadside warning sign, left gas station + glass office landmark, and urban night shops
+	s4_gas_station(104.0)
+	var left_shops := [
+		[129.0, 14.0, 9.2, "자동차 정비", Color("#1e2a3a"), Color("#4a80b8")],
+		[84.0, 15.0, 13.8, "대현 타워", Color("#162942"), Color("#3d7fc2")],
+		[66.0, 14.5, 8.6, "동네 마트", Color("#282932"), Color("#c96d3a")],
+		[48.5, 14.0, 10.4, "한빛 의원", Color("#252d36"), Color("#3e9c8c")],
+		[31.0, 14.5, 7.8, "모퉁이 커피", Color("#2b2626"), Color("#c48b4b")],
+		[13.5, 14.5, 9.8, "서림 문구", Color("#222a33"), Color("#4d7ca8")],
+		[-4.5, 15.0, 11.2, "야간 약국", Color("#232d2d"), Color("#39ad7f")],
+		[-23.0, 15.0, 9.0, "필름 사진", Color("#2a2830"), Color("#b86b52")],
+	]
+	for item: Array in left_shops:
+		s4_night_building(Vector3(-(S4_ROAD_HALF + 10.6), 0.0, item[0]), PI * 0.5, item[1], item[2], item[3], item[4], item[5])
+	var right_shops := [
+		[127.0, 14.5, 8.8, "대현 식당", Color("#3a2422"), Color("#cf7e3b")],
+		[109.0, 14.5, 10.8, "24시 편의점", Color("#222b35"), Color("#3aa382")],
+		[91.0, 15.0, 9.2, "세탁 명가", Color("#272c34"), Color("#4c82b5")],
+		[73.0, 14.5, 8.0, "대박 국밥", Color("#392723"), Color("#d4733f")],
+		[55.0, 14.5, 11.5, "다온 치과", Color("#222b36"), Color("#4a8ec2")],
+		[37.0, 14.5, 8.4, "야식 분식", Color("#342624"), Color("#cf8a3c")],
+		[19.0, 15.0, 10.2, "열린 마트", Color("#232b30"), Color("#42a179")],
+		[1.0, 14.5, 9.0, "미소 베이커리", Color("#312926"), Color("#c99453")],
+		[-17.0, 15.0, 11.8, "우리 정형", Color("#202a36"), Color("#4d86ba")],
+	]
+	for item: Array in right_shops:
+		s4_night_building(Vector3(S4_ROAD_HALF + 10.6, 0.0, item[0]), -PI * 0.5, item[1], item[2], item[3], item[4], item[5])
+	# Far apartment towers closing the northern horizon
+	for tower: Array in [[-18.0, 26.0, 11.0], [-5.5, 31.0, 10.5], [7.5, 28.5, 11.0], [20.5, 24.0, 10.0]]:
+		var tx: float = tower[0]
+		var th: float = tower[1]
+		var tw: float = tower[2]
+		Art.box(self, Vector3(tx, th * 0.5, -86.0), Vector3(tw, th, 9.0), Color("#111826"))
+		for fy in range(4):
+			for fx in range(3):
+				if (fy + fx + int(absf(tx))) % 2 == 0:
+					var lit := Art.box(self, Vector3(tx + (fx - 1) * 2.8, 6.0 + fy * 4.8, -81.4), Vector3(1.15, 0.82, 0.08), Color.WHITE)
+					lit.material_override = Art.emissive(Color("#f3cf88"), 0.85)
+	s4_draw_signal()
+	s4_draw_goal()
+	set_s4_hazards(false)
+
+func s4_center_fence(z_start: float, z_end: float) -> void:
+	var length := z_start - z_end
+	var mid := (z_start + z_end) * 0.5
+	Art.solid(self, Vector3(0.0, 0.55, mid), Vector3(0.28, 1.10, length))
+	for ry: float in [0.46, 0.88]:
+		Art.box(self, Vector3(0.0, ry, mid), Vector3(0.07, 0.065, length), Color("#1b2128"))
+	var z := z_start - 0.25
+	while z >= z_end + 0.15:
+		Art.box(self, Vector3(0.0, 0.50, z), Vector3(0.11, 0.98, 0.11), Color("#181e25"))
+		var ref_band := Art.box(self, Vector3(0.0, 0.72, z), Vector3(0.13, 0.18, 0.13), Color.WHITE)
+		ref_band.material_override = Art.emissive(Color("#dfb13b"), 0.55)
+		z -= 1.85
+
+func s4_street_lamp(z: float, double_arm: bool) -> void:
+	for side: float in ([-1.0, 1.0] if double_arm else [1.0]):
+		var px := side * (S4_ROAD_HALF + 0.55)
+		Art.box(self, Vector3(px, 3.0, z), Vector3(0.14, 6.0, 0.14), Color("#2d3640"))
+		Art.box(self, Vector3(px - side * 1.05, 5.92, z), Vector3(2.2, 0.14, 0.14), Color("#2d3640"))
+		var head := Art.box(self, Vector3(px - side * 2.0, 5.83, z), Vector3(0.76, 0.12, 0.34), Color.WHITE)
+		head.material_override = Art.emissive(Color("#ffd194"), 1.65)
+
+func s4_tree(at: Vector3) -> void:
+	Art.box(self, at + Vector3.UP * 1.95, Vector3(0.28, 3.9, 0.28), Color("#2d2620"))
+	var crown := SphereMesh.new()
+	crown.radial_segments = 7
+	crown.rings = 3
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = crown
+	mesh.position = at + Vector3.UP * 4.75
+	mesh.scale = Vector3(2.5, 3.6, 2.3)
+	mesh.material_override = Art.material(Color("#1a2b20"))
+	add_child(mesh)
+
+func s4_parked_vehicle(z: float, paint: Color, tall_suv: bool, with_hazard: bool) -> void:
+	var holder := Node3D.new()
+	holder.position = Vector3(S4_PARK_X, 0.0, z)
+	add_child(holder)
+	if tall_suv:
+		Art.box(holder, Vector3(0.0, 0.72, 0.0), Vector3(1.92, 0.90, 4.72), paint)
+		Art.box(holder, Vector3(0.0, 1.54, 0.20), Vector3(1.82, 0.86, 3.38), paint.darkened(0.08))
+		Art.box(holder, Vector3(0.0, 1.54, 0.22), Vector3(1.86, 0.54, 2.95), Color("#15202b"))
+		for side: float in [-1.0, 1.0]:
+			for wz: float in [-1.45, 1.45]:
+				Art.wheel(holder, Vector3(side * 0.90, 0.38, wz), 0.38, 0.21, Color("#14191f"))
+			var tail := Art.box(holder, Vector3(side * 0.68, 0.86, 2.38), Vector3(0.36, 0.15, 0.06), Color("#5c1e1e"))
+			tail.material_override = Art.emissive(Color("#8c2724"), 0.55)
+			if with_hazard:
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.82, 0.86, 2.39), Vector3(0.16, 0.15, 0.07), Color("#543d14")))
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.82, 0.82, -2.38), Vector3(0.16, 0.14, 0.07), Color("#543d14")))
+		Art.solid(self, Vector3(S4_PARK_X, 1.0, z), Vector3(1.94, 2.0, 4.74))
+	else:
+		Art.car(holder, paint)
+		if with_hazard:
+			for side: float in [-1.0, 1.0]:
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.80, 0.76, 2.05), Vector3(0.16, 0.13, 0.08), Color("#543d14")))
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.80, 0.77, -2.04), Vector3(0.16, 0.13, 0.08), Color("#543d14")))
+		Art.solid(self, Vector3(S4_PARK_X, 0.78, z), Vector3(1.90, 1.56, 4.24))
+
+func s4_parked_bus(z: float) -> void:
+	var bx := S4_PARK_X + 0.13
+	var bus := Node3D.new()
+	bus.position = Vector3(bx, 0.0, z)
+	add_child(bus)
+	var body_blue := Color("#1f4d8c")
+	Art.box(bus, Vector3(0.0, 1.52, 0.0), Vector3(2.24, 2.52, 9.75), body_blue)
+	Art.box(bus, Vector3(0.0, 2.84, 0.0), Vector3(2.14, 0.20, 9.35), Color("#5d6c7d"))
+	Art.box(bus, Vector3(0.0, 3.04, -0.4), Vector3(1.45, 0.24, 3.4), Color("#4c5866"))
+	var glass := Art.box(bus, Vector3(0.0, 1.94, -0.05), Vector3(2.28, 0.92, 8.75), Color.WHITE)
+	glass.material_override = Art.emissive(Color("#475c70"), 0.32)
+	var badge := Art.sign_text(bus, "306", Vector3(0.0, 2.18, 4.90), 0.34, Color("#7ef0d6"))
+	badge.modulate = Color("#7ef0d6")
+	for side: float in [-1.0, 1.0]:
+		for wz: float in [-3.1, 2.9]:
+			Art.wheel(bus, Vector3(side * 1.04, 0.44, wz), 0.44, 0.25, Color("#13181e"))
+		var tail := Art.box(bus, Vector3(side * 0.78, 0.84, 4.90), Vector3(0.42, 0.18, 0.06), Color.WHITE)
+		tail.material_override = Art.emissive(Color("#c93028"), 1.05)
+		var top_mark := Art.box(bus, Vector3(side * 0.88, 2.66, 4.90), Vector3(0.20, 0.11, 0.06), Color.WHITE)
+		top_mark.material_override = Art.emissive(Color("#e33b2e"), 1.1)
+		s4_hazards.append(Art.box(bus, Vector3(side * 0.96, 0.84, 4.91), Vector3(0.20, 0.18, 0.07), Color("#543d14")))
+		s4_hazards.append(Art.box(bus, Vector3(side * 0.96, 0.84, -4.90), Vector3(0.20, 0.18, 0.07), Color("#543d14")))
+	Art.solid(self, Vector3(bx, 1.45, z), Vector3(2.26, 2.90, 9.78))
+
+func s4_gas_station(z: float) -> void:
+	var gx := -(S4_ROAD_HALF + 9.2)
+	var deck := Art.box(self, Vector3(gx, 0.12, z), Vector3(13.0, 0.22, 24.0), Color("#2b323b"))
+	deck.material_override = Art.material(Color("#2b323b"))
+	Art.box(self, Vector3(gx, 5.1, z), Vector3(11.4, 0.92, 22.0), Color("#d7d9dc"))
+	var band_o := Art.box(self, Vector3(gx + 5.74, 5.28, z), Vector3(0.10, 0.34, 22.05), Color.WHITE)
+	band_o.material_override = Art.emissive(Color("#f07829"), 1.55)
+	var band_r := Art.box(self, Vector3(gx + 5.74, 4.88, z), Vector3(0.10, 0.30, 22.05), Color.WHITE)
+	band_r.material_override = Art.emissive(Color("#d93232"), 1.45)
+	var soffit := Art.box(self, Vector3(gx + 0.4, 4.62, z), Vector3(10.2, 0.06, 20.6), Color.WHITE)
+	soffit.material_override = Art.emissive(Color("#eef2f8"), 0.92)
+	for pz: float in [z - 6.8, z, z + 6.8]:
+		Art.box(self, Vector3(gx + 2.8, 2.38, pz), Vector3(0.46, 4.5, 0.46), Color("#cfd4da"))
+		Art.box(self, Vector3(gx + 0.6, 1.05, pz), Vector3(0.75, 1.75, 1.05), Color("#c24136"))
+	var pylon := Art.box(self, Vector3(-(S4_ROAD_HALF + 2.6), 3.3, z - 10.6), Vector3(1.5, 6.2, 0.42), Color("#262f3b"))
+	pylon.material_override = Art.material(Color("#262f3b"))
+	var badge := Art.box(self, Vector3(-(S4_ROAD_HALF + 2.6), 4.6, z - 10.37), Vector3(1.32, 1.65, 0.06), Color.WHITE)
+	badge.material_override = Art.emissive(Color("#e85a2a"), 1.25)
+	Art.sign_text(self, "셀프\n주유소", Vector3(-(S4_ROAD_HALF + 2.6), 4.62, z - 10.30), 0.30, Color("#fff7eb"))
+
+func s4_night_building(at: Vector3, yaw: float, width: float, height: float, shop_title: String, wall_tint: Color, sign_tint: Color) -> void:
+	var node := Node3D.new()
+	node.position = at
+	node.rotation.y = yaw
+	add_child(node)
+	Art.box(node, Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, 10.2), wall_tint)
+	var board := Art.box(node, Vector3(0.0, 3.2, 5.16), Vector3(width - 2.6, 0.92, 0.18), Color.WHITE)
+	board.material_override = Art.emissive(sign_tint, 0.68)
+	Art.sign_text(node, shop_title, Vector3(0.0, 3.22, 5.29), 0.46, Color("#fff9ee"))
+	for i in range(3):
+		var wx := (i - 1.0) * (width * 0.27)
+		var shop_win := Art.box(node, Vector3(wx, 1.45, 5.14), Vector3(width * 0.20, 1.95, 0.06), Color.WHITE)
+		shop_win.material_override = Art.emissive(Color("#d9b982"), 0.34 if i != 1 else 0.52)
+		if height >= 9.0:
+			var upper := Art.box(node, Vector3(wx, height - 2.5, 5.14), Vector3(width * 0.17, 1.35, 0.06), Color("#182330"))
+			if (i + int(absf(at.z))) % 3 == 0:
+				upper.material_override = Art.emissive(Color("#c4d6ea"), 0.36)
+
+func s4_draw_signal() -> void:
+	var gz := S4_SIGNAL_Z
+	Art.box(self, Vector3(S4_ROAD_HALF + 0.45, 2.95, gz), Vector3(0.20, 5.9, 0.20), Color("#2f3942"))
+	Art.box(self, Vector3(S4_ROAD_HALF * 0.42, 5.75, gz), Vector3(S4_ROAD_HALF + 1.4, 0.18, 0.18), Color("#2f3942"))
+	var head := Art.box(self, Vector3(S4_LANE_X, 5.38, gz + 0.10), Vector3(2.40, 0.72, 0.28), Color("#151c22"))
+	head.material_override = Art.material(Color("#151c22"))
+	var off_r := Art.box(self, Vector3(S4_LANE_X - 0.72, 5.38, gz + 0.26), Vector3(0.44, 0.44, 0.06), Color("#3d1f1e"))
+	off_r.material_override = Art.material(Color("#3d1f1e"))
+	var off_y := Art.box(self, Vector3(S4_LANE_X, 5.38, gz + 0.26), Vector3(0.44, 0.44, 0.06), Color("#3f351c"))
+	off_y.material_override = Art.material(Color("#3f351c"))
+	var on_g := Art.box(self, Vector3(S4_LANE_X + 0.72, 5.38, gz + 0.26), Vector3(0.46, 0.46, 0.06), Color.WHITE)
+	on_g.material_override = Art.emissive(Color("#2df09c"), 2.1)
+	# Distant formal crosswalk right under the traffic signal (far beyond the jaywalking zone)
+	for i in range(6):
+		var wx := -5.8 + i * 2.32
+		stripe(Vector3(wx, 0.0, gz - 3.2), Vector3(0.95, 0.024, 3.2), Color("#a8aba4"))
+	stripe(Vector3(3.6, 0.0, gz - 0.8), Vector3(6.2, 0.025, 0.34), Color("#c2c4bc"))
+
+func s4_draw_goal() -> void:
+	var mat := Art.emissive(GOAL, 0.95)
+	for side: float in [-1.0, 1.0]:
+		stripe(goal + Vector3(side * 1.72, 0.0, 0.0), Vector3(0.18, 0.028, 10.0), GOAL).material_override = mat
+		stripe(goal + Vector3(0.0, 0.0, side * 4.94), Vector3(3.6, 0.028, 0.18), GOAL).material_override = mat
+	for cz: float in [-2.2, 0.0, 2.2]:
+		for side: float in [-1.0, 1.0]:
+			var chev := stripe(goal + Vector3(side * 0.38, 0.0, cz), Vector3(0.16, 0.026, 1.05), GOAL)
+			chev.rotation.y = side * 0.70
+			chev.material_override = mat
+	road_sign(goal + Vector3(S4_ROAD_HALF - S4_LANE_X + 0.95, 0.0, 0.0), "도착 구역")
+
+func set_s4_hazards(on: bool) -> void:
+	if on == s4_hazard_on and not s4_hazards.is_empty():
+		return
+	s4_hazard_on = on
+	var mat := Art.emissive(Color("#ffab2e"), 1.75) if on else Art.material(Color("#543d14"))
+	for lamp in s4_hazards:
+		lamp.material_override = mat
