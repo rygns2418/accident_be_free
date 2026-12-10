@@ -14,6 +14,7 @@ const GLANCE_ANGLE := deg_to_rad(69.0)
 var speed := 0.0
 var steering := 0.0
 var look_yaw := 0.0
+var slope_pitch := 0.0
 var view := 0
 var active_view := -1
 var cockpit_for_glances := false
@@ -153,7 +154,8 @@ func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) 
 	steering_wheel.rotation.z = -steering * 1.25
 	var old_yaw := rotation.y
 	rotation.y -= steering * speed * dt * 0.204 / (1.0 + absf(speed) * 0.037)
-	velocity = -basis.z * speed
+	var flat_forward := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
+	velocity = flat_forward * speed
 	if not is_equal_approx(old_yaw, rotation.y) and test_move(global_transform, Vector3.ZERO, rotation_contact, 0.003, true):
 		rotation.y = old_yaw
 		speed = 0
@@ -220,6 +222,11 @@ func stop_impact_rumble() -> void:
 func _exit_tree() -> void:
 	stop_impact_rumble()
 
+func apply_ground(height: float, pitch: float) -> void:
+	position.y = height
+	slope_pitch = pitch
+	rotation.x = pitch
+
 func update_camera(dt: float, glance: float, snap := false) -> void:
 	look_yaw = lerp_angle(look_yaw, -glance*GLANCE_ANGLE, 1.0-exp(-dt*11.0))
 	var use_driver_eye := cockpit_for_glances and (glance != 0 or absf(look_yaw) > 0.09)
@@ -230,7 +237,7 @@ func update_camera(dt: float, glance: float, snap := false) -> void:
 	match active_view:
 		0:
 			camera.global_position = to_global(DRIVER_EYE)
-			camera.global_rotation = Vector3(deg_to_rad(-7.0), rotation.y + look_yaw, 0)
+			camera.global_rotation = Vector3(deg_to_rad(-7.0) + slope_pitch * cos(look_yaw) * 0.92, rotation.y + look_yaw, 0)
 		1:
 			var pivot := global_position + Vector3.UP*1.45
 			var offset := Vector3(0, 3.2, 7.7).rotated(Vector3.UP, rotation.y + look_yaw)

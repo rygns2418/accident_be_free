@@ -12,6 +12,20 @@ const BAY_END_X := 16.0
 const S2_START_Z := 112.0
 const S2_ROAD_END := 172.0
 const S2_MERGE_DEADLINE_Z := 22.0
+const S3_CROSS_Z := -12.0
+const S3_LANE_Z := -9.45
+const S3_START_Z := 44.0
+const S3_ROAD_END := 58.0
+const S3_RAMP_BOTTOM_Z := 27.0
+const S3_RAMP_TOP_Z := -6.2
+const S3_DROP := 2.65
+const S3_SLIP_HALF := 2.65
+const S3_CROSSWALK_X := 9.0
+const S3_PED_POST_X := 11.2
+const S3_LEFT_LANE_X := -1.2
+const S3_SOUTH_LANE_X := -4.2
+const S3_APPROACH_X := 2.55
+const S3_WALL_TOP_Y := 0.62
 const SHOP_NAMES := ["서림 서점", "필름상회", "미소 세탁", "모퉁이 커피", "한빛 전파사", "소담 식료품"]
 const FACADES := ["#e3c7a4", "#c98c74", "#a9b9b4", "#e2d9bd", "#a4b3c1", "#e2b9a4"]
 const AWNINGS := ["#376166", "#ad5d40", "#4f7475", "#546886", "#b37545", "#50796d"]
@@ -21,8 +35,21 @@ var start: Vector3
 var signals: Array[MeshInstance3D] = []
 var signal_red := true
 var cross_z := 0.0
+var stage_index := 0
+var s3_ped_red: Array[MeshInstance3D] = []
+var s3_ped_green: Array[MeshInstance3D] = []
+var s3_ns_lamps: Array[MeshInstance3D] = []
+var s3_ew_lamps: Array[MeshInstance3D] = []
+var s3_ped_label: Label3D
+var s3_ped_wait_icons: Array[MeshInstance3D] = []
+var s3_ped_walk_icons: Array[MeshInstance3D] = []
+var s3_ped_state := ""
 
 func build(stage: int) -> void:
+	stage_index = stage
+	if stage == 2:
+		build_stage3()
+		return
 	cross_z = 0.0 if stage == 0 else -18.0
 	start = Vector3(0, 0, 32 if stage == 0 else S2_START_Z)
 	goal = Vector3(47, 0, cross_z + 2.55)
@@ -148,7 +175,7 @@ func stripe(at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	return Art.box(self, at, size, tint)
 
 func sidewalk(at: Vector3, size: Vector3) -> void:
-	at.y = 0.08
+	at.y += 0.08
 	Art.box(self, at, size, WALK)
 	Art.solid(self, at, size)
 
@@ -260,3 +287,391 @@ func set_signal(red: bool) -> void:
 	if signals.size() == 2:
 		signals[0].material_override = Art.material(Color("#ff5134") if red else Color("#593533"))
 		signals[1].material_override = Art.material(Color("#30534a") if red else Color("#66eca0"))
+
+static func s3_slip_curve() -> Curve2D:
+	var c := Curve2D.new()
+	c.bake_interval = 0.5
+	c.add_point(Vector2(S3_APPROACH_X, 29.5), Vector2.ZERO, Vector2(0.0, -5.5))
+	c.add_point(Vector2(9.4, 14.5), Vector2(-3.2, 6.2), Vector2(2.8, -5.5))
+	c.add_point(Vector2(13.2, 2.0), Vector2(-1.8, 4.6), Vector2(2.0, -4.5))
+	c.add_point(Vector2(17.2, -6.2), Vector2(-2.6, 3.0), Vector2(2.4, -2.5))
+	c.add_point(Vector2(24.2, S3_LANE_Z), Vector2(-4.2, 0.0), Vector2.ZERO)
+	return c
+
+static func s3_ramp_ease(t: float) -> float:
+	var u := clampf(t, 0.0, 1.0)
+	var b := 0.12
+	var m := 1.0 / (1.0 - b)
+	if u < b:
+		return 0.5 * m * u * u / b
+	if u > 1.0 - b:
+		var r := 1.0 - u
+		return 1.0 - 0.5 * m * r * r / b
+	return 0.5 * m * b + m * (u - b)
+
+static func s3_height_at(z: float) -> float:
+	if z <= S3_RAMP_TOP_Z:
+		return 0.0
+	if z >= S3_RAMP_BOTTOM_Z:
+		return -S3_DROP
+	var t := (S3_RAMP_BOTTOM_Z - z) / (S3_RAMP_BOTTOM_Z - S3_RAMP_TOP_Z)
+	return -S3_DROP * (1.0 - s3_ramp_ease(t))
+
+static func s3_island_top(z: float) -> float:
+	var base_y := s3_height_at(z)
+	var crest_blend := clampf((15.0 - z) / 17.0, 0.0, 1.0)
+	return lerpf(base_y + 0.42, S3_WALL_TOP_Y, crest_blend)
+
+func height_at(pos: Vector3) -> float:
+	return s3_height_at(pos.z) if stage_index == 2 else 0.0
+
+func slope_pitch_at(pos: Vector3, heading_yaw: float) -> float:
+	if stage_index != 2:
+		return 0.0
+	var fz := -cos(heading_yaw)
+	var h_ahead := s3_height_at(pos.z + fz * 0.5)
+	var h_behind := s3_height_at(pos.z - fz * 0.5)
+	return atan2(h_ahead - h_behind, 1.0)
+
+func build_sky(shadow_dist: float) -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#6599ac")
+	sky_mat.sky_horizon_color = Color("#f3dbc0")
+	sky_mat.ground_horizon_color = Color("#eed8bc")
+	sky_mat.ground_bottom_color = Color("#9aaba7")
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#e6edf5")
+	env.ambient_light_energy = 0.68
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_exposure = 0.85
+	var environment := WorldEnvironment.new()
+	environment.environment = env
+	add_child(environment)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -34, 0)
+	sun.light_color = Color("#ffe4ba")
+	sun.light_energy = 0.24
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.08
+	sun.directional_shadow_max_distance = shadow_dist
+	add_child(sun)
+
+func sloped_strip(p0: Vector3, p1: Vector3, width: float, thickness: float, tint: Color, with_solid := false) -> MeshInstance3D:
+	var mid := (p0 + p1) * 0.5
+	var delta := p1 - p0
+	var length := delta.length()
+	var mesh := Art.box(self, mid, Vector3(width, thickness, length), tint)
+	mesh.look_at_from_position(mid, p1, Vector3.UP)
+	if with_solid:
+		var body := Art.solid(self, mid, Vector3(width, thickness, length))
+		body.look_at_from_position(mid, p1, Vector3.UP)
+	return mesh
+
+func build_stage3() -> void:
+	cross_z = S3_CROSS_Z
+	start = Vector3(S3_APPROACH_X, s3_height_at(S3_START_Z), S3_START_Z)
+	goal = Vector3(64.0, 0.0, S3_LANE_Z)
+	build_sky(165.0)
+	# Upper flat ground north of the intersection and along the east-west arterial
+	Art.box(self, Vector3(10.0, -0.42, -52.0), Vector3(320.0, 0.64, 91.6), Color("#a6aa91"))
+	# Lower flat ground south of the ramp foot
+	Art.box(self, Vector3(10.0, -S3_DROP - 0.42, 56.0), Vector3(320.0, 0.64, 58.0), Color("#a6aa91"))
+	# Sloped ground spanning the hill from z = 27.0 up to z = -6.2
+	var ground_steps := 18
+	for i in range(ground_steps):
+		var z0 := lerpf(S3_RAMP_BOTTOM_Z, S3_RAMP_TOP_Z, float(i) / ground_steps)
+		var z1 := lerpf(S3_RAMP_BOTTOM_Z, S3_RAMP_TOP_Z, float(i + 1) / ground_steps)
+		sloped_strip(Vector3(10.0, s3_height_at(z0) - 0.43, z0), Vector3(10.0, s3_height_at(z1) - 0.43, z1), 320.0, 0.64, Color("#9ea48b"))
+	# East-west arterial (single lane each direction; no acceleration/buffer lane past x = 24.2)
+	road(Vector3(0.0, -0.051, cross_z), Vector3(186.0, 0.10, 10.4))
+	# North-south main road: x in [-6.2, 5.2], center -0.5, width 11.4
+	var ns_cx := -0.5
+	var ns_w := 11.4
+	road(Vector3(ns_cx, -0.055, -42.1), Vector3(ns_w, 0.10, 71.8))
+	road(Vector3(ns_cx, -S3_DROP - 0.055, 42.5), Vector3(ns_w, 0.10, 31.2))
+	for i in range(ground_steps):
+		var z0 := lerpf(S3_RAMP_BOTTOM_Z, S3_RAMP_TOP_Z, float(i) / ground_steps)
+		var z1 := lerpf(S3_RAMP_BOTTOM_Z, S3_RAMP_TOP_Z, float(i + 1) / ground_steps)
+		sloped_strip(Vector3(ns_cx, s3_height_at(z0) - 0.058, z0), Vector3(ns_cx, s3_height_at(z1) - 0.058, z1), ns_w, 0.11, ASPHALT)
+		sloped_strip(Vector3(0.05, s3_height_at(z0) + 0.015, z0), Vector3(0.05, s3_height_at(z1) + 0.015, z1), 0.15, 0.025, AMBER)
+		if i % 2 == 0:
+			sloped_strip(Vector3(-2.7, s3_height_at(z0) + 0.015, z0), Vector3(-2.7, s3_height_at(z1) + 0.015, z1), 0.12, 0.025, PAINT)
+		# West sidewalk climbing the hill
+		sloped_strip(Vector3(-7.45, s3_height_at(z0) + 0.08, z0), Vector3(-7.45, s3_height_at(z1) + 0.08, z1), 2.5, 0.30, WALK, true)
+	# Extra approach lane stripes south of the ramp foot
+	Art.box(self, Vector3(0.05, -S3_DROP + 0.015, 42.5), Vector3(0.15, 0.025, 31.0), AMBER)
+	for z in range(29, 55, 7):
+		Art.box(self, Vector3(-2.7, -S3_DROP + 0.015, float(z)), Vector3(0.12, 0.025, 3.2), PAINT)
+	# North leg stripes (southbound through lane x=-4.2, southbound->east left-turn lane x=-1.2)
+	for z in range(-72, -19, 7):
+		stripe(Vector3(0.05, 0.0, float(z)), Vector3(0.15, 0.025, 4.4), AMBER)
+		stripe(Vector3(-2.7, 0.0, float(z)), Vector3(0.12, 0.025, 3.2), PAINT)
+	stripe(Vector3(-2.95, 0.0, -18.4), Vector3(5.6, 0.026, 0.34), PAINT)
+	# North leg stop-line arrows
+	arrow(Vector3(S3_SOUTH_LANE_X, 0.0, -23.0), PI)
+	arrow(Vector3(S3_LEFT_LANE_X, 0.0, -23.0), PI + 0.45)
+	# East-west stop line & yellow centerline
+	stripe(Vector3(-7.8, 0.0, S3_LANE_Z), Vector3(0.34, 0.026, 4.8), PAINT)
+	for x in range(-90, 91, 8):
+		if x >= -8 and x <= 11:
+			continue
+		stripe(Vector3(float(x), 0.0, cross_z), Vector3(4.7, 0.025, 0.14), AMBER)
+	# Curved uphill right-turn slip lane built directly from the shared curve
+	var curve := s3_slip_curve()
+	var total_len := curve.get_baked_length()
+	var segs := 32
+	for i in range(segs):
+		var d0 := total_len * float(i) / segs
+		var d1 := total_len * float(i + 1) / segs
+		var a2 := curve.sample_baked(d0)
+		var b2 := curve.sample_baked(d1)
+		var dir2 := (b2 - a2).normalized()
+		var right2 := Vector2(-dir2.y, dir2.x)
+		var ha := s3_height_at(a2.y)
+		var hb := s3_height_at(b2.y)
+		# Slight over-extension closes curved seams while keeping overlap tight
+		var p0 := Vector3(a2.x - dir2.x * 0.05, ha - 0.044 - (i % 2) * 0.002, a2.y - dir2.y * 0.05)
+		var p1 := Vector3(b2.x + dir2.x * 0.05, hb - 0.044 - (i % 2) * 0.002, b2.y + dir2.y * 0.05)
+		sloped_strip(p0, p1, S3_SLIP_HALF * 2.0 + 0.35, 0.11, ASPHALT)
+		# Edge stripes on the slip lane
+		for side: float in [-1.0, 1.0]:
+			var off := right2 * (side * (S3_SLIP_HALF - 0.16))
+			var ea := a2 + off
+			var eb := b2 + off
+			if ea.y >= cross_z + 5.1 and eb.y >= cross_z + 5.1 and not (side < 0.0 and ea.x < 5.15 and ea.y > 18.2):
+				var tint := AMBER if side > 0.0 else PAINT
+				sloped_strip(Vector3(ea.x, s3_height_at(ea.y) + 0.022, ea.y), Vector3(eb.x, s3_height_at(eb.y) + 0.022, eb.y), 0.13, 0.025, tint)
+		# Taper apron connecting the approach lane cleanly into the branch
+		if a2.y > 17.5 and a2.y < 30.0:
+			var left_x := 2.55
+			var right_edge := b2 + right2 * S3_SLIP_HALF
+			var fill_w := maxf(1.0, right_edge.x - left_x + 0.6)
+			var fill_x := (left_x + right_edge.x) * 0.5
+			sloped_strip(Vector3(fill_x, ha - 0.052, a2.y + 0.2), Vector3(fill_x, hb - 0.052, b2.y - 0.2), fill_w, 0.11, ASPHALT)
+		# Merge apron flaring the right side cleanly into the main south edge (no buffer lane beyond x = 24.4)
+		if a2.y <= -4.5 and a2.x < 25.0:
+			var m_right := a2 + right2 * S3_SLIP_HALF
+			if m_right.y < cross_z + 5.2:
+				sloped_strip(Vector3(a2.x, -0.052, (a2.y + cross_z + 5.2) * 0.5), Vector3(b2.x, -0.052, (b2.y + cross_z + 5.2) * 0.5), 2.8, 0.10, ASPHALT)
+		# Right outer curb & guardrail tracking the hill
+		var ra := a2 + right2 * (S3_SLIP_HALF + 0.55)
+		var rb := b2 + right2 * (S3_SLIP_HALF + 0.55)
+		if (ra.y + rb.y) * 0.5 >= cross_z + 5.45:
+			sloped_strip(Vector3(ra.x - dir2.x * 0.18, ha + 0.12, ra.y - dir2.y * 0.18), Vector3(rb.x + dir2.x * 0.18, hb + 0.12, rb.y + dir2.y * 0.18), 1.10, 0.42, WALK, true)
+			sloped_strip(Vector3(ra.x + right2.x * 0.34, ha + 0.66, ra.y + right2.y * 0.34), Vector3(rb.x + right2.x * 0.34, hb + 0.66, rb.y + right2.y * 0.34), 0.12, 0.16, Color("#d4d8d2"))
+		# Left channelizing island low sloped planter wall (follows the hill so it feels natural, not a sheer cliff)
+		var la := a2 - right2 * (S3_SLIP_HALF + 0.45)
+		var lb := b2 - right2 * (S3_SLIP_HALF + 0.45)
+		var lmid := (la + lb) * 0.5
+		if lmid.x >= 5.35 and lmid.y >= cross_z + 5.65 and lmid.y <= 15.8:
+			var base_a := s3_height_at(la.y)
+			var base_b := s3_height_at(lb.y)
+			var top_a := s3_island_top(la.y)
+			var top_b := s3_island_top(lb.y)
+			var wall_h := maxf(0.46, ((top_a - base_a) + (top_b - base_b)) * 0.5 + 0.26)
+			var wa := Vector3(la.x - dir2.x * 0.10, top_a - wall_h * 0.5, la.y - dir2.y * 0.10)
+			var wb := Vector3(lb.x + dir2.x * 0.10, top_b - wall_h * 0.5, lb.y + dir2.y * 0.10)
+			sloped_strip(wa, wb, 0.78, wall_h, Color("#b9b4a6"), true)
+			sloped_strip(Vector3(la.x, top_a + 0.035, la.y), Vector3(lb.x, top_b + 0.035, lb.y), 0.86, 0.075, Color("#889681"))
+	# Channelizing island interior planter fill fitted strictly inside the sloped curb edges
+	var island_rows := [
+		Vector3(6.25, 12.2, 1.15),
+		Vector3(6.80, 9.4, 2.25),
+		Vector3(7.35, 6.4, 3.35),
+		Vector3(7.80, 3.2, 4.15),
+		Vector3(8.25, 0.0, 4.65),
+		Vector3(8.75, -3.0, 5.40),
+		Vector3(9.10, -4.9, 5.40),
+	]
+	for i in range(island_rows.size()):
+		var row: Vector3 = island_rows[i]
+		var z0 := row.y + 1.65
+		var z1 := row.y - 1.65
+		var by := s3_height_at(row.y)
+		var top0 := s3_island_top(z0) - 0.08
+		var top1 := s3_island_top(z1) - 0.08
+		var h := maxf(0.45, ((top0 + top1) * 0.5) - by + 0.35)
+		sloped_strip(Vector3(row.x, top0 - h * 0.5, z0), Vector3(row.x, top1 - h * 0.5, z1), row.z, h, Color("#7d9477"))
+	# Low concrete curb along the north & west faces of the traffic island
+	Art.box(self, Vector3(9.4, S3_WALL_TOP_Y * 0.5 - 0.04, -6.45), Vector3(7.6, S3_WALL_TOP_Y + 0.08, 0.62), Color("#b9b4a6"))
+	Art.solid(self, Vector3(9.4, S3_WALL_TOP_Y * 0.5 - 0.04, -6.45), Vector3(7.6, S3_WALL_TOP_Y + 0.08, 0.62))
+	for i in range(8):
+		var z0 := lerpf(13.8, -6.2, float(i) / 8.0)
+		var z1 := lerpf(13.8, -6.2, float(i + 1) / 8.0)
+		var top0 := s3_island_top(z0)
+		var top1 := s3_island_top(z1)
+		var mh := maxf(0.46, ((top0 + top1) * 0.5) - s3_height_at((z0 + z1) * 0.5) + 0.26)
+		sloped_strip(Vector3(5.48, top0 - mh * 0.5, z0), Vector3(5.48, top1 - mh * 0.5, z1), 0.56, mh, Color("#b9b4a6"), true)
+	for shrub: Vector2 in [Vector2(6.9, -3.5), Vector2(8.7, -0.8), Vector2(7.7, 2.8), Vector2(8.6, 6.2)]:
+		Art.box(self, Vector3(shrub.x, s3_island_top(shrub.y) + 0.03, shrub.y), Vector3(1.45, 0.22, 1.35), Color("#678264"))
+	# Subtle chevron markings guiding into the slip lane and yield triangle before the merge
+	draw_s3_yield_mark(Vector2(13.3, 0.6), deg_to_rad(-23.0))
+	arrow(Vector3(S3_APPROACH_X, -S3_DROP, 37.5), -0.34)
+	arrow(Vector3(S3_APPROACH_X, -S3_DROP, 31.0), -0.52)
+	# Straight lane closure beyond the branch so players enter the dedicated right-turn slip lane
+	var block_z := 13.8
+	var block_y := s3_height_at(block_z)
+	s3_barricade(Vector3(2.6, block_y, block_z), 4.7, "직진 통제  ·  우측 →")
+	# Sidewalks along flat legs & lower south approach
+	sidewalk(Vector3(-7.45, -S3_DROP, 42.5), Vector3(2.5, 0.24, 31.5))
+	sidewalk(Vector3(6.45, -S3_DROP, 44.2), Vector3(2.5, 0.24, 29.0))
+	sidewalk(Vector3(-7.45, 0.0, -47.0), Vector3(2.5, 0.24, 59.6))
+	sidewalk(Vector3(6.45, 0.0, -47.0), Vector3(2.5, 0.24, 59.6))
+	sidewalk(Vector3(-49.7, 0.0, cross_z - 6.55), Vector3(87.0, 0.24, 2.7))
+	sidewalk(Vector3(49.7, 0.0, cross_z - 6.55), Vector3(87.0, 0.24, 2.7))
+	sidewalk(Vector3(-49.7, 0.0, cross_z + 6.55), Vector3(87.0, 0.24, 2.7))
+	# East exit south sidewalk starts immediately after x = 24.4 (no buffer/acceleration lane)
+	var east_south_start := 24.4
+	sidewalk(Vector3((east_south_start + 93.0) * 0.5, 0.0, cross_z + 6.55), Vector3(93.0 - east_south_start, 0.24, 2.7))
+	# End caps closing off the world boundaries
+	sidewalk(Vector3(ns_cx, -S3_DROP, S3_ROAD_END + 1.2), Vector3(ns_w + 4.0, 0.30, 2.0))
+	sidewalk(Vector3(ns_cx, 0.0, -76.0), Vector3(ns_w + 4.0, 0.30, 2.0))
+	sidewalk(Vector3(-93.0, 0.0, cross_z), Vector3(2.0, 0.30, 10.4))
+	sidewalk(Vector3(93.0, 0.0, cross_z), Vector3(2.0, 0.30, 10.4))
+	# Main-road east crosswalk positioned INSIDE the channelizing island (just left of the merge)
+	for i in range(7):
+		var cz := (cross_z - 4.35) + i * 1.45
+		stripe(Vector3(S3_CROSSWALK_X, 0.0, cz), Vector3(3.1, 0.026, 0.72), PAINT)
+	draw_s3_signals()
+	# Road signs (indirect cues only - do not spoil the crosswalk signal rule)
+	s3_sign(Vector3(6.2, -S3_DROP, 32.5), "전용 우회전   →", 0.0)
+	s3_sign(Vector3(14.5, s3_height_at(12.0), 12.0), "오르막 · 합류 주의", deg_to_rad(-22.0))
+	s3_sign(Vector3(17.1, s3_height_at(1.2), 1.2), "가속차로 없음", deg_to_rad(-24.0))
+	# Buildings, trees, lamps, skyline (kept well clear of sightlines to the crosswalk & traffic signals)
+	for i in range(11):
+		var x := -77.0 + i * 15.4
+		if x < -14.0 or x > 18.0:
+			shop(Vector3(x, 0.0, cross_z - 15.0), 0.0, i, 12.6, 7.2 + (i % 3) * 1.6)
+		if x < -14.0 or x > 31.0:
+			shop(Vector3(x, 0.0, cross_z + 14.5), PI, i + 3, 12.4, 6.8 + (i % 3) * 1.2)
+		if i % 2 == 0 and (x < -14.0 or x > 26.0):
+			tree(Vector3(x + 2.5, 0.0, cross_z - 6.7))
+			lamp_post(Vector3(x + 2.0, 0.0, cross_z + 6.6))
+	for i in range(4):
+		var z := 2.0 + i * 14.5
+		var sy := s3_height_at(z)
+		shop(Vector3(-15.0, sy, z), PI * 0.5, i + 1, 12.4, 6.8 + (i % 3) * 1.3)
+		if z >= 18.0:
+			shop(Vector3(23.5, sy, z), -PI * 0.5, i + 4, 12.4, 6.6 + (i % 2) * 1.5)
+	for i in range(13):
+		var x := -110.0 + i * 18.0
+		var h := 14.0 + ((i * 7) % 15)
+		Art.box(self, Vector3(x, h * 0.5, cross_z - 54.0 - (i % 3) * 5.0), Vector3(11.0 + i % 4, h, 13.0), Color(["#a3b6b8", "#c0b9ac", "#adbbbd"][i % 3]))
+	draw_goal()
+	set_s3_signals(&"left", false, false)
+
+func s3_barricade(at: Vector3, width: float, wording: String) -> void:
+	for side: float in [-1.0, 1.0]:
+		Art.box(self, at + Vector3(side * (width * 0.42), 0.44, 0.0), Vector3(0.16, 0.88, 0.28), Color("#374d50"))
+	Art.box(self, at + Vector3(0.0, 0.82, 0.0), Vector3(width, 0.54, 0.20), AMBER)
+	Art.sign_text(self, wording, at + Vector3(0.0, 0.84, 0.115), 0.27, Color("#223437"))
+	Art.solid(self, at + Vector3(0.0, 0.60, 0.0), Vector3(width, 1.25, 0.42))
+
+func s3_sign(at: Vector3, wording: String, yaw: float) -> void:
+	var holder := Node3D.new()
+	holder.position = at
+	holder.rotation.y = yaw
+	add_child(holder)
+	Art.box(holder, Vector3(0.0, 1.88, 0.0), Vector3(0.11, 3.76, 0.11), Color("#627b78"))
+	Art.box(holder, Vector3(0.0, 3.35, 0.0), Vector3(2.85, 0.78, 0.12), Color("#226154"))
+	Art.sign_text(holder, wording, Vector3(0.0, 3.36, 0.072), 0.30, PAINT)
+
+func draw_s3_yield_mark(center: Vector2, yaw: float) -> void:
+	var mark := Node3D.new()
+	mark.position = Vector3(center.x, s3_height_at(center.y) + 0.028, center.y)
+	mark.rotation.y = yaw
+	mark.rotation.x = slope_pitch_at(mark.position, yaw)
+	add_child(mark)
+	# Dashed yield line right across the upper lip of the slip lane
+	for ox: float in [-1.7, -0.85, 0.0, 0.85, 1.7]:
+		Art.box(mark, Vector3(ox, 0.0, -2.0), Vector3(0.55, 0.022, 0.32), PAINT)
+	# Inverted yield triangle
+	Art.box(mark, Vector3(0.0, 0.0, 0.0), Vector3(1.9, 0.022, 0.14), PAINT)
+	for side: float in [-1.0, 1.0]:
+		var edge := Art.box(mark, Vector3(side * 0.46, 0.0, 1.15), Vector3(0.14, 0.022, 2.5), PAINT)
+		edge.rotation.y = -side * atan2(0.92, 2.3)
+
+func draw_s3_signals() -> void:
+	s3_ped_red.clear()
+	s3_ped_green.clear()
+	s3_ns_lamps.clear()
+	s3_ew_lamps.clear()
+	s3_ped_wait_icons.clear()
+	s3_ped_walk_icons.clear()
+	# Primary visible indirect cue: tall pedestrian signal on the north-east edge of the main-road east crosswalk
+	var ped_north := Node3D.new()
+	ped_north.position = Vector3(S3_PED_POST_X, 0.0, cross_z - 5.95)
+	ped_north.rotation.y = deg_to_rad(10.0)
+	add_child(ped_north)
+	Art.box(ped_north, Vector3(0.0, 1.7, 0.0), Vector3(0.18, 3.4, 0.18), Color("#425458"))
+	Art.box(ped_north, Vector3(0.0, 2.86, 0.12), Vector3(1.32, 2.22, 0.36), Color("#1d2f33"))
+	Art.box(ped_north, Vector3(0.0, 4.18, 0.12), Vector3(1.68, 0.40, 0.12), Color("#223a3f"))
+	s3_ped_label = Art.sign_text(ped_north, "보행 신호", Vector3(0.0, 4.18, 0.19), 0.24, PAINT)
+	# Upper red pedestrian lens + standing silhouette
+	var red_box := Art.box(ped_north, Vector3(0.0, 3.35, 0.305), Vector3(0.95, 0.84, 0.06), Color("#4a2624"))
+	s3_ped_red.append(red_box)
+	for part: Array in [[Vector3(0.0, 3.58, 0.35), Vector3(0.18, 0.18, 0.02)], [Vector3(0.0, 3.33, 0.35), Vector3(0.25, 0.28, 0.02)], [Vector3(-0.08, 3.08, 0.35), Vector3(0.09, 0.23, 0.02)], [Vector3(0.08, 3.08, 0.35), Vector3(0.09, 0.23, 0.02)]]:
+		s3_ped_wait_icons.append(Art.box(ped_north, part[0], part[1], Color("#2a1615")))
+	# Lower green pedestrian lens + walking silhouette
+	var green_box := Art.box(ped_north, Vector3(0.0, 2.37, 0.305), Vector3(0.95, 0.84, 0.06), Color("#1e3d35"))
+	s3_ped_green.append(green_box)
+	var walk_head := Art.box(ped_north, Vector3(0.02, 2.61, 0.35), Vector3(0.18, 0.18, 0.02), Color("#102620"))
+	var walk_body := Art.box(ped_north, Vector3(0.0, 2.37, 0.35), Vector3(0.23, 0.27, 0.02), Color("#102620"))
+	walk_body.rotation.z = -0.18
+	var walk_l := Art.box(ped_north, Vector3(-0.11, 2.13, 0.35), Vector3(0.09, 0.26, 0.02), Color("#102620"))
+	walk_l.rotation.z = -0.45
+	var walk_r := Art.box(ped_north, Vector3(0.12, 2.13, 0.35), Vector3(0.09, 0.26, 0.02), Color("#102620"))
+	walk_r.rotation.z = 0.45
+	for icon: MeshInstance3D in [walk_head, walk_body, walk_l, walk_r]:
+		s3_ped_walk_icons.append(icon)
+	# North-south overhead traffic signal positioned in the clear left-glance sky (avoiding the top-right buttons)
+	Art.box(self, Vector3(5.85, 2.35, cross_z - 5.95), Vector3(0.19, 4.7, 0.19), Color("#4c5d61"))
+	Art.box(self, Vector3(1.9, 4.58, cross_z - 5.95), Vector3(8.1, 0.17, 0.17), Color("#4c5d61"))
+	var ns_head := Node3D.new()
+	ns_head.position = Vector3(-0.3, 4.18, cross_z - 5.88)
+	ns_head.rotation.y = deg_to_rad(18.0)
+	add_child(ns_head)
+	Art.box(ns_head, Vector3.ZERO, Vector3(2.45, 0.80, 0.32), Color("#1f3337"))
+	for i in range(3):
+		s3_ns_lamps.append(Art.box(ns_head, Vector3(-0.74 + i * 0.74, 0.0, 0.175), Vector3(0.48, 0.48, 0.07), Color("#383838")))
+	# East-west traffic signal on the north-east cantilever angled toward the west approach
+	var ew_head := Node3D.new()
+	ew_head.position = Vector3(5.6, 4.18, cross_z - 2.6)
+	ew_head.rotation.y = deg_to_rad(-65.0)
+	add_child(ew_head)
+	Art.box(self, Vector3(5.85, 4.55, cross_z - 4.1), Vector3(0.15, 0.15, 3.8), Color("#4c5d61"))
+	Art.box(ew_head, Vector3.ZERO, Vector3(1.80, 0.66, 0.28), Color("#1f3337"))
+	for i in range(3):
+		s3_ew_lamps.append(Art.box(ew_head, Vector3(-0.56 + i * 0.56, 0.0, 0.155), Vector3(0.36, 0.36, 0.06), Color("#383838")))
+
+func set_s3_signals(phase: StringName, ped_blink_off: bool, ns_yellow: bool) -> void:
+	var key := "%s:%s:%s" % [phase, ped_blink_off, ns_yellow]
+	if key == s3_ped_state:
+		return
+	s3_ped_state = key
+	var ped_green := phase == &"ped_green"
+	signal_red = not ped_green
+	var red_on := not ped_green
+	var green_on := ped_green and not ped_blink_off
+	for lamp in s3_ped_red:
+		lamp.material_override = Art.emissive(Color("#ff4630"), 1.65) if red_on else Art.material(Color("#472624"))
+	for icon in s3_ped_wait_icons:
+		icon.material_override = Art.material(Color("#fff2e8")) if red_on else Art.material(Color("#2a1615"))
+	for lamp in s3_ped_green:
+		lamp.material_override = Art.emissive(Color("#2ef09c"), 1.75) if green_on else Art.material(Color("#1d3a33"))
+	for icon in s3_ped_walk_icons:
+		icon.material_override = Art.material(Color("#f2fff9")) if green_on else Art.material(Color("#102620"))
+	if s3_ns_lamps.size() == 3:
+		s3_ns_lamps[0].material_override = Art.emissive(Color("#ff4b33"), 1.4) if not ped_green else Art.material(Color("#4a2927"))
+		s3_ns_lamps[1].material_override = Art.emissive(Color("#ffc845"), 1.4) if (ped_green and ns_yellow) else Art.material(Color("#4b3f23"))
+		s3_ns_lamps[2].material_override = Art.emissive(Color("#38ed9c"), 1.4) if (ped_green and not ns_yellow) else Art.material(Color("#213d34"))
+	if s3_ew_lamps.size() == 3:
+		var ew_green := phase == &"through"
+		s3_ew_lamps[0].material_override = Art.emissive(Color("#ff4b33"), 1.3) if not ew_green else Art.material(Color("#4a2927"))
+		s3_ew_lamps[1].material_override = Art.material(Color("#4b3f23"))
+		s3_ew_lamps[2].material_override = Art.emissive(Color("#38ed9c"), 1.3) if ew_green else Art.material(Color("#213d34"))

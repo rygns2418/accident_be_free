@@ -1,6 +1,7 @@
 extends RefCounted
 
 static var materials: Dictionary = {}
+static var emissive_materials: Dictionary = {}
 static var box_mesh := BoxMesh.new()
 static var typeface: Font = preload("res://fonts/Pretendard-Bold.woff2")
 
@@ -11,6 +12,18 @@ static func material(tint: Color) -> StandardMaterial3D:
 		mat.roughness = 0.88
 		materials[tint] = mat
 	return materials[tint]
+
+static func emissive(tint: Color, energy := 1.45) -> StandardMaterial3D:
+	var key := "%s:%.2f" % [tint.to_html(true), energy]
+	if not emissive_materials.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = tint
+		mat.emission_enabled = true
+		mat.emission = tint
+		mat.emission_energy_multiplier = energy
+		mat.roughness = 0.35
+		emissive_materials[key] = mat
+	return emissive_materials[key]
 
 static func box(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()

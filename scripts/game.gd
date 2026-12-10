@@ -28,6 +28,17 @@ const S2_RIGHT_LANE_X := 4.28
 const S2_DIVIDER_X := 2.13
 const S2_RIGHT_SPEED := 21.0
 const S2_RIGHT_BLIND_SPEED := 24.0
+const S3_LEFT_DUR := 6.8
+const S3_THROUGH_DUR := 5.0
+const S3_GREEN_DUR := 8.5
+const S3_CYCLE_DUR := S3_LEFT_DUR + S3_THROUGH_DUR + S3_GREEN_DUR
+const S3_BLINK_TAIL := 2.7
+const S3_YELLOW_TAIL := 1.3
+const S3_SAFE_TAIL_MARGIN := 1.1
+const S3_LEFT_STOP_DIST := 35.8
+const S3_THROUGH_STOP_X := -10.2
+const S3_SOUTH_STOP_Z := -20.8
+const STAGE_COUNT := 3
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 var state := State.MENU
@@ -65,6 +76,22 @@ var s2_lead_braked := false
 var s2_lead_braked_at := -1.0
 var s2_gap_at_brake := 0.0
 var s2_lead_stop_z := 0.0
+var s3_cycle_time := 0.0
+var s3_entered_ramp := false
+var s3_safe_committed := false
+var s3_hazard_triggered := false
+var s3_hazard_reason := &""
+var s3_hazard_car: Traffic
+var s3_ambush_car: Traffic
+var s3_left_curve: Curve2D
+var s3_left_len := 0.0
+var s3_left_cars: Array[Traffic] = []
+var s3_left_dists: Array[float] = []
+var s3_left_blinkers: Array = []
+var s3_through_cars: Array[Traffic] = []
+var s3_south_cars: Array[Traffic] = []
+var s3_walkers: Array[Node3D] = []
+var s3_walker_legs: Array = []
 const RED_AFTER_TURN := 6.8
 
 func _ready() -> void:
@@ -106,6 +133,22 @@ func load_stage(index: int) -> void:
 	s2_lead_braked_at = -1.0
 	s2_gap_at_brake = 0.0
 	s2_lead_stop_z = 0.0
+	s3_cycle_time = 0.0
+	s3_entered_ramp = false
+	s3_safe_committed = false
+	s3_hazard_triggered = false
+	s3_hazard_reason = &""
+	s3_hazard_car = null
+	s3_ambush_car = null
+	s3_left_curve = null
+	s3_left_len = 0.0
+	s3_left_cars.clear()
+	s3_left_dists.clear()
+	s3_left_blinkers.clear()
+	s3_through_cars.clear()
+	s3_south_cars.clear()
+	s3_walkers.clear()
+	s3_walker_legs.clear()
 	stage = index
 	elapsed = 0
 	used_right_lane = stage == 0
@@ -116,6 +159,7 @@ func load_stage(index: int) -> void:
 	driver = Driver.new()
 	street.add_child(driver)
 	driver.position = street.start
+	driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	driver.cockpit_for_glances = true
 	if stage == 0:
 		street.set_signal(false)
@@ -125,12 +169,14 @@ func load_stage(index: int) -> void:
 		bay_car.prepare(Color(PALETTE[1]))
 		traffic.append(bay_car)
 		ambient_opposing = add_car(Vector3(63, 0, -2.55), Vector3.LEFT, 7.0, 2, &"opposing")
-	else:
+	elif stage == 1:
 		add_car(Vector3(0, 0, -0.6), Vector3.FORWARD, 0.0, 0, &"middle")
 		s2_lead_car = add_car(Vector3(0, 0, Street.S2_START_Z - 14.5), Vector3.FORWARD, S2_CRUISE_SPEED, 1, &"middle")
 		prepare_s2_right_car()
 		add_car(Vector3(-4.28, 0, Street.S2_START_Z - 10.0), Vector3.FORWARD, 9.0, 2, &"left")
 		s2_tail_car = add_car(Vector3(0, 0, Street.S2_START_Z + 18.5), Vector3.FORWARD, S2_CRUISE_SPEED, 5, &"tail")
+	else:
+		setup_stage3()
 	prepare_oncoming_car()
 
 func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lane: StringName) -> Traffic:
@@ -145,11 +191,11 @@ func show_menu(index: int) -> void:
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
-	var focus := Vector3(-8.0, 0.0, street.cross_z+13.0)
+	var focus := Vector3(7.0, 0.0, 2.0) if stage == 2 else Vector3(-8.0, 0.0, street.cross_z+13.0)
 	preview.position = focus + Vector3(-18, 35, 31)
 	preview.look_at(focus)
 	preview.projection = Camera3D.PROJECTION_ORTHOGONAL
-	preview.size = 43
+	preview.size = 56 if stage == 2 else 43
 	preview.make_current()
 	hud.show_menu(stage)
 
@@ -168,8 +214,8 @@ func primary() -> void:
 		State.MENU, State.CRASHED:
 			begin(stage)
 		State.CLEAR:
-			if stage == 0:
-				begin(1)
+			if stage + 1 < STAGE_COUNT:
+				begin(stage + 1)
 			else:
 				show_menu(0)
 		State.PAUSED:
@@ -207,8 +253,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		primary()
 	elif key == KEY_R and state != State.MENU:
 		begin(stage)
-	elif state == State.MENU and key in [KEY_1, KEY_2]:
-		show_menu(0 if key == KEY_1 else 1)
+	elif state == State.MENU and key in [KEY_1, KEY_2, KEY_3]:
+		show_menu(key - KEY_1)
 	elif state == State.DRIVING:
 		if key == KEY_C:
 			change_view(preferred_view+1)
@@ -434,6 +480,304 @@ func prepare_oncoming_car() -> void:
 	oncoming_car.collision_layer = 0
 	oncoming_triggered = false
 
+func make_s3_left_curve() -> Curve2D:
+	var c := Curve2D.new()
+	c.bake_interval = 0.5
+	c.add_point(Vector2(Street.S3_LEFT_LANE_X, -56.0))
+	c.add_point(Vector2(Street.S3_LEFT_LANE_X, -17.5), Vector2.ZERO, Vector2(0.0, 6.4))
+	c.add_point(Vector2(8.5, Street.S3_LANE_Z), Vector2(-6.8, 0.0), Vector2.ZERO)
+	c.add_point(Vector2(92.0, Street.S3_LANE_Z))
+	return c
+
+func setup_stage3() -> void:
+	s3_left_curve = make_s3_left_curve()
+	s3_left_len = s3_left_curve.get_baked_length()
+	var left_starts := [36.2, 16.0, -4.5]
+	var left_colors := [0, 3, 2]
+	for i in range(left_starts.size()):
+		var car := add_car(Vector3(Street.S3_LEFT_LANE_X, 0.0, -50.0), Vector3.BACK, 10.5, left_colors[i], &"s3_left")
+		var blink_pair: Array[MeshInstance3D] = []
+		for bz: float in [-1.96, 1.98]:
+			blink_pair.append(Street.Art.box(car, Vector3(-0.84, 0.78, bz), Vector3(0.20, 0.14, 0.14), Color("#7a5c24")))
+		s3_left_cars.append(car)
+		s3_left_dists.append(left_starts[i])
+		s3_left_blinkers.append(blink_pair)
+		place_s3_left_car(car, left_starts[i])
+	var through_starts := [-10.2, -32.0, -54.0]
+	var through_colors := [1, 5, 0]
+	for i in range(through_starts.size()):
+		var car := add_car(Vector3(through_starts[i], 0.0, Street.S3_LANE_Z), Vector3.RIGHT, 0.0, through_colors[i], &"s3_through")
+		car.cruise = 15.5
+		s3_through_cars.append(car)
+	var south_starts := [-20.8, -44.0]
+	var south_colors := [2, 3]
+	for i in range(south_starts.size()):
+		var car := add_car(Vector3(Street.S3_SOUTH_LANE_X, 0.0, south_starts[i]), Vector3.BACK, 0.0, south_colors[i], &"s3_south")
+		car.cruise = 14.0
+		s3_south_cars.append(car)
+	s3_ambush_car = add_car(Vector3(-90.0, 0.0, Street.S3_LANE_Z), Vector3.RIGHT, 22.0, 0, &"s3_ambush")
+	s3_ambush_car.hide()
+	s3_ambush_car.collision_layer = 0
+	var coat_colors := [Color("#e86f51"), Color("#f2d06b")]
+	var wx_list := [Street.S3_CROSSWALK_X - 0.65, Street.S3_CROSSWALK_X + 0.65]
+	for i in range(2):
+		var walker := Node3D.new()
+		walker.position = Vector3(wx_list[i], 0.0, street.cross_z + (5.0 if i == 0 else -5.0))
+		street.add_child(walker)
+		Street.Art.box(walker, Vector3(0.0, 1.62, 0.0), Vector3(0.32, 0.32, 0.32), Color("#f1d4b8"))
+		Street.Art.box(walker, Vector3(0.0, 1.12, 0.0), Vector3(0.46, 0.66, 0.30), coat_colors[i])
+		var leg_l := Street.Art.box(walker, Vector3(-0.11, 0.42, 0.0), Vector3(0.16, 0.78, 0.18), Color("#2d3f47"))
+		var leg_r := Street.Art.box(walker, Vector3(0.11, 0.42, 0.0), Vector3(0.16, 0.78, 0.18), Color("#2d3f47"))
+		s3_walkers.append(walker)
+		s3_walker_legs.append([leg_l, leg_r])
+	update_s3_signal_visuals()
+
+func s3_phase() -> StringName:
+	if s3_cycle_time < S3_LEFT_DUR:
+		return &"left"
+	if s3_cycle_time < S3_LEFT_DUR + S3_THROUGH_DUR:
+		return &"through"
+	return &"ped_green"
+
+func s3_phase_elapsed() -> float:
+	if s3_cycle_time < S3_LEFT_DUR:
+		return s3_cycle_time
+	if s3_cycle_time < S3_LEFT_DUR + S3_THROUGH_DUR:
+		return s3_cycle_time - S3_LEFT_DUR
+	return s3_cycle_time - S3_LEFT_DUR - S3_THROUGH_DUR
+
+func s3_phase_remaining() -> float:
+	if s3_cycle_time < S3_LEFT_DUR:
+		return S3_LEFT_DUR - s3_cycle_time
+	if s3_cycle_time < S3_LEFT_DUR + S3_THROUGH_DUR:
+		return S3_LEFT_DUR + S3_THROUGH_DUR - s3_cycle_time
+	return S3_CYCLE_DUR - s3_cycle_time
+
+func update_s3_signal_visuals() -> void:
+	var phase := s3_phase()
+	var rem := s3_phase_remaining()
+	var blink_off := phase == &"ped_green" and rem <= S3_BLINK_TAIL and int(rem / 0.26) % 2 == 0
+	var ns_yellow := phase == &"ped_green" and rem <= S3_YELLOW_TAIL
+	street.set_s3_signals(phase, blink_off, ns_yellow)
+
+func place_s3_left_car(car: Traffic, dist: float) -> void:
+	var clamped := clampf(dist, 0.0, s3_left_len - 0.1)
+	var p := s3_left_curve.sample_baked(clamped)
+	var p_next := s3_left_curve.sample_baked(minf(s3_left_len, clamped + 0.6))
+	var d2 := (p_next - p).normalized()
+	car.position = Vector3(p.x, 0.0, p.y)
+	car.direction = Vector3(d2.x, 0.0, d2.y)
+	car.rotation.y = atan2(-d2.x, -d2.y)
+
+func s3_has_clearing_car(player_x: float) -> bool:
+	for car in s3_left_cars:
+		if car != s3_hazard_car and car.position.x >= 5.0 and car.position.x <= player_x + 2.5 and absf(car.position.z - Street.S3_LANE_Z) < 2.2:
+			return true
+	for car in s3_through_cars:
+		if car != s3_hazard_car and car.position.x >= 5.0 and car.position.x <= player_x + 2.5:
+			return true
+	return false
+
+func s3_nearest_upstream_east(ref_x: float, exclude: Traffic) -> float:
+	var gap := 1000.0
+	for other in s3_left_cars:
+		if other == exclude or other.position.x <= ref_x or absf(other.position.z - Street.S3_LANE_Z) > 2.2:
+			continue
+		gap = minf(gap, other.position.x - ref_x - Traffic.CAR_LENGTH - 2.6)
+	for other in s3_through_cars:
+		if other == exclude or other.position.x <= ref_x:
+			continue
+		gap = minf(gap, other.position.x - ref_x - Traffic.CAR_LENGTH - 2.6)
+	return gap
+
+func s3_trigger_hazard(pos: Vector3, reason: StringName) -> void:
+	s3_hazard_triggered = true
+	s3_hazard_reason = reason
+	var best: Traffic = null
+	var best_dx := 999.0
+	var candidates: Array[Traffic] = s3_through_cars if reason == &"through" else s3_left_cars
+	for car in candidates:
+		var dx := pos.x - car.position.x
+		if dx >= 4.2 and dx <= 16.5 and absf(car.position.z - Street.S3_LANE_Z) < 2.4 and dx < best_dx:
+			best = car
+			best_dx = dx
+	if best:
+		s3_hazard_car = best
+		s3_hazard_car.direction = Vector3.RIGHT
+		s3_hazard_car.rotation.y = -PI * 0.5
+		return
+	var spawn_dist := clampf(11.0 + maxf(0.0, driver.velocity.x) * 0.34, 11.0, 15.5)
+	var spawn_x := clampf(pos.x - spawn_dist, 4.8, 15.0)
+	s3_ambush_car.position = Vector3(spawn_x, 0.0, Street.S3_LANE_Z)
+	s3_ambush_car.direction = Vector3.RIGHT
+	s3_ambush_car.rotation.y = -PI * 0.5
+	s3_ambush_car.speed = maxf(21.0, maxf(0.0, driver.velocity.x) + 17.5)
+	s3_ambush_car.cruise = s3_ambush_car.speed
+	s3_ambush_car.collision_layer = 2
+	s3_ambush_car.show()
+	s3_hazard_car = s3_ambush_car
+
+func update_stage3_encounter() -> void:
+	var pos := driver.position
+	if not s3_entered_ramp and pos.z <= 26.0:
+		s3_entered_ramp = true
+	if pos.x >= 9.2 and pos.z >= -8.0 and pos.z <= 22.0:
+		used_right_lane = true
+	var phase := s3_phase()
+	var rem := s3_phase_remaining()
+	if s3_safe_committed and pos.x < 22.0 and phase != &"ped_green" and driver.speed < 0.7:
+		s3_safe_committed = false
+	var merging := used_right_lane and pos.x >= 13.8 and pos.x <= 28.5 and (pos.z <= -3.2 or (pos.x >= 15.2 and pos.z <= -1.4))
+	if merging and not s3_hazard_triggered and not s3_safe_committed:
+		if phase == &"ped_green" and rem >= S3_SAFE_TAIL_MARGIN:
+			if not s3_has_clearing_car(pos.x):
+				s3_safe_committed = true
+		else:
+			var reason := phase if phase != &"ped_green" else &"late_blink"
+			s3_trigger_hazard(pos, reason)
+
+func advance_stage3_world(dt: float, check_driver: bool) -> bool:
+	if check_driver and not s3_entered_ramp:
+		s3_cycle_time = fmod(s3_cycle_time + dt, 2.4)
+	else:
+		s3_cycle_time = fposmod(s3_cycle_time + dt, S3_CYCLE_DUR)
+	update_s3_signal_visuals()
+	var phase := s3_phase()
+	var blink_lit := int(elapsed / 0.34) % 2 == 0
+	var blinker_mat := Street.Art.emissive(Color("#ffb833"), 1.5) if blink_lit else Street.Art.material(Color("#7a5c24"))
+	var player_merged := check_driver and s3_safe_committed and driver.position.x >= 18.0 and absf(driver.position.z - Street.S3_LANE_Z) < 2.2
+	# Active hazard rush when entering on an unsafe signal phase or right as blink expires
+	if check_driver and s3_hazard_triggered and s3_hazard_car:
+		var pos := driver.position
+		if s3_hazard_car.position.x > pos.x + 7.5:
+			if s3_hazard_car == s3_ambush_car:
+				s3_ambush_car.hide()
+				s3_ambush_car.collision_layer = 0
+			else:
+				var idx := s3_left_cars.find(s3_hazard_car)
+				if idx >= 0:
+					s3_left_dists[idx] = s3_left_curve.get_closest_offset(Vector2(s3_hazard_car.position.x, s3_hazard_car.position.z))
+			s3_hazard_car = null
+			s3_hazard_triggered = false
+		else:
+			var rush := maxf(21.0, maxf(0.0, driver.velocity.x) + 17.5)
+			var track_z := clampf(pos.z + clampf(driver.velocity.z, -2.5, 0.5) * 0.14, Street.S3_LANE_Z - 1.0, street.cross_z + 4.45)
+			var target_pos := Vector3(s3_hazard_car.position.x + rush * dt, 0.0, move_toward(s3_hazard_car.position.z, track_z, 5.8 * dt))
+			var move_vec := target_pos - s3_hazard_car.position
+			s3_hazard_car.speed = rush
+			s3_hazard_car.direction = move_vec.normalized()
+			s3_hazard_car.rotation.y = atan2(-s3_hazard_car.direction.x, -s3_hazard_car.direction.z)
+			s3_hazard_car.set_braking(false)
+			var h_hit := s3_hazard_car.move_and_collide(move_vec)
+			if h_hit and h_hit.get_collider() == driver:
+				finish_crash(s3_hazard_car, -h_hit.get_normal())
+				return true
+	# North-to-east curved left-turn flow
+	for i in range(s3_left_cars.size()):
+		var car := s3_left_cars[i]
+		if car == s3_hazard_car:
+			continue
+		var d := s3_left_dists[i]
+		var in_turn := d < 56.0
+		var pair: Array = s3_left_blinkers[i]
+		for lamp: MeshInstance3D in pair:
+			lamp.material_override = blinker_mat if in_turn else Street.Art.material(Color("#7a5c24"))
+		var gap := 1000.0
+		for j in range(s3_left_cars.size()):
+			if i == j or s3_left_cars[j] == s3_hazard_car:
+				continue
+			var sep := s3_left_dists[j] - d
+			if sep > 0.0:
+				gap = minf(gap, sep - Traffic.CAR_LENGTH - 4.0)
+		if d > 40.0:
+			gap = minf(gap, s3_nearest_upstream_east(car.position.x, car))
+		if phase != &"left" and d <= S3_LEFT_STOP_DIST:
+			gap = minf(gap, S3_LEFT_STOP_DIST - d)
+		if player_merged and car.position.x > 6.0 and driver.position.x > car.position.x:
+			gap = minf(gap, driver.position.x - car.position.x - Traffic.CAR_LENGTH - 3.0)
+		var desired := 10.4 if d >= 34.0 and d <= 54.0 else 13.8
+		var target := minf(desired, sqrt(2.0 * 4.8 * maxf(0.0, gap)))
+		var old_v := car.speed
+		car.speed = move_toward(car.speed, target, (Traffic.BRAKE_RATE if target < car.speed else 3.8) * dt)
+		var step := minf(car.speed * dt, maxf(gap, 0.0))
+		car.set_braking(car.speed < old_v - 0.001 or car.speed < 0.15)
+		d += step
+		if d >= s3_left_len - 2.0:
+			var back_d := 0.0
+			for j in range(s3_left_dists.size()):
+				if i != j and s3_left_cars[j] != s3_hazard_car:
+					back_d = minf(back_d, s3_left_dists[j] - 20.5)
+			d = clampf(back_d, 0.0, 12.0)
+			s3_left_dists[i] = d
+			place_s3_left_car(car, d)
+			continue
+		s3_left_dists[i] = d
+		var p := s3_left_curve.sample_baked(d)
+		var p_next := s3_left_curve.sample_baked(minf(s3_left_len, d + 0.6))
+		var d2 := (p_next - p).normalized()
+		car.direction = Vector3(d2.x, 0.0, d2.y)
+		car.rotation.y = atan2(-d2.x, -d2.y)
+		var delta := Vector3(p.x, 0.0, p.y) - car.position
+		if delta.length_squared() > 0.000001:
+			var hit := car.move_and_collide(delta)
+			if hit and check_driver and hit.get_collider() == driver:
+				s3_hazard_reason = &"left" if phase == &"left" else (&"late_blink" if phase == &"ped_green" else &"left")
+				finish_crash(car, -hit.get_normal())
+				return true
+	# West-to-east through flow (active right after left-turn, while crosswalk is still red)
+	for car in s3_through_cars:
+		if car == s3_hazard_car:
+			continue
+		var gap := s3_nearest_upstream_east(car.position.x, car)
+		if phase != &"through" and car.position.x <= S3_THROUGH_STOP_X:
+			gap = minf(gap, S3_THROUGH_STOP_X - car.position.x)
+		if player_merged and driver.position.x > car.position.x:
+			gap = minf(gap, driver.position.x - car.position.x - Traffic.CAR_LENGTH - 3.0)
+		var hit := car.advance(dt, gap, false)
+		if hit and check_driver and hit.get_collider() == driver:
+			s3_hazard_reason = &"through"
+			finish_crash(car, -hit.get_normal())
+			return true
+		if car.position.x > 90.0:
+			var min_x := -32.0
+			for other in s3_through_cars:
+				if other != car and other != s3_hazard_car:
+					min_x = minf(min_x, other.position.x - 24.0)
+			car.position.x = min_x
+	# North-to-south perpendicular crossing traffic moving during PED_GREEN
+	var south_go := phase == &"ped_green" and s3_phase_remaining() > S3_YELLOW_TAIL
+	for car in s3_south_cars:
+		var gap := 1000.0
+		for other in s3_south_cars:
+			if other != car and other.position.z > car.position.z:
+				gap = minf(gap, other.position.z - car.position.z - Traffic.CAR_LENGTH - 3.5)
+		if not south_go and car.position.z <= S3_SOUTH_STOP_Z:
+			gap = minf(gap, S3_SOUTH_STOP_Z - car.position.z)
+		car.advance(dt, gap, false)
+		car.position.y = street.height_at(car.position)
+		car.rotation.x = street.slope_pitch_at(car.position, car.rotation.y)
+		if car.position.z > 54.0:
+			var min_z := -34.0
+			for other in s3_south_cars:
+				if other != car:
+					min_z = minf(min_z, other.position.z - 25.0)
+			car.position.z = min_z
+			car.position.y = street.height_at(car.position)
+			car.rotation.x = 0.0
+	# Pedestrian silhouettes crossing the main-road east crosswalk during PED_GREEN
+	var walk_t := clampf(s3_phase_elapsed() / (S3_GREEN_DUR - 0.5), 0.0, 1.0) if phase == &"ped_green" else 0.0
+	var walking := phase == &"ped_green" and walk_t > 0.01 and walk_t < 0.99
+	for i in range(s3_walkers.size()):
+		var walker := s3_walkers[i]
+		var z_from := street.cross_z + (5.0 if i == 0 else -5.0)
+		var z_to := street.cross_z + (-5.0 if i == 0 else 5.0)
+		walker.position.z = lerpf(z_from, z_to, walk_t)
+		var swing := sin(elapsed * 9.5 + i * PI) * 0.45 if walking else 0.0
+		var legs: Array = s3_walker_legs[i]
+		legs[0].rotation.x = swing
+		legs[1].rotation.x = -swing
+	return false
+
 func update_oncoming_car(dt: float, north_z: float) -> void:
 	var pos := driver.position
 	if oncoming_triggered:
@@ -497,6 +841,8 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 			gas = true
 	var previous_speed := driver.speed
 	var hit := driver.drive(dt, gas, brake_reverse, brake, turn)
+	if stage == 2:
+		driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	driver.update_camera(dt, glance)
 	if hit:
 		finish_crash(hit.get_collider(), hit.get_normal())
@@ -505,25 +851,28 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 	if stage == 0:
 		approach_accel = lerpf(approach_accel, (driver.speed - previous_speed)/dt, 1.0-exp(-8.0*dt))
 		update_alley_encounter(dt, north_z)
-	else:
+	elif stage == 1:
 		update_stage2_encounter(dt)
 		if state != State.DRIVING:
 			return
+	else:
+		update_stage3_encounter()
 	update_oncoming_car(dt, north_z)
 	if advance_traffic(dt, true):
 		return
 	var pos := driver.position
 	if stage == 1 and pos.x > 2.6 and pos.x < 5.8 and pos.z > street.cross_z+4.9 and pos.z < street.start.z:
 		used_right_lane = true
-	turned = used_right_lane and pos.x > 7.5 and absf(pos.z-street.goal.z) < 2.6
+	var merge_done_x := 22.0 if stage == 2 else 7.5
+	turned = used_right_lane and pos.x > merge_done_x and absf(pos.z-street.goal.z) < 2.6
 	update_hud()
 	if inside_goal() and used_right_lane and (stage != 0 or entered_road):
 		state = State.CLEAR
-		var next_text := "다음 구간   →" if stage == 0 else "처음으로   →"
+		var next_text := "다음 구간   →" if stage + 1 < STAGE_COUNT else "처음으로   →"
 		hud.show_result("목적지 도착", "%s   ·   주행 시간 %.1f초" % [Hud.TITLES[stage], elapsed], next_text, true, false)
 	elif inside_goal() and not used_right_lane:
-		hud.objective_label.text = "우회전 전 3차로 경유"
-		hud.hint_label.text = "오른쪽 끝 차로를 거친 뒤 진입하세요"
+		hud.objective_label.text = "전용 우회전차로 경유" if stage == 2 else "우회전 전 3차로 경유"
+		hud.hint_label.text = "우측 분기 차로를 거친 뒤 진입하세요" if stage == 2 else "오른쪽 끝 차로를 거친 뒤 진입하세요"
 
 func finish_missed_merge() -> void:
 	state = State.CRASHED
@@ -560,6 +909,13 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 			detail = "오른쪽 거울을 보는 사이 앞차가 급정거했어요.\n파란 차가 지나가자마자 오른쪽 3차로로 빠르게 피하세요."
 	elif collider == crossing_car and (not saw_crossing_car or crossing_car.position.x < BayCar.JOIN.x):
 		detail = "왼쪽 본선에서 직진하던 차량과 부딪혔어요.\n차가 지나간 뒤 우회전할 공간을 확인하세요."
+	elif stage == 2 and collider is Traffic and (collider == s3_hazard_car or collider == s3_ambush_car or collider in s3_left_cars or collider in s3_through_cars):
+		if s3_hazard_reason == &"through":
+			detail = "좌회전이 끝난 뒤 본선에서 직진하던 차량과 부딪혔어요.\n합류 직전 왼쪽 본선 횡단보도가 초록불일 때 진입하면 안전합니다."
+		elif s3_hazard_reason == &"late_blink":
+			detail = "보행자 신호가 끝나가는 타이밍에 무리하게 합류했어요.\n왼쪽 본선 횡단보도 초록불이 여유 있게 켜졌을 때 막차를 보내고 들어가세요."
+		else:
+			detail = "오르막 사각에서 좌회전해 들어온 차량과 부딪혔어요.\n합류 직전 왼쪽 본선 횡단보도가 초록불일 때는 좌회전·직진차가 모두 멈춥니다."
 	impact.tween_callback(hud.show_result.bind(title, detail, "다시 주행   ↻", false, false))
 
 func inside_goal() -> bool:
@@ -578,7 +934,11 @@ func update_hud() -> void:
 	var hint: String = Hud.HINTS[stage]
 	if turned:
 		objective = "도착 구역 안으로 진입"
-		hint = "차체 전체가 들어가면 완료"
+		hint = "중앙선을 넘지 않고 끝까지 직진" if stage == 2 else "차체 전체가 들어가면 완료"
+	elif stage == 2:
+		if s3_entered_ramp:
+			objective = "양보선 앞에서 신호 판단"
+			hint = "Q로 왼쪽 주시 · 주변 신호로 안전 시점 확인"
 	elif stage == 0:
 		if crossing_car.position.x >= ALLEY_CLEAR_X:
 			objective = "앞·오른쪽 확인 후 우회전"
@@ -614,6 +974,8 @@ func update_hud() -> void:
 	hud.update_minimap(pos, -driver.basis.z, -driver.camera.global_basis.z, street.cross_z, goal_pos, street.signal_red, used_right_lane, elapsed)
 
 func advance_traffic(dt: float, check_driver: bool) -> bool:
+	if stage == 2 and advance_stage3_world(dt, check_driver):
+		return true
 	if stage == 0 and saw_crossing_car and not street.signal_red and turn_started_at < 0 and crossing_car.position.x > 20.7:
 		var clearing_light := traffic.any(func(car: Traffic) -> bool: return car.lane == &"passing" and car.position.x < 23.0)
 		if not clearing_light:
@@ -622,6 +984,8 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		street.set_signal(false)
 	for car in traffic:
 		if not car.visible:
+			continue
+		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush"]:
 			continue
 		if car.lane == &"bay":
 			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)

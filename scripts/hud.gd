@@ -6,19 +6,29 @@ signal menu_pressed
 signal pause_pressed
 signal camera_pressed
 
+const Street = preload("res://scripts/street.gd")
 const INK := Color("#182d30")
 const PANEL := Color("#142a2df5")
 const WHITE := Color("#f6f1df")
 const MUTED := Color("#b9cac3")
 const ACCENT := Color("#ffaf70")
 const MINT := Color("#8cd5b1")
-const TITLES := ["골목 끝 우회전", "세 번째 차로"]
-const BRIEFS := ["골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.", "주행 흐름을 유지하며 오른쪽 거울(E)을 확인하고,\n3차로로 옮겨 우회전해 도착 구역에 진입하세요."]
-const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보"]
-const HINTS := ["정지선 앞에서 Q 왼쪽 확인 · 양보", "25~33 km/h 유지 · 너무 느리면 뒤차 추돌"]
+const TITLES := ["골목 끝 우회전", "세 번째 차로", "오르막 합류로"]
+const BRIEFS := [
+	"골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.",
+	"주행 흐름을 유지하며 오른쪽 거울(E)을 확인하고,\n3차로로 옮겨 우회전해 도착 구역에 진입하세요.",
+	"오르막 전용 우회전차로는 좌회전 시야가 가려집니다.\n주변 신호를 읽어 바로 합류한 뒤 직진하세요.",
+]
+const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보", "전용 우회전차로로 진입"]
+const HINTS := [
+	"정지선 앞에서 Q 왼쪽 확인 · 양보",
+	"25~33 km/h 유지 · 너무 느리면 뒤차 추돌",
+	"우측 분기 차로로 올라가 주변 신호 확인",
+]
 const START_BANNERS := [
 	"미션  ·  우회전해 민트색 도착 구역에 들어가세요",
 	"미션  ·  3차로로 옮겨 우회전 후 도착 구역에 들어가세요",
+	"미션  ·  전용 우회전차로로 합류해 도착 구역에 들어가세요",
 ]
 
 class NavMap extends Control:
@@ -34,15 +44,29 @@ class NavMap extends Control:
 	var label_font: Font
 
 	func to_map(world: Vector2) -> Vector2:
-		var center := Vector2(20.5, 14.5) if stage == 0 else Vector2(21.5, clampf(player_pos.z - 22.0, 10.5, 86.0))
+		var center: Vector2
+		if stage == 0:
+			center = Vector2(20.5, 14.5)
+		elif stage == 1:
+			center = Vector2(21.5, clampf(player_pos.z - 22.0, 10.5, 86.0))
+		else:
+			center = Vector2(28.5, 12.5)
 		return size * 0.5 + (world - center) * map_scale()
 
 	func map_scale() -> float:
-		var span := Vector2(69.0, 47.0) if stage == 0 else Vector2(67.0, 71.0)
+		var span := Vector2(69.0, 47.0) if stage == 0 else (Vector2(67.0, 71.0) if stage == 1 else Vector2(92.0, 72.0))
 		return minf((size.x - 16.0) / span.x, (size.y - 14.0) / span.y)
 
 	func route_points() -> PackedVector2Array:
 		var pts := PackedVector2Array()
+		if stage == 2:
+			pts.append(to_map(Vector2(Street.S3_APPROACH_X, Street.S3_START_Z)))
+			var curve := Street.s3_slip_curve()
+			var clen := curve.get_baked_length()
+			for i in range(19):
+				pts.append(to_map(curve.sample_baked(clen * float(i) / 18.0)))
+			pts.append(to_map(Vector2(goal_pos.x - 5.2, goal_pos.z)))
+			return pts
 		var lane_x := 0.0 if stage == 0 else 4.28
 		var radius := 7.1
 		if stage == 0:
@@ -81,7 +105,7 @@ class NavMap extends Control:
 			var cy := to_map(Vector2(0.0, cross_z)).y
 			draw_dashed_line(Vector2(0.0, cy), Vector2(size.x, cy), Color("#f3ba5988"), 1.2, 5.0)
 			draw_line(to_map(Vector2(-half + 0.45, 6.2)), to_map(Vector2(half - 0.45, 6.2)), Color("#f0edd8cc"), 1.8)
-		else:
+		elif stage == 1:
 			draw_rect(Rect2(v_left, 0.0, v_right - v_left, size.y), road_tint)
 			for lx: float in [-2.13, 2.13]:
 				var px := to_map(Vector2(lx, 0.0)).x
@@ -98,6 +122,26 @@ class NavMap extends Control:
 			draw_dashed_line(Vector2(v_right + 2.0, cy), Vector2(size.x, cy), Color("#f3ba5988"), 1.2, 5.0)
 			var work := to_map(Vector2(0.0, -5.3))
 			draw_rect(Rect2(work - Vector2(3.5, 1.8), Vector2(7.0, 3.6)), Color("#f3ba59"))
+		elif stage == 2:
+			var ns_left := to_map(Vector2(-6.2, 0.0)).x
+			var ns_right := to_map(Vector2(5.2, 0.0)).x
+			draw_rect(Rect2(ns_left, 0.0, ns_right - ns_left, size.y), road_tint)
+			var slip := Street.s3_slip_curve()
+			var slen := slip.get_baked_length()
+			var slip_pts := PackedVector2Array()
+			for i in range(19):
+				slip_pts.append(to_map(slip.sample_baked(slen * float(i) / 18.0)))
+			draw_polyline(slip_pts, road_tint, maxf(5.0, Street.S3_SLIP_HALF * 2.0 * s), true)
+			var cy := to_map(Vector2(0.0, cross_z)).y
+			draw_dashed_line(Vector2(0.0, cy), Vector2(ns_left - 2.0, cy), Color("#f3ba5988"), 1.2, 5.0)
+			draw_dashed_line(Vector2(to_map(Vector2(11.5, 0.0)).x, cy), Vector2(size.x, cy), Color("#f3ba5988"), 1.2, 5.0)
+			# Crosswalk bars only (omit live signal color and traffic dots to preserve observation gameplay)
+			var cwx := to_map(Vector2(Street.S3_CROSSWALK_X, 0.0)).x
+			for i in range(5):
+				var wy := to_map(Vector2(0.0, cross_z - 3.8 + i * 1.9)).y
+				draw_line(Vector2(cwx - 2.2, wy), Vector2(cwx + 2.2, wy), Color("#f0edd8aa"), 1.1)
+			var bar := to_map(Vector2(2.6, 13.8))
+			draw_rect(Rect2(bar - Vector2(3.2, 1.4), Vector2(6.4, 2.8)), Color("#f3ba59"))
 		var pts := route_points()
 		draw_polyline(pts, Color("#62dbad33"), 6.5, true)
 		draw_polyline(pts, Color("#62dbad"), 2.4, true)
@@ -235,19 +279,19 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 
 func show_menu(stage: int) -> void:
 	clear()
-	var panel := plate(root, Vector2.ZERO, Vector2(436, 572), PANEL)
-	pin(panel, Vector2(0, 0.5), Vector2(40, -286))
+	var panel := plate(root, Vector2.ZERO, Vector2(436, 620), PANEL)
+	pin(panel, Vector2(0, 0.5), Vector2(40, -310))
 	plate(panel, Vector2.ZERO, Vector2(436, 5), ACCENT)
 	label(panel, "ACCIDENT  /  BEFREE", Vector2(30, 26), Vector2(360, 30), 17, ACCENT, true)
 	label(panel, "사각지대", Vector2(26, 56), Vector2(380, 97), 64, WHITE, true)
 	plate(panel, Vector2(30, 164), Vector2(376, 1), Color("#50615e"))
-	label(panel, "주행 구간 선택", Vector2(30, 180), Vector2(360, 32), 19, MUTED, true)
+	label(panel, "주행 구간 선택", Vector2(30, 178), Vector2(360, 32), 19, MUTED, true)
 	for i in range(TITLES.size()):
 		var mark := "   ●" if i == stage else ""
-		button(panel, "%02d    %s%s" % [i+1, TITLES[i], mark], Vector2(30, 228+i*53), Vector2(376, 44), stage_chosen.emit.bind(i), false, i == stage)
-	label(panel, BRIEFS[stage], Vector2(32, 348), Vector2(366, 72), 20)
-	button(panel, "주행 시작     →", Vector2(30, 440), Vector2(376, 57), primary_pressed.emit, true)
-	label(panel, "1 · 2   구간 선택      Enter   시작", Vector2(32, 512), Vector2(376, 32), 15, MUTED)
+		button(panel, "%02d    %s%s" % [i+1, TITLES[i], mark], Vector2(30, 222+i*52), Vector2(376, 44), stage_chosen.emit.bind(i), false, i == stage)
+	label(panel, BRIEFS[stage], Vector2(32, 386), Vector2(372, 82), 18)
+	button(panel, "주행 시작     →", Vector2(30, 486), Vector2(376, 57), primary_pressed.emit, true)
+	label(panel, "1 · 2 · 3   구간 선택      Enter   시작", Vector2(32, 558), Vector2(376, 32), 15, MUTED)
 
 func show_drive(stage: int, show_intro := true) -> void:
 	clear()
