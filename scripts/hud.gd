@@ -149,8 +149,8 @@ class NavMap extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#466668"), false, 1.0)
 
 var root := Control.new()
-var bold := SystemFont.new()
-var normal := SystemFont.new()
+var bold: Font = preload("res://fonts/Pretendard-Bold.woff2")
+var normal: Font = preload("res://fonts/Pretendard-Regular.woff2")
 var speed_label: Label
 var camera_button: Button
 var objective_label: Label
@@ -163,9 +163,6 @@ func _ready() -> void:
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for font in [bold, normal]:
-		font.font_names = PackedStringArray(["Malgun Gothic", "Noto Sans CJK KR", "Arial"])
-	bold.font_weight = 700
 
 func clear() -> void:
 	speed_label = null

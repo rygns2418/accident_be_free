@@ -1,0 +1,124 @@
+name: Deploy Web Build to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.6.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot binary and web export template
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/godot-${{ env.GODOT_VERSION }}
+          key: godot-web-${{ env.GODOT_VERSION }}-stable-v1
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} and single-thread web template
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/.cache/godot-${GODOT_VERSION}"
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          GODOT_BIN="$CACHE_DIR/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          WEB_TPL="$CACHE_DIR/web_nothreads_release.zip"
+          mkdir -p "$CACHE_DIR" "$TPL_DIR"
+
+          if [ ! -x "$GODOT_BIN" ]; then
+            curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+            unzip -qo /tmp/godot.zip -d "$CACHE_DIR"
+            chmod +x "$GODOT_BIN"
+            rm -f /tmp/godot.zip
+          fi
+
+          if [ ! -f "$WEB_TPL" ]; then
+            python3 - "$GODOT_VERSION" "$WEB_TPL" <<'PY'
+          import struct, sys, urllib.request, zlib
+
+          version, out_zip = sys.argv[1], sys.argv[2]
+          url = f"https://github.com/godotengine/godot/releases/download/{version}-stable/Godot_v{version}-stable_export_templates.tpz"
+          req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "accident-befree-ci"})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              final_url = r.geturl()
+              size = int(r.headers["Content-Length"])
+
+          def fetch(start, end):
+              r = urllib.request.Request(final_url, headers={"Range": f"bytes={start}-{end}", "User-Agent": "accident-befree-ci"})
+              with urllib.request.urlopen(r, timeout=120) as resp:
+                  return resp.read()
+
+          tail = fetch(max(0, size - 65536), size - 1)
+          eocd = tail.rfind(b"PK\x05\x06")
+          cd_size, cd_offset = struct.unpack_from("<II", tail, eocd + 12)
+          cd = fetch(cd_offset, cd_offset + cd_size - 1)
+          pos = 0
+          found = None
+          while pos < len(cd):
+              assert cd[pos:pos + 4] == b"PK\x01\x02"
+              method = struct.unpack_from("<H", cd, pos + 10)[0]
+              comp_size, uncomp_size = struct.unpack_from("<II", cd, pos + 20)
+              nlen, elen, clen = struct.unpack_from("<HHH", cd, pos + 28)
+              lhoff = struct.unpack_from("<I", cd, pos + 42)[0]
+              name = cd[pos + 46:pos + 46 + nlen].decode("utf-8", "replace")
+              if name == "templates/web_nothreads_release.zip":
+                  found = (method, comp_size, uncomp_size, lhoff)
+                  break
+              pos += 46 + nlen + elen + clen
+
+          if not found:
+              raise RuntimeError("templates/web_nothreads_release.zip not found in tpz")
+          method, comp_size, uncomp_size, lhoff = found
+          lh = fetch(lhoff, lhoff + 30 - 1)
+          ln, le = struct.unpack_from("<HH", lh, 26)
+          blob = fetch(lhoff + 30 + ln + le, lhoff + 30 + ln + le + comp_size - 1)
+          raw = blob if method == 0 else zlib.decompress(blob, -15)
+          assert len(raw) == uncomp_size
+          with open(out_zip, "wb") as f:
+              f.write(raw)
+          PY
+          fi
+
+          cp "$WEB_TPL" "$TPL_DIR/web_nothreads_release.zip"
+
+      - name: Import project and export Web build
+        run: |
+          set -euo pipefail
+          GODOT_BIN="$HOME/.cache/godot-${GODOT_VERSION}/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          mkdir -p build/web
+          "$GODOT_BIN" --headless --path . --import
+          "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+          touch build/web/.nojekyll
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

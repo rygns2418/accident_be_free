@@ -2,7 +2,7 @@ extends RefCounted
 
 static var materials: Dictionary = {}
 static var box_mesh := BoxMesh.new()
-static var typeface := SystemFont.new()
+static var typeface: Font = preload("res://fonts/Pretendard-Bold.woff2")
 
 static func material(tint: Color) -> StandardMaterial3D:
 	if not materials.has(tint):
@@ -34,8 +34,6 @@ static func solid(parent: Node3D, at: Vector3, size: Vector3) -> StaticBody3D:
 
 static func sign_text(parent: Node3D, wording: String, at: Vector3, height: float, tint: Color, yaw := 0.0) -> Label3D:
 	var label := Label3D.new()
-	typeface.font_names = PackedStringArray(["Malgun Gothic", "Noto Sans CJK KR", "Segoe UI"])
-	typeface.font_weight = 700
 	label.font = typeface
 	label.text = wording
 	label.font_size = 80

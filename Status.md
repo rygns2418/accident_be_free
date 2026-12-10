@@ -7,6 +7,7 @@
 ## 실행과 조작
 
 - **바로 플레이** · [build/AccidentBefree.exe](build/AccidentBefree.exe)를 실행한다. Windows x64용이며 리소스를 실행 파일에 포함했다.
+- **웹 배포 (GitHub Pages)** · [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)이 `main` 푸시 시 싱글 스레드 Web 빌드(`export_presets.cfg`의 `Web` 프리셋, `thread_support=false`)를 내보내 `https://rygns2418.github.io/accident_be_free/`에 배포한다. (최초 1회 GitHub 저장소 `Settings → Pages → Source`를 **GitHub Actions**로 설정 필요)
 - **편집** · Godot 4.6.1 Standard에서 [project.godot](project.godot)를 열고 F5로 프로젝트를 실행한다. 렌더러는 Compatibility를 사용한다.
 - **구간 선택** · 마우스 또는 1·2로 선택하고 Enter로 출발한다.
 - **주행** · W/↑ 가속, S/↓ 제동 후 후진, A·D/←·→ 조향, Space 제동. Q·E를 누르고 있으면 운전석 또는 후방 시점에서 좌우를 살핀다.
@@ -27,6 +28,8 @@
 | [scripts/traffic.gd](scripts/traffic.gd) | 주변 차량의 가감속·브레이크등·이동. 차간 거리와 신호에 따른 정지 위치는 game.gd가 계산 |
 | [scripts/bay_car.gd](scripts/bay_car.gd) | 좁아진 골목(`ALLEY_HALF = 2.60`) 우측 정차 위치 (5.25, 0, 5.75)에서 오른쪽(+X)을 향한 차가 왼쪽 확인 중 0.42m까지 빠르게 각을 튼다(노란차 비접촉). 직진차의 뒤가 통과하면(saw_crossing_car 및 x > max(ALLEY_CLEAR_X, bay_car.position.x)) 합류 곡선(JOIN = 9.05, 0, 2.55)을 따라 진행 차로 정면 3.55m 지점까지 즉시 진출해 우회전 시작 후 4.5초간 정차 상태로 버티다가 합류를 마친다. |
 | [scripts/hud.gd](scripts/hud.gd) | 한국어 구간 선택, 미션·세부 안내 카드, 상단 중앙 내비게이션형 미션 미니맵(`NavMap`, 경로·위치·시선·도착 구역·남은 거리 표시, 주변 차량은 사각지대 유지를 위해 미표시), 시작 안내 배너, 조작 안내, 속도계, 결과·일시정지 화면 |
+| [fonts/](fonts/) | 웹·데스크톱 공통 한글 표시용 내장 폰트(`Pretendard-Regular.woff2`, `Pretendard-Bold.woff2`, SIL OFL 1.1 [fonts/OFL.txt](fonts/OFL.txt)) |
+| [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) | `main` 푸시 또는 수동 실행 시 Godot 4.6.1 Linux 및 `web_nothreads_release.zip` 템플릿으로 웹 빌드를 생성해 GitHub Pages에 배포 |
 | [tests/drive_smoke.gd](tests/drive_smoke.gd) | 실제 주행 입력으로 두 구간 완주, 충돌·재도전 및 시점 전환을 검증 |
 
 ## 재검증과 빌드
@@ -75,3 +78,4 @@ godot --headless --path . --export-release "Windows Desktop" build/AccidentBefre
 - 2026-12-09 · 2구간을 **안전거리 확보 후 정지 없는 롤링 회피("샥!")** 루프로 재조정했다. 강제 거리 당김(`staged_z`)을 제거해 플레이어가 띄운 거리를 그대로 보존하고, 앞차가 실제 위치에서 `16.0 m/s²`로 급정거하도록 변경했다. 출발 간격 `14.5 m`, 뒤차 추돌 기준 `6.5 m/s` 미만 또는 간격 `28.5 m` 초과, 안전거리 기준 `18.0 m`, 확인 구역 `z = 88.0~38.0`, 파란 차 `15.5 m` 뒤(`+13 m/s` 상대속도)로 맞춰 `25~33 km/h`로 안전거리를 확보하면 파란 차 통과 직후 정차 없이 3차로로 피해 우회전할 수 있다. 반대로 `18.0 m` 미만 밀착 상태에서는 대기(앞차 추돌)·급제동(뒤차 추돌)·조기 변경(파란 차 추돌) 모두 실패한다. 헤드리스 스모크 테스트 통과 및 실행 파일·ZIP을 갱신했다.
 - 2026-12-09 · 2구간에서 `E`로 오른쪽 파란 차를 포착한 즉시 앞 민트차가 급정거하던 빡빡한 타이밍을 완화했다. 포착 후 `0.40초`(`S2_LEAD_BRAKE_DELAY`) 지연 뒤 `14.0 m/s²`(`S2_LEAD_BRAKE_RATE`)로 제동해 오른쪽을 보는 동안 멈추고 정면 복귀 시 이미 정차한 모습이 보이도록 조정했으며, 안전거리 하한도 `18.0 m` → `16.5 m`로 넓히고 지연 구간 HUD 안내(`오른쪽 파란 차 확인 중`) 및 뒤차 오발동 방지를 추가했다. 헤드리스 스모크 테스트 통과 후 실행 파일·ZIP을 갱신했다.
 - 2026-12-10 · 2구간 전방 급정거 후 회피가 과한 긴급회피가 되지 않도록 조건을 소폭 더 완화했다(`S2_LEAD_BRAKE_DELAY` `0.40` → `0.50초`, `S2_LEAD_BRAKE_RATE` `14.0` → `12.5 m/s²`, 안전거리 허용 구간 `16.5~28.5 m` → `15.8~30.5 m`). 헤드리스 스모크 테스트 `168 PASS / 0 FAIL`(안전거리 주행 기준 파란 차 통과 시 앞차 완전 정차·범퍼 간격 `17.42 m`, 최저 `4.8 m/s` 무정차 클리어)을 확인하고 실행 파일·ZIP을 갱신했으며, 플레이 확인으로 1·2구간 조정을 마무리했다.
+- 2026-12-10 · GitHub Pages 웹 배포를 구성했다. 웹(WASM) 한글 깨짐 방지를 위해 `Pretendard-Regular.woff2`·`Pretendard-Bold.woff2`(SIL OFL 1.1, 스크립트 내 전체 문자 누락 없음)를 [fonts/](fonts/)에 내장하고 [scripts/art.gd](scripts/art.gd)·[scripts/hud.gd](scripts/hud.gd)의 `SystemFont`를 교체했다. [export_presets.cfg](export_presets.cfg)에 싱글 스레드 `Web` 프리셋(`thread_support=false`)을 추가하고 [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)을 작성했다. 헤드리스 스모크 테스트 `168 PASS / 0 FAIL`, 로컬 Web 내보내기(`build/web/`, `index.pck` 1.62 MB, `GODOT_THREADS_ENABLED = false`) 및 Windows 재빌드를 확인했다(로컬 Chrome 원격 디버깅 미활성화로 실브라우저 렌더링은 미확인).
