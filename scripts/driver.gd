@@ -1,0 +1,246 @@
+extends CharacterBody3D
+
+const Art = preload("res://scripts/art.gd")
+const PAINT := Color("#df7956")
+const CAMERA_NAMES := ["운전석", "후방 추적", "탑뷰"]
+const HALF_LENGTH := 2.06
+const HALF_WIDTH := 0.94
+const BRAKE_DECELERATION := 10.5
+const MAX_SPEED := 14.0
+const DRIVER_EYE := Vector3(-0.36, 1.38, 0.02)
+const COCKPIT_FOV := 72.0
+const GLANCE_ANGLE := deg_to_rad(69.0)
+
+var speed := 0.0
+var steering := 0.0
+var look_yaw := 0.0
+var view := 0
+var active_view := -1
+var cockpit_for_glances := false
+var reverse_delay := 0.0
+var exterior := Node3D.new()
+var cockpit := Node3D.new()
+var camera := Camera3D.new()
+var lamps: Array[MeshInstance3D]
+var steering_wheel := Node3D.new()
+var braking := false
+var mirrors: Array[SubViewport] = []
+var rotation_contact := KinematicCollision3D.new()
+var impact_pad := -1
+
+func _ready() -> void:
+	collision_layer = 4
+	collision_mask = 3
+	var hit := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(HALF_WIDTH*2, 1.21, HALF_LENGTH*2)
+	hit.shape = shape
+	hit.position.y = 0.72
+	add_child(hit)
+	add_child(exterior)
+	lamps = Art.car(exterior, PAINT)
+	add_child(cockpit)
+	make_cockpit()
+	# The mirror cameras render the street layer, excluding their own fittings.
+	for part: MeshInstance3D in cockpit.find_children("*", "MeshInstance3D", true, false):
+		part.layers = 2
+	add_child(camera)
+	camera.top_level = true
+	camera.near = 0.045
+	camera.far = 240
+
+func make_cockpit() -> void:
+	var trim := Color("#303d43")
+	Art.box(cockpit, Vector3(0, 0.87, -1.53), Vector3(1.75, 0.20, 1.05), PAINT)
+	Art.box(cockpit, Vector3(0, 0.92, -0.80), Vector3(1.77, 0.26, 0.60), trim)
+	Art.box(cockpit, Vector3(0, 1.052, -0.78), Vector3(1.64, 0.018, 0.43), Color("#526266"))
+	for side: float in [-1.0, 1.0]:
+		var pillar := Art.box(cockpit, Vector3(side*0.854, 1.34, -0.92), Vector3(0.074, 0.84, 0.10), trim)
+		pillar.rotation.x = 0.37
+		Art.box(cockpit, Vector3(side*0.91, 0.79, -0.04), Vector3(0.13, 0.35, 1.3), trim)
+		make_mirror(side, trim)
+	cockpit.add_child(steering_wheel)
+	steering_wheel.position = Vector3(-0.36, 1.01, -0.56)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.17
+	torus.outer_radius = 0.212
+	torus.rings = 24
+	var rim := MeshInstance3D.new()
+	rim.mesh = torus
+	rim.rotation.x = 1.19
+	rim.material_override = Art.material(Color("#273338"))
+	steering_wheel.add_child(rim)
+	Art.box(steering_wheel, Vector3.ZERO, Vector3(0.34, 0.066, 0.05), trim)
+	Art.box(steering_wheel, Vector3(0, -0.065, 0), Vector3(0.05, 0.14, 0.045), trim)
+
+func make_mirror(side: float, trim: Color) -> void:
+	var mount := Node3D.new()
+	mount.name = "LeftMirror" if side < 0 else "RightMirror"
+	cockpit.add_child(mount)
+	mount.position = Vector3(side*1.16, 1.18, -0.80)
+	mount.rotation.y = atan2(DRIVER_EYE.x-mount.position.x, DRIVER_EYE.z-mount.position.z)
+	Art.box(cockpit, Vector3(side*1.02, 1.05, -0.85), Vector3(0.32, 0.07, 0.10), trim)
+	Art.box(mount, Vector3.ZERO, Vector3(0.43, 0.25, 0.10), trim)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 180)
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	mirrors.append(viewport)
+	var rear := Camera3D.new()
+	viewport.add_child(rear)
+	rear.fov = 48
+	rear.far = 95
+	rear.cull_mask = 1
+	rear.current = true
+	# A remote transform keeps each mirror camera on the moving car across viewports.
+	var anchor := RemoteTransform3D.new()
+	cockpit.add_child(anchor)
+	anchor.position = mount.position + Vector3(0, 0, 0.12)
+	anchor.rotation = Vector3(-0.065, PI+side*0.35, 0)
+	anchor.remote_path = anchor.get_path_to(rear)
+	var glass := MeshInstance3D.new()
+	glass.name = "Glass"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.39, 0.21)
+	glass.mesh = quad
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = viewport.get_texture()
+	mat.uv1_scale.x = -1.0
+	mat.uv1_offset.x = 1.0
+	glass.material_override = mat
+	mount.add_child(glass)
+	glass.position.z = 0.055
+
+func set_view(index: int) -> void:
+	view = posmod(index, CAMERA_NAMES.size())
+	look_yaw = 0.0
+	camera.make_current()
+	update_camera(1.0, 0.0, true)
+
+func configure_camera(index: int) -> void:
+	active_view = index
+	exterior.visible = index != 0
+	cockpit.visible = index == 0
+	for mirror in mirrors:
+		mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS if index == 0 else SubViewport.UPDATE_DISABLED
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if index == 2 else Camera3D.PROJECTION_PERSPECTIVE
+	camera.keep_aspect = Camera3D.KEEP_WIDTH if index == 0 else Camera3D.KEEP_HEIGHT
+	camera.fov = COCKPIT_FOV if index == 0 else 59
+	camera.size = 31
+
+# Sweep against the actual scene for both translation and a proposed steering angle.
+func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) -> KinematicCollision3D:
+	var old_speed := speed
+	if brake:
+		speed = move_toward(speed, 0, BRAKE_DECELERATION * dt)
+	elif brake_reverse:
+		if speed > 0.05:
+			speed = move_toward(speed, 0, 8.5 * dt)
+			reverse_delay = 0.32
+		elif reverse_delay > 0:
+			speed = 0
+			reverse_delay -= dt
+		else:
+			speed = move_toward(speed, -3.4, 2.5 * dt)
+	elif gas:
+		speed = move_toward(speed, MAX_SPEED, (8.0 if speed < 0 else 3.7) * dt)
+	else:
+		speed = move_toward(speed, 0, 1.35 * dt)
+	if not brake_reverse:
+		reverse_delay = 0
+	steering = move_toward(steering, turn, 3.3 * dt)
+	steering_wheel.rotation.z = -steering * 1.25
+	var old_yaw := rotation.y
+	rotation.y -= steering * speed * dt * 0.204 / (1.0 + absf(speed) * 0.037)
+	velocity = -basis.z * speed
+	if not is_equal_approx(old_yaw, rotation.y) and test_move(global_transform, Vector3.ZERO, rotation_contact, 0.003, true):
+		rotation.y = old_yaw
+		speed = 0
+		return rotation_contact
+	var hit := move_and_collide(velocity * dt)
+	if hit:
+		speed = 0
+		return hit
+	var next_braking := brake or (brake_reverse and old_speed >= 0)
+	if braking != next_braking:
+		braking = next_braking
+		for lamp in lamps:
+			lamp.material_override = Art.material(Color("#ff4939") if braking else Color("#8c3034"))
+	return null
+
+func show_crash_view(collider: Object) -> void:
+	configure_camera(1)
+	var vehicle_hit := collider is CharacterBody3D
+	var focus := global_position - basis.z * 1.2 + Vector3.UP * 1.0
+	var offset := Vector3(0.0, 4.8, 8.2)
+	if vehicle_hit:
+		var other_pos: Vector3 = collider.global_position
+		focus = global_position.lerp(other_pos, 0.38) + Vector3.UP * 0.9
+		var side_bias := -clampf(to_local(other_pos).x, -1.0, 1.0) * 1.8
+		offset = Vector3(side_bias, 5.2, 8.8)
+	var dest := global_position + offset.rotated(Vector3.UP, rotation.y)
+	var query := PhysicsRayQueryParameters3D.create(focus, dest, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		dest = hit.position + hit.normal * 0.35
+	camera.global_position = dest
+	camera.look_at(focus)
+
+func play_impact(normal: Vector3, closing_speed: float) -> Tween:
+	var severity := clampf(closing_speed / MAX_SPEED, 0, 1)
+	var strength := lerpf(0.2, 1.0, severity)
+	var duration := lerpf(0.20, 0.36, severity)
+	var rest := camera.global_transform
+	var local_hit := rest.basis.inverse() * normal
+	var kick := Vector2(local_hit.x, local_hit.y + 0.7 * local_hit.z).limit_length()
+	# An overhead camera needs more travel for the same visible jolt.
+	var travel: float = [0.07, 0.22, 0.48][active_view]
+	var tilt := deg_to_rad(2.2) if active_view != 2 else 0.0
+	var shake := func(t: float) -> void:
+		var pulse := strength * (1.0-t) * (1.0-t) * cos(TAU * 2.25 * t)
+		var rotation_offset := Basis.from_euler(Vector3(kick.y, 0, -kick.x) * tilt * pulse)
+		var translation := Vector3(kick.x, kick.y, 0) * travel * pulse
+		camera.global_transform = rest * Transform3D(rotation_offset, translation)
+	shake.call(0.0)
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		impact_pad = pads[0]
+		Input.start_joy_vibration(impact_pad, 0.55*strength, 0.9*strength, duration)
+	var tween := create_tween()
+	tween.tween_method(shake, 0.0, 1.0, duration)
+	tween.tween_callback(stop_impact_rumble)
+	return tween
+
+func stop_impact_rumble() -> void:
+	if impact_pad >= 0:
+		Input.stop_joy_vibration(impact_pad)
+		impact_pad = -1
+
+func _exit_tree() -> void:
+	stop_impact_rumble()
+
+func update_camera(dt: float, glance: float, snap := false) -> void:
+	look_yaw = lerp_angle(look_yaw, -glance*GLANCE_ANGLE, 1.0-exp(-dt*11.0))
+	var use_driver_eye := cockpit_for_glances and (glance != 0 or absf(look_yaw) > 0.09)
+	var next := 0 if use_driver_eye else view
+	if active_view != next:
+		configure_camera(next)
+		snap = true
+	match active_view:
+		0:
+			camera.global_position = to_global(DRIVER_EYE)
+			camera.global_rotation = Vector3(deg_to_rad(-7.0), rotation.y + look_yaw, 0)
+		1:
+			var pivot := global_position + Vector3.UP*1.45
+			var offset := Vector3(0, 3.2, 7.7).rotated(Vector3.UP, rotation.y + look_yaw)
+			var dest := pivot + offset
+			var query := PhysicsRayQueryParameters3D.create(pivot, dest, 1)
+			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			if not hit.is_empty():
+				dest = hit.position + hit.normal*0.22
+			camera.global_position = dest if snap else camera.global_position.lerp(dest, 1.0-exp(-dt*13.0))
+			camera.look_at(pivot - basis.z*2.6)
+		2:
+			camera.global_position = global_position + Vector3.UP*36 - basis.z*4
+			camera.global_rotation = Vector3(-PI/2, rotation.y, 0)
