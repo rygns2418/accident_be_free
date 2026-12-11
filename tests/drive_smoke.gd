@@ -254,6 +254,7 @@ func run() -> void:
 	await check_centerline_oncoming_crash()
 	await check_stage3()
 	await check_stage4()
+	await check_stage5()
 	game.free()
 	quit(0 if failures == 0 else 1)
 
@@ -913,7 +914,7 @@ func check_stage4() -> void:
 	# 1. Start state: headlights enabled, higher speed cap, non-spoiling HUD, minimap frames player
 	game.show_menu(3)
 	await physics_frame
-	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 4, "menu previews stage 4 with four selectable stages")
+	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 5, "menu previews stage 4 with five selectable stages")
 	game.primary()
 	game.change_view(0)
 	await physics_frame
@@ -1004,7 +1005,7 @@ func check_stage4() -> void:
 		await physics_frame
 	check(game.state == Game.State.CLEAR and game.s4_granny_mode == &"speed" and game.s4_hazard_warned and game.s4_yielded and game.s4_granny_cleared and limb_swung and min_bumper_gap > 0.5, "prompt Space braking with hazard lights (F) yields cleanly to granny (min gap %.2f m) and halts tail car to clear stage 4" % min_bumper_gap)
 	game.primary()
-	check(game.state == Game.State.MENU, "clearing stage 4 returns to menu via primary action")
+	check(game.state == Game.State.DRIVING and game.stage == 4, "clearing stage 4 advances to stage 5 via primary action")
 	# 5a. Slow defensive cruise (< trigger speed) triggers fallback granny and gets rear-ended without hazard lights
 	game.begin(3)
 	await physics_frame
@@ -1065,6 +1066,100 @@ func check_stage4() -> void:
 	game.begin(0)
 	await physics_frame
 	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED), "returning to stage 1 disables headlights and restores default max speed")
+
+func check_stage5() -> void:
+	# 1. Menu preview & daytime start state (no headlights, non-spoiling HUD, valid minimap)
+	game.show_menu(4)
+	await physics_frame
+	check(game.state == Game.State.MENU and game.stage == 4 and game.hud.TITLES.size() == 5, "menu previews stage 5 with five selectable stages")
+	game.primary()
+	game.change_view(0)
+	await physics_frame
+	var intro_text: String = "%s %s %s" % [game.hud.BRIEFS[4], game.hud.objective_label.text, game.hud.hint_label.text]
+	var no_spoiler := intro_text.find("자전거") == -1 and intro_text.find("후발주자") == -1 and intro_text.find("SUV") == -1
+	var p_map := game.hud.minimap.to_map(Vector2(game.driver.position.x, game.driver.position.z))
+	var map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
+	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, Game.S5_MAX_SPEED) and no_spoiler and map_rect.has_point(p_map), "stage 5 starts in daylight without headlights, tuned speed cap, non-spoiling HUD, and valid minimap")
+	# 2. Dawdling before the lead cyclist pack triggers an early rear-end crash from the trailing car
+	while game.state == Game.State.DRIVING and game.elapsed < 10.0:
+		var crawl := game.driver.speed < 3.2
+		game.simulate(DT, crawl, false, false, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s5_tail_attacking and not game.s5_lead_active and game.driver.active_view == 1, "crawling too slowly before the lead cyclist pack gets rear-ended in 3rd-person")
+	# 3. Retry cleanly resets all stage 5 encounter state
+	game.primary()
+	game.change_view(0)
+	await physics_frame
+	check(game.state == Game.State.DRIVING and is_zero_approx(game.elapsed) and not game.s5_lead_active and not game.s5_straggler_active and not game.s5_tail_attacking and is_zero_approx(game.driver.speed), "retry resets stage 5 lead pack, straggler, tail car, and speed cleanly")
+	# 4. Full-throttle cruise clears the lead pack naturally, spawns the straggler occluded behind the grey SUV, and hits the straggler in 3rd-person
+	var occluded_at_spawn := false
+	while game.state == Game.State.DRIVING and game.elapsed < 18.0:
+		var was_active: bool = game.s5_straggler_active
+		game.simulate(DT, true, false, false, 0.0, 0.0)
+		if not was_active and game.s5_straggler_active:
+			var eye := game.driver.camera.global_position
+			var target := game.s5_straggler.position + Vector3(0.0, 0.9, 0.0)
+			var ray := PhysicsRayQueryParameters3D.create(eye, target, 1)
+			occluded_at_spawn = not game.street.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s5_lead_cleared and game.s5_straggler_active and is_equal_approx(game.s5_straggler.position.z, game.Street.S5_CROSS_Z) and occluded_at_spawn and not game.s5_no_yield_fail and game.driver.active_view == 1, "full throttle clears lead pack, spawns straggler at same crosswalk behind grey SUV (%.1f m/s), and collides in 3rd-person" % game.s5_straggler_trigger_speed)
+	# 5. Last-second Space slam (0.25 s reaction) without pre-slowing still hits the straggler
+	game.begin(4)
+	game.change_view(0)
+	await physics_frame
+	var trig_at := -1.0
+	while game.state == Game.State.DRIVING and game.elapsed < 18.0:
+		if trig_at < 0.0 and game.s5_straggler_active:
+			trig_at = game.elapsed
+		var panic := trig_at >= 0.0 and game.elapsed - trig_at >= 0.25
+		game.simulate(DT, not panic, false, panic, 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s5_straggler_active and not game.s5_no_yield_fail and game.driver.active_view == 1, "slamming Space after sighting the straggler without pre-slowing still results in collision")
+	# 6. Early cruise past pace check, then anticipatory slowdown (~18 km/h) after spotting lead pack stops gently with S (NO hazard lights required) and clears to menu
+	game.begin(4)
+	game.change_view(0)
+	await physics_frame
+	trig_at = -1.0
+	var min_bumper_gap := INF
+	var min_tail_gap := INF
+	var leg_swung := false
+	while game.state == Game.State.DRIVING and game.elapsed < 38.0:
+		if trig_at < 0.0 and game.s5_straggler_active:
+			trig_at = game.elapsed
+		var soft_stop := trig_at >= 0.0 and game.elapsed - trig_at >= 0.50 and not game.s5_straggler_cleared
+		var target_v := 8.8 if not game.s5_lead_active else (5.0 if not game.s5_straggler_cleared else 10.0)
+		var gas := not soft_stop and game.driver.speed < target_v
+		var slow := not soft_stop and game.s5_lead_active and not game.s5_straggler_cleared and game.driver.speed > target_v + 0.4
+		game.simulate(DT, gas, soft_stop or slow, false, 0.0, 0.0)
+		if game.s5_straggler_active and not game.s5_straggler_cleared:
+			min_bumper_gap = minf(min_bumper_gap, (game.driver.position.z - game.Driver.HALF_LENGTH) - game.Street.S5_CROSS_Z)
+			var legs: Array = game.s5_straggler_data["legs"]
+			if absf(legs[0].rotation.x - 0.28) > 0.28:
+				leg_swung = true
+		var tail_gap: float = game.s5_tail_car.position.z - game.driver.position.z - (game.Driver.HALF_LENGTH + game.Traffic.CAR_LENGTH * 0.5)
+		min_tail_gap = minf(min_tail_gap, tail_gap)
+		await physics_frame
+	check(game.state == Game.State.CLEAR and not game.driver.hazards_on and game.s5_lead_cleared and game.s5_straggler_cleared and game.s5_yielded and leg_swung and min_bumper_gap > 1.5 and min_tail_gap > 3.0, "anticipatory slowdown yields cleanly without hazard lights (front gap %.2f m, tail gap %.2f m) and clears stage 5" % [min_bumper_gap, min_tail_gap])
+	game.primary()
+	check(game.state == Game.State.MENU, "clearing stage 5 returns to menu via primary action")
+	# 7. Crossing the yellow centerline triggers an oncoming collision in 3rd-person
+	game.begin(4)
+	await physics_frame
+	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
+		game.simulate(DT, true, false, false, -0.55 if game.driver.position.x > -1.7 else 0.0, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.s5_oncoming_triggered and game.driver.active_view == 1, "stage 5 crossing the yellow centerline triggers an oncoming collision")
+	# 8. Right-shoulder parked vehicles block swerving right
+	game.begin(4)
+	await physics_frame
+	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
+		game.simulate(DT, true, false, false, 0.75, 0.0)
+		await physics_frame
+	check(game.state == Game.State.CRASHED and game.driver.position.x < 3.6, "stage 5 right-shoulder parked cars block swerving right")
+	# 9. Returning to stage 1 restores default max speed
+	game.begin(0)
+	await physics_frame
+	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED), "returning from stage 5 to stage 1 restores default max speed")
 
 # Follow the route through normal controls, including the turning radius and swept collision.
 func follow_route(index: int, press_on := false, look_left := true) -> void:

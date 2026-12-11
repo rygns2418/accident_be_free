@@ -33,6 +33,16 @@ const S4_START_Z := 132.0
 const S4_GOAL_Z := -46.0
 const S4_SIGNAL_Z := -35.0
 const S4_GAPS: Array[float] = [56.0, 38.0, 20.0, 2.0, -16.0]
+const S5_ROAD_HALF := 5.95
+const S5_LANE_X := 1.92
+const S5_PARK_X := 4.65
+const S5_SUV_X := 4.42
+const S5_SUV_Z := 37.55
+const S5_START_Z := 104.0
+const S5_GOAL_Z := -10.0
+const S5_BUS_Z := 62.0
+const S5_DECOR_CW_Z := 90.0
+const S5_CROSS_Z := 34.0
 const SHOP_NAMES := ["서림 서점", "필름상회", "미소 세탁", "모퉁이 커피", "한빛 전파사", "소담 식료품"]
 const FACADES := ["#e3c7a4", "#c98c74", "#a9b9b4", "#e2d9bd", "#a4b3c1", "#e2b9a4"]
 const AWNINGS := ["#376166", "#ad5d40", "#4f7475", "#546886", "#b37545", "#50796d"]
@@ -53,6 +63,8 @@ var s3_ped_walk_icons: Array[MeshInstance3D] = []
 var s3_ped_state := ""
 var s4_hazards: Array[MeshInstance3D] = []
 var s4_hazard_on := false
+var s5_bus_hazards: Array[MeshInstance3D] = []
+var s5_hazard_on := false
 
 func build(stage: int) -> void:
 	stage_index = stage
@@ -61,6 +73,9 @@ func build(stage: int) -> void:
 		return
 	if stage == 3:
 		build_stage4()
+		return
+	if stage == 4:
+		build_stage5()
 		return
 	cross_z = 0.0 if stage == 0 else -18.0
 	start = Vector3(0, 0, 32 if stage == 0 else S2_START_Z)
@@ -996,4 +1011,295 @@ func set_s4_hazards(on: bool) -> void:
 	s4_hazard_on = on
 	var mat := Art.emissive(Color("#ffab2e"), 1.75) if on else Art.material(Color("#543d14"))
 	for lamp in s4_hazards:
+		lamp.material_override = mat
+
+func build_stage5() -> void:
+	cross_z = S5_CROSS_Z
+	start = Vector3(S5_LANE_X, 0.0, S5_START_Z)
+	goal = Vector3(S5_LANE_X, 0.0, S5_GOAL_Z)
+	s5_bus_hazards.clear()
+	s5_hazard_on = false
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#4d8fd6")
+	sky_mat.sky_horizon_color = Color("#dbeaf7")
+	sky_mat.ground_horizon_color = Color("#d8e3e8")
+	sky_mat.ground_bottom_color = Color("#8f9d95")
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#eef4fb")
+	env.ambient_light_energy = 0.72
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_exposure = 0.86
+	var environment := WorldEnvironment.new()
+	environment.environment = env
+	add_child(environment)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38.0, -52.0, 0.0)
+	sun.light_color = Color("#fff0cf")
+	sun.light_energy = 0.36
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 175.0
+	add_child(sun)
+	# Crisp daytime ground, 2-lane neighborhood asphalt, and raised sidewalks with flush walkway cutouts at crossings
+	Art.box(self, Vector3(0.0, -0.41, 48.0), Vector3(240.0, 0.64, 280.0), Color("#9ea692"))
+	road(Vector3(0.0, -0.055, 50.0), Vector3(S5_ROAD_HALF * 2.0, 0.10, 224.0))
+	var walk_segments := [[152.0, S5_CROSS_Z + 2.8], [S5_CROSS_Z - 2.8, -42.0]]
+	for side: float in [-1.0, 1.0]:
+		var wx := side * (S5_ROAD_HALF + 2.4)
+		for seg: Array in walk_segments:
+			var z0: float = seg[0]
+			var z1: float = seg[1]
+			sidewalk(Vector3(wx, 0.0, (z0 + z1) * 0.5), Vector3(4.8, 0.24, z0 - z1))
+		Art.box(self, Vector3(side * (S5_ROAD_HALF + 4.8), -0.01, S5_CROSS_Z), Vector3(9.6, 0.08, 5.6), Color("#b9b4a6"))
+		Art.solid(self, Vector3(side * (S5_ROAD_HALF + 0.55), 0.10, 52.0), Vector3(1.1, 0.28, 204.0))
+		Art.solid(self, Vector3(side * (S5_ROAD_HALF + 5.2), 3.0, 52.0), Vector3(1.2, 6.0, 204.0))
+	Art.solid(self, Vector3(0.0, 1.0, 152.0), Vector3(18.0, 2.0, 2.0))
+	Art.solid(self, Vector3(0.0, 1.0, -42.0), Vector3(18.0, 2.0, 2.0))
+	# Reddish school-zone anti-skid paving highlighting the intro strip and the single focal crosswalk
+	var zone_red := Color("#9b5850")
+	for band: Array in [[S5_DECOR_CW_Z, 9.2], [S5_CROSS_Z + 4.0, 24.0]]:
+		var pad := Art.box(self, Vector3(0.0, 0.008, band[0]), Vector3(S5_ROAD_HALF * 2.0 - 0.55, 0.016, band[1]), zone_red)
+		pad.material_override = Art.material(zone_red)
+	# Yellow dashed center line and crisp edge stripes
+	var cz := -36.0
+	while cz <= 146.0:
+		var in_cw := absf(cz - S5_DECOR_CW_Z) < 2.6 or absf(cz - S5_CROSS_Z) < 2.9 or absf(cz - S5_GOAL_Z) < 5.6
+		if not in_cw:
+			stripe(Vector3(0.0, 0.0, cz), Vector3(0.14, 0.025, 3.2), Color("#ebb840"))
+		cz += 6.2
+	for side: float in [-1.0, 1.0]:
+		stripe(Vector3(side * (S5_ROAD_HALF - 0.18), 0.0, 52.0), Vector3(0.12, 0.025, 200.0), PAINT)
+	# Yellow school-zone crosswalks (intro crossing + single main crossing shared by lead pack and straggler)
+	s5_crosswalk(S5_DECOR_CW_Z, Color("#efc03c"), 3.2)
+	s5_crosswalk(S5_CROSS_Z, Color("#f2c238"), 3.8)
+	# Ground "천천히" school-zone legends matching the neighborhood road
+	for sz: float in [96.6, 51.0, 14.5]:
+		s5_ground_word(Vector3(S5_LANE_X, 0.026, sz), "천천히")
+	s5_zone_sign(Vector3(S5_ROAD_HALF + 0.72, 0.16, 82.5), "어린이\n보호구역")
+	s5_zone_sign(Vector3(S5_ROAD_HALF + 0.72, 0.16, 48.0), "30\n천천히")
+	# Right-shoulder parked vehicles: intro row, yellow kids' academy bus, blue 1-ton cargo truck,
+	# and the tall grey SUV hugging the upstream blind edge of the shared crosswalk
+	var right_intro := [
+		[118.0, Color("#cfd4d8"), false, 0.0],
+		[111.2, Color("#4a5560"), true, 0.0],
+		[100.2, Color("#d9d6cc"), false, 0.0],
+		[80.8, Color("#c7ccd0"), false, 0.0],
+		[73.2, Color("#3e4a54"), true, 0.0],
+	]
+	for spec: Array in right_intro:
+		s5_parked_car(S5_PARK_X, spec[0], spec[1], spec[2], spec[3])
+	s5_school_bus(S5_PARK_X - 0.08, S5_BUS_Z)
+	s5_parked_car(S5_PARK_X, 51.8, Color("#5d666e"), false, 0.0)
+	s5_cargo_truck(S5_PARK_X - 0.04, 44.2)
+	s5_parked_car(S5_SUV_X, S5_SUV_Z, Color("#6a737b"), true, 0.0)
+	# Beyond the crosswalk on the right curb (keeps the mint goal box completely legible)
+	s5_parked_car(S5_PARK_X, 26.8, Color("#c8ced2"), false, 0.0)
+	s5_parked_car(S5_PARK_X, 19.6, Color("#4e5964"), false, 0.0)
+	s5_parked_car(S5_PARK_X, 11.8, Color("#b6bcc2"), true, 0.0)
+	s5_parked_car(S5_PARK_X, 4.2, Color("#3f4852"), false, 0.0)
+	s5_parked_car(S5_PARK_X, -21.5, Color("#56606a"), false, 0.0)
+	# Left-shoulder continuous neighborhood parking (gap aligned strictly with the shared pedestrian walkway)
+	var left_specs := [
+		[118.5, Color("#dde0e2"), false],
+		[111.6, Color("#48525c"), true],
+		[100.8, Color("#c9ced3"), false],
+		[82.0, Color("#e0e2e4"), false],
+		[75.0, Color("#56606b"), false],
+		[67.5, Color("#e6e7e4"), true],
+		[60.2, Color("#3e4752"), false],
+		[53.0, Color("#ced3d8"), false],
+		[45.8, Color("#e2e4e6"), true],
+		[38.8, Color("#58616c"), false],
+		[27.6, Color("#cfd4d9"), false],
+		[20.6, Color("#e4e6e8"), true],
+		[13.4, Color("#4c5660"), false],
+		[6.0, Color("#e0e3e5"), false],
+		[-1.4, Color("#5b6570"), false],
+		[-9.5, Color("#e7e8e5"), true],
+		[-18.0, Color("#46505b"), false],
+	]
+	for spec: Array in left_specs:
+		s5_parked_car(-S5_PARK_X, spec[0], spec[1], spec[2], PI)
+	# Lush sunlit street trees framing both curbs (kept clear of the shared crosswalk walkway)
+	for side: float in [-1.0, 1.0]:
+		var tx := side * (S5_ROAD_HALF + 1.45)
+		var tz := 118.0
+		while tz >= -32.0:
+			if absf(tz - S5_CROSS_Z) > 4.4:
+				s5_tree(Vector3(tx, 0.16, tz), int(absf(tz) + (3.0 if side > 0.0 else 0.0)))
+			tz -= 10.2
+	# Low apartment complex perimeter walls & bright high-rise apartment slabs flanking the corridor
+	for side: float in [-1.0, 1.0]:
+		var wall_x := side * (S5_ROAD_HALF + 5.0)
+		for seg: Array in [[132.0, S5_CROSS_Z + 3.4], [S5_CROSS_Z - 3.4, -36.0]]:
+			var mid: float = (seg[0] + seg[1]) * 0.5
+			var seg_len: float = seg[0] - seg[1]
+			Art.box(self, Vector3(wall_x, 0.72, mid), Vector3(0.32, 1.18, seg_len), Color("#d4cfc2"))
+			Art.box(self, Vector3(wall_x - side * 0.45, 0.56, mid), Vector3(0.65, 0.76, seg_len), Color("#466c3e"))
+	for apt: Array in [
+		[-(S5_ROAD_HALF + 15.5), 96.0, 14.0, 26.0, Color("#e4e1d8"), Color("#c4a886")],
+		[-(S5_ROAD_HALF + 16.5), 62.0, 14.5, 30.0, Color("#dde2e6"), Color("#8ba4b8")],
+		[-(S5_ROAD_HALF + 15.5), 27.0, 14.0, 28.0, Color("#e6e2d7"), Color("#bfa382")],
+		[-(S5_ROAD_HALF + 16.0), -14.0, 14.5, 29.0, Color("#dfe4e8"), Color("#88a0b4")],
+		[(S5_ROAD_HALF + 15.5), 102.0, 14.0, 24.0, Color("#e5dfd2"), Color("#c5a17e")],
+		[(S5_ROAD_HALF + 15.5), 66.0, 13.5, 27.0, Color("#dfe4e7"), Color("#8da6b8")],
+		[(S5_ROAD_HALF + 15.5), 29.0, 14.0, 25.0, Color("#e7e2d6"), Color("#c29f7c")],
+		[(S5_ROAD_HALF + 15.5), -12.0, 14.5, 28.0, Color("#dde2e6"), Color("#879fb2")],
+	]:
+		s5_apartment(Vector3(apt[0], 0.0, apt[1]), apt[2], apt[3], apt[4], apt[5])
+	# Iconic distant white water tower & horizon apartments on the sunny skyline
+	var wt := Node3D.new()
+	wt.position = Vector3(-9.5, 0.0, -76.0)
+	add_child(wt)
+	var stem := CylinderMesh.new()
+	stem.top_radius = 1.05
+	stem.bottom_radius = 1.35
+	stem.height = 24.0
+	var stem_m := MeshInstance3D.new()
+	stem_m.mesh = stem
+	stem_m.position.y = 12.0
+	stem_m.material_override = Art.material(Color("#e3e9ed"))
+	wt.add_child(stem_m)
+	var tank := CylinderMesh.new()
+	tank.top_radius = 4.6
+	tank.bottom_radius = 2.6
+	tank.height = 4.2
+	var tank_m := MeshInstance3D.new()
+	tank_m.mesh = tank
+	tank_m.position.y = 25.6
+	tank_m.material_override = Art.material(Color("#edf2f5"))
+	wt.add_child(tank_m)
+	for far_apt: Array in [[9.5, 36.0, 13.0, Color("#e2e7ec")], [24.0, 32.0, 12.5, Color("#e6e3da")], [-25.0, 30.0, 13.0, Color("#dde4ea")]]:
+		s5_apartment(Vector3(far_apt[0], 0.0, -90.0), far_apt[2], far_apt[1], far_apt[3], Color("#9ab0c2"))
+	s5_draw_goal()
+	set_s5_hazards(false)
+
+func s5_crosswalk(z: float, tint: Color, depth: float) -> void:
+	for i in range(6):
+		var wx := -4.75 + i * 1.90
+		var bar := Art.box(self, Vector3(wx, 0.022, z), Vector3(0.88, 0.020, depth), tint)
+		bar.material_override = Art.material(tint)
+
+func s5_ground_word(at: Vector3, wording: String) -> void:
+	var txt := Label3D.new()
+	txt.font = Art.typeface
+	txt.text = wording
+	txt.font_size = 96
+	txt.pixel_size = 0.0115
+	txt.outline_size = 0
+	txt.modulate = Color("#f4f2e8")
+	txt.position = at
+	txt.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	add_child(txt)
+
+func s5_zone_sign(at: Vector3, wording: String) -> void:
+	Art.box(self, at + Vector3(0.0, 1.72, 0.0), Vector3(0.11, 3.44, 0.11), Color("#627178"))
+	Art.box(self, at + Vector3(0.0, 3.05, 0.0), Vector3(1.28, 1.28, 0.10), Color("#f2be35"))
+	Art.box(self, at + Vector3(0.0, 3.05, 0.055), Vector3(1.12, 1.12, 0.03), Color("#c93b32"))
+	Art.box(self, at + Vector3(0.0, 3.05, 0.075), Vector3(0.96, 0.96, 0.025), Color("#f8f3e2"))
+	Art.sign_text(self, wording, at + Vector3(0.0, 3.06, 0.10), 0.25, Color("#202d32"))
+
+func s5_parked_car(x: float, z: float, paint: Color, tall_suv: bool, yaw: float) -> void:
+	var holder := Node3D.new()
+	holder.position = Vector3(x, 0.0, z)
+	holder.rotation.y = yaw
+	add_child(holder)
+	if tall_suv:
+		Art.box(holder, Vector3(0.0, 0.72, 0.0), Vector3(1.92, 0.90, 4.56), paint)
+		Art.box(holder, Vector3(0.0, 1.54, 0.18), Vector3(1.82, 0.86, 3.24), paint.darkened(0.06))
+		Art.box(holder, Vector3(0.0, 1.54, 0.20), Vector3(1.86, 0.54, 2.82), Color("#2a3d4c"))
+		for side: float in [-1.0, 1.0]:
+			for wz: float in [-1.38, 1.38]:
+				Art.wheel(holder, Vector3(side * 0.90, 0.38, wz), 0.38, 0.21, Color("#20282f"))
+				Art.wheel(holder, Vector3(side * 1.01, 0.38, wz), 0.20, 0.024, Color("#b6bfc4"))
+			Art.box(holder, Vector3(side * 0.67, 0.86, 2.29), Vector3(0.38, 0.15, 0.05), Color("#9d312d"))
+			Art.box(holder, Vector3(side * 0.65, 0.82, -2.29), Vector3(0.38, 0.14, 0.05), Color("#f4eccf"))
+		Art.solid(self, Vector3(x, 1.0, z), Vector3(1.94, 2.0, 4.58))
+	else:
+		Art.car(holder, paint)
+		Art.solid(self, Vector3(x, 0.78, z), Vector3(1.90, 1.56, 4.20))
+
+func s5_school_bus(x: float, z: float) -> void:
+	var bus := Node3D.new()
+	bus.position = Vector3(x, 0.0, z)
+	add_child(bus)
+	var body_y := Color("#e9b427")
+	Art.box(bus, Vector3(0.0, 1.38, 0.0), Vector3(2.14, 2.26, 7.35), body_y)
+	Art.box(bus, Vector3(0.0, 2.58, 0.0), Vector3(2.02, 0.18, 6.95), Color("#f2c84b"))
+	Art.box(bus, Vector3(0.0, 1.10, 0.0), Vector3(2.18, 0.16, 7.40), Color("#263038"))
+	Art.box(bus, Vector3(0.0, 1.78, -0.05), Vector3(2.18, 0.80, 6.45), Color("#2b3e4d"))
+	Art.sign_text(bus, "어린이 보호", Vector3(0.0, 2.34, 3.70), 0.24, Color("#1f2a30"))
+	for side: float in [-1.0, 1.0]:
+		for wz: float in [-2.25, 2.25]:
+			Art.wheel(bus, Vector3(side * 1.00, 0.42, wz), 0.42, 0.23, Color("#1e252c"))
+		Art.box(bus, Vector3(side * 0.72, 0.76, 3.69), Vector3(0.38, 0.16, 0.05), Color("#b7342b"))
+		s5_bus_hazards.append(Art.box(bus, Vector3(side * 0.86, 2.36, 3.69), Vector3(0.22, 0.14, 0.06), Color("#6e4e16")))
+		s5_bus_hazards.append(Art.box(bus, Vector3(side * 0.90, 0.76, 3.70), Vector3(0.18, 0.16, 0.06), Color("#6e4e16")))
+	Art.solid(self, Vector3(x, 1.35, z), Vector3(2.16, 2.70, 7.38))
+
+func s5_cargo_truck(x: float, z: float) -> void:
+	var truck := Node3D.new()
+	truck.position = Vector3(x, 0.0, z)
+	add_child(truck)
+	var cab_blue := Color("#2f6096")
+	Art.box(truck, Vector3(0.0, 1.18, -1.55), Vector3(1.88, 1.66, 1.82), cab_blue)
+	Art.box(truck, Vector3(0.0, 1.52, -1.85), Vector3(1.90, 0.66, 1.24), Color("#2c4152"))
+	Art.box(truck, Vector3(0.0, 0.88, 0.88), Vector3(1.94, 0.78, 3.12), cab_blue.darkened(0.08))
+	Art.box(truck, Vector3(0.0, 1.44, 0.88), Vector3(1.80, 0.56, 2.86), Color("#596066"))
+	for side: float in [-1.0, 1.0]:
+		for wz: float in [-1.52, 1.25]:
+			Art.wheel(truck, Vector3(side * 0.88, 0.36, wz), 0.36, 0.22, Color("#20272d"))
+		Art.box(truck, Vector3(side * 0.66, 0.64, 2.45), Vector3(0.36, 0.13, 0.05), Color("#a8342c"))
+	Art.solid(self, Vector3(x, 1.0, z - 0.02), Vector3(1.96, 2.0, 4.96))
+
+func s5_tree(at: Vector3, seed_i: int) -> void:
+	var h := 3.6 + float(seed_i % 3) * 0.45
+	Art.box(self, at + Vector3.UP * (h * 0.5), Vector3(0.28, h, 0.28), Color("#5e4d3b"))
+	var crown := SphereMesh.new()
+	crown.radial_segments = 8
+	crown.rings = 4
+	var leaf_palette := [Color("#3f6f36"), Color("#4b7d3e"), Color("#376430")]
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = crown
+	mesh.position = at + Vector3.UP * (h + 1.55)
+	mesh.scale = Vector3(2.85, 3.55, 2.75)
+	mesh.material_override = Art.material(leaf_palette[seed_i % 3])
+	add_child(mesh)
+
+func s5_apartment(at: Vector3, width: float, height: float, wall: Color, band: Color) -> void:
+	var node := Node3D.new()
+	node.position = at
+	add_child(node)
+	Art.box(node, Vector3(0.0, height * 0.5, 0.0), Vector3(width, height, 11.5), wall)
+	Art.box(node, Vector3(0.0, height - 1.4, 0.0), Vector3(width + 0.18, 2.2, 11.68), band)
+	Art.box(node, Vector3(0.0, 2.4, 0.0), Vector3(width + 0.14, 1.6, 11.64), band.lightened(0.12))
+	var rows := int(height / 4.2) - 1
+	for r in range(rows):
+		var wy := 5.2 + r * 3.8
+		for c in range(3):
+			var wx := (c - 1.0) * (width * 0.28)
+			Art.box(node, Vector3(wx, wy, 5.78), Vector3(2.1, 1.45, 0.06), Color("#5c7488"))
+			Art.box(node, Vector3(width * 0.503, wy, (c - 1.0) * 3.1), Vector3(0.06, 1.45, 2.0), Color("#5c7488"))
+			Art.box(node, Vector3(-width * 0.503, wy, (c - 1.0) * 3.1), Vector3(0.06, 1.45, 2.0), Color("#5c7488"))
+
+func s5_draw_goal() -> void:
+	for side: float in [-1.0, 1.0]:
+		stripe(goal + Vector3(side * 1.68, 0.0, 0.0), Vector3(0.18, 0.028, 10.0), GOAL)
+		stripe(goal + Vector3(0.0, 0.0, side * 4.94), Vector3(3.54, 0.028, 0.18), GOAL)
+	for cz: float in [-2.2, 0.0, 2.2]:
+		for side: float in [-1.0, 1.0]:
+			var chev := stripe(goal + Vector3(side * 0.38, 0.0, cz), Vector3(0.16, 0.026, 1.05), GOAL)
+			chev.rotation.y = side * 0.70
+	road_sign(goal + Vector3(S5_ROAD_HALF - S5_LANE_X + 0.85, 0.0, 0.0), "도착 구역")
+
+func set_s5_hazards(on: bool) -> void:
+	if on == s5_hazard_on and not s5_bus_hazards.is_empty():
+		return
+	s5_hazard_on = on
+	var mat := Art.emissive(Color("#ffb72b"), 1.65) if on else Art.material(Color("#6e4e16"))
+	for lamp in s5_bus_hazards:
 		lamp.material_override = mat

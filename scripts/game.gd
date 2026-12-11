@@ -45,7 +45,15 @@ const S4_GRANNY_START_X := 4.88
 const S4_GRANNY_CLEAR_X := -0.15
 const S4_GRANNY_STOP_X := -8.8
 const S4_HAZARD_WINDOW := 0.95
-const STAGE_COUNT := 4
+const S5_MAX_SPEED := 10.6
+const S5_ACCEL_RATE := 3.1
+const S5_PACE_GRACE := 3.6
+const S5_MIN_EARLY_SPEED := 5.8
+const S5_LEAD_TRIGGER_Z := 75.5
+const S5_STRAGGLER_START_X := 4.45
+const S5_STRAGGLER_CLEAR_X := 0.10
+const S5_STRAGGLER_STOP_X := -12.5
+const STAGE_COUNT := 5
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 var state := State.MENU
@@ -120,6 +128,23 @@ var s4_tail_attacking := false
 var s4_stale_hazard_fail := false
 var s4_yielded := false
 var s4_no_yield_fail := false
+var s5_tail_car: Traffic
+var s5_oncoming_car: Traffic
+var s5_oncoming_triggered := false
+var s5_tail_attacking := false
+var s5_lead_pack: Array[Dictionary] = []
+var s5_lead_active := false
+var s5_lead_cleared := false
+var s5_lead_speed := 4.7
+var s5_straggler: CharacterBody3D
+var s5_straggler_data: Dictionary = {}
+var s5_straggler_active := false
+var s5_straggler_done := false
+var s5_straggler_cleared := false
+var s5_straggler_speed := 4.2
+var s5_straggler_trigger_speed := 0.0
+var s5_yielded := false
+var s5_no_yield_fail := false
 var hazard_enabled_at := -10.0
 const RED_AFTER_TURN := 6.8
 
@@ -200,10 +225,27 @@ func load_stage(index: int) -> void:
 	s4_stale_hazard_fail = false
 	s4_yielded = false
 	s4_no_yield_fail = false
+	s5_tail_car = null
+	s5_oncoming_car = null
+	s5_oncoming_triggered = false
+	s5_tail_attacking = false
+	s5_lead_pack.clear()
+	s5_lead_active = false
+	s5_lead_cleared = false
+	s5_lead_speed = 4.7
+	s5_straggler = null
+	s5_straggler_data = {}
+	s5_straggler_active = false
+	s5_straggler_done = false
+	s5_straggler_cleared = false
+	s5_straggler_speed = 4.2
+	s5_straggler_trigger_speed = 0.0
+	s5_yielded = false
+	s5_no_yield_fail = false
 	hazard_enabled_at = -10.0
 	stage = index
 	elapsed = 0
-	used_right_lane = stage == 0 or stage == 3
+	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
 	street = Street.new()
 	add_child(street)
@@ -212,8 +254,8 @@ func load_stage(index: int) -> void:
 	street.add_child(driver)
 	driver.position = street.start
 	driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
-	driver.max_speed = S4_MAX_SPEED if stage == 3 else Driver.MAX_SPEED
-	driver.accel_rate = S4_ACCEL_RATE if stage == 3 else 3.7
+	driver.max_speed = S4_MAX_SPEED if stage == 3 else (S5_MAX_SPEED if stage == 4 else Driver.MAX_SPEED)
+	driver.accel_rate = S4_ACCEL_RATE if stage == 3 else (S5_ACCEL_RATE if stage == 4 else 3.7)
 	driver.set_headlights(stage == 3)
 	driver.set_hazards(false)
 	driver.cockpit_for_glances = true
@@ -233,8 +275,10 @@ func load_stage(index: int) -> void:
 		s2_tail_car = add_car(Vector3(0, 0, Street.S2_START_Z + 18.5), Vector3.FORWARD, S2_CRUISE_SPEED, 5, &"tail")
 	elif stage == 2:
 		setup_stage3()
-	else:
+	elif stage == 3:
 		setup_stage4()
+	else:
+		setup_stage5()
 	prepare_oncoming_car()
 
 func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lane: StringName) -> Traffic:
@@ -249,11 +293,11 @@ func show_menu(index: int) -> void:
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
-	var focus := Vector3(7.0, 0.0, 2.0) if stage == 2 else (Vector3(0.5, 0.0, 92.0) if stage == 3 else Vector3(-8.0, 0.0, street.cross_z+13.0))
-	preview.position = focus + (Vector3(-17, 29, 34) if stage == 3 else Vector3(-18, 35, 31))
+	var focus := Vector3(7.0, 0.0, 2.0) if stage == 2 else (Vector3(0.5, 0.0, 92.0) if stage == 3 else (Vector3(-4.5, 0.0, 46.0) if stage == 4 else Vector3(-8.0, 0.0, street.cross_z+13.0)))
+	preview.position = focus + (Vector3(-17, 29, 34) if stage == 3 else (Vector3(-10, 56, 44) if stage == 4 else Vector3(-18, 35, 31)))
 	preview.look_at(focus)
 	preview.projection = Camera3D.PROJECTION_ORTHOGONAL
-	preview.size = 56 if stage == 2 else (50 if stage == 3 else 43)
+	preview.size = 56 if stage == 2 else (50 if stage == 3 else (48 if stage == 4 else 43))
 	preview.make_current()
 	hud.show_menu(stage)
 
@@ -317,7 +361,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		primary()
 	elif key == KEY_R and state != State.MENU:
 		begin(stage)
-	elif state == State.MENU and key in [KEY_1, KEY_2, KEY_3, KEY_4]:
+	elif state == State.MENU and key in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]:
 		show_menu(key - KEY_1)
 	elif state == State.DRIVING:
 		if key == KEY_C:
@@ -755,6 +799,244 @@ func finish_s4_no_yield() -> void:
 	driver.show_crash_view(s4_granny)
 	hud.show_result("양보 정지 미이행", "무단횡단 보행자 앞에서 완전히 멈추지 않고 지나쳤어요.\n할머니가 중앙선 너머로 건너갈 때까지 정지한 뒤 출발하세요.", "다시 주행   ↻", false, false)
 
+func setup_stage5() -> void:
+	s5_tail_car = add_car(Vector3(Street.S5_LANE_X, 0.0, Street.S5_START_Z + 19.5), Vector3.FORWARD, 0.0, 2, &"s5_tail")
+	s5_oncoming_car = add_car(Vector3(-Street.S5_LANE_X, 0.0, -52.0), Vector3.BACK, 22.0, 4, &"s5_opp")
+	s5_oncoming_car.hide()
+	s5_oncoming_car.collision_layer = 0
+	var pack_specs := [
+		[4.6, -0.62, Color("#2f6ea2"), Color("#e8eef2"), Color("#2c3844")],
+		[5.7, 0.42, Color("#c84d3f"), Color("#f2cf66"), Color("#3b444d")],
+		[6.7, -0.20, Color("#3a8a64"), Color("#4f79a4"), Color("#263038")],
+		[8.0, 0.48, Color("#d48a29"), Color("#e26f55"), Color("#373f47")],
+		[9.2, -0.34, Color("#5b5896"), Color("#d6e2dc"), Color("#2b343d")],
+	]
+	for i in range(pack_specs.size()):
+		var spec: Array = pack_specs[i]
+		var entry := build_s5_cyclist(spec[2], spec[3], spec[4], i % 2 == 0)
+		var body: CharacterBody3D = entry["body"]
+		body.position = Vector3(spec[0], 0.0, Street.S5_CROSS_Z + spec[1])
+		entry["phase"] = float(i) * 1.1
+		entry["done"] = false
+		s5_lead_pack.append(entry)
+	s5_straggler_data = build_s5_cyclist(Color("#325e84"), Color("#6d8092"), Color("#2d3640"), true)
+	s5_straggler = s5_straggler_data["body"]
+	s5_straggler.position = Vector3(S5_STRAGGLER_START_X, 0.0, Street.S5_CROSS_Z)
+
+func build_s5_cyclist(bike_tint: Color, shirt_tint: Color, hair_tint: Color, with_pack: bool) -> Dictionary:
+	var body := CharacterBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = 0
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.54, 1.32, 1.34)
+	var hit := CollisionShape3D.new()
+	hit.shape = shape
+	hit.position.y = 0.66
+	body.add_child(hit)
+	var rig := Node3D.new()
+	body.add_child(rig)
+	for wz: float in [-0.46, 0.46]:
+		Street.Art.wheel(rig, Vector3(0.0, 0.30, wz), 0.30, 0.06, Color("#1f252b"))
+		Street.Art.wheel(rig, Vector3(0.0, 0.30, wz), 0.21, 0.068, Color("#cfd6dc"))
+		Street.Art.wheel(rig, Vector3(0.0, 0.30, wz), 0.14, 0.072, Color("#4c5660"))
+	# Frame tubes, fork, saddle, and handlebar oriented toward local -Z
+	var top_bar := Street.Art.box(rig, Vector3(0.0, 0.62, -0.04), Vector3(0.055, 0.055, 0.68), bike_tint)
+	top_bar.rotation.x = 0.08
+	var down_bar := Street.Art.box(rig, Vector3(0.0, 0.45, -0.14), Vector3(0.055, 0.055, 0.60), bike_tint)
+	down_bar.rotation.x = -0.58
+	var seat_post := Street.Art.box(rig, Vector3(0.0, 0.56, 0.22), Vector3(0.055, 0.48, 0.055), bike_tint)
+	seat_post.rotation.x = -0.22
+	var fork := Street.Art.box(rig, Vector3(0.0, 0.56, -0.37), Vector3(0.07, 0.58, 0.055), bike_tint)
+	fork.rotation.x = -0.24
+	Street.Art.box(rig, Vector3(0.0, 0.42, 0.32), Vector3(0.09, 0.045, 0.38), bike_tint)
+	Street.Art.box(rig, Vector3(0.0, 0.80, 0.27), Vector3(0.16, 0.06, 0.24), Color("#1e2429"))
+	Street.Art.box(rig, Vector3(0.0, 0.86, -0.28), Vector3(0.56, 0.048, 0.048), Color("#262f36"))
+	# Kid rider leaning forward pedaling briskly
+	var torso := Node3D.new()
+	torso.position = Vector3(0.0, 0.82, 0.24)
+	torso.rotation.x = -0.26
+	rig.add_child(torso)
+	Street.Art.box(torso, Vector3(0.0, 0.23, 0.0), Vector3(0.34, 0.44, 0.22), shirt_tint)
+	if with_pack:
+		Street.Art.box(torso, Vector3(0.0, 0.25, 0.14), Vector3(0.26, 0.31, 0.12), Color("#2c3844"))
+	var skin := Color("#e8c3a5")
+	Street.Art.box(torso, Vector3(0.0, 0.57, -0.02), Vector3(0.21, 0.22, 0.21), skin)
+	Street.Art.box(torso, Vector3(0.0, 0.65, 0.0), Vector3(0.25, 0.13, 0.25), hair_tint)
+	for side: float in [-1.0, 1.0]:
+		var arm := Street.Art.box(torso, Vector3(side * 0.22, 0.26, -0.22), Vector3(0.095, 0.095, 0.48), shirt_tint.darkened(0.05))
+		arm.rotation.x = -0.34
+	var legs: Array[Node3D] = []
+	for side: float in [-1.0, 1.0]:
+		var leg := Node3D.new()
+		leg.position = Vector3(side * 0.12, 0.78, 0.20)
+		rig.add_child(leg)
+		Street.Art.box(leg, Vector3(0.0, -0.17, -0.07), Vector3(0.115, 0.34, 0.12), Color("#2a3542"))
+		Street.Art.box(leg, Vector3(0.0, -0.35, -0.10), Vector3(0.11, 0.08, 0.20), Color("#ecebe6"))
+		legs.append(leg)
+	body.rotation.y = PI * 0.5
+	body.hide()
+	street.add_child(body)
+	return {"body": body, "rig": rig, "legs": legs, "phase": 0.0, "done": false}
+
+func animate_s5_cyclist(entry: Dictionary, speed: float, dt: float) -> void:
+	var body: CharacterBody3D = entry["body"]
+	var rig: Node3D = entry["rig"]
+	var legs: Array = entry["legs"]
+	var phase: float = entry["phase"] + dt * speed * 3.1
+	entry["phase"] = phase
+	body.position.x -= speed * dt
+	var swing := sin(phase)
+	rig.rotation.z = swing * 0.06
+	rig.position.y = absf(swing) * 0.025
+	legs[0].position.y = 0.78 + swing * 0.09
+	legs[0].rotation.x = 0.28 + swing * 0.42
+	legs[1].position.y = 0.78 - swing * 0.09
+	legs[1].rotation.x = 0.28 - swing * 0.42
+
+func s5_launch_straggler(fwd_speed: float, dist: float) -> void:
+	s5_straggler_active = true
+	s5_straggler_trigger_speed = fwd_speed
+	var tta := maxf(0.45, (dist - 0.30) / maxf(fwd_speed, 4.2))
+	s5_straggler_speed = clampf((S5_STRAGGLER_START_X - (Street.S5_LANE_X + 0.14)) / tta, 3.0, 4.2)
+	s5_straggler.position = Vector3(S5_STRAGGLER_START_X, 0.0, Street.S5_CROSS_Z)
+	var rig: Node3D = s5_straggler_data["rig"]
+	rig.position = Vector3.ZERO
+	rig.rotation = Vector3.ZERO
+	s5_straggler.collision_layer = 2
+	s5_straggler.show()
+
+func update_stage5_encounter() -> void:
+	var pos := driver.position
+	var bumper_z := pos.z - Driver.HALF_LENGTH
+	var left_x := pos.x - absf(driver.basis.x.x) * Driver.HALF_WIDTH - absf(driver.basis.z.x) * Driver.HALF_LENGTH
+	var fwd_speed := maxf(0.0, -driver.velocity.z)
+	if not s5_oncoming_triggered and left_x < -0.45 and pos.z > Street.S5_GOAL_Z - 4.0:
+		var spawn_dist := clampf(14.0 + fwd_speed * 0.38, 14.0, 19.5)
+		s5_oncoming_car.position = Vector3(clampf(pos.x, -2.65, -1.35), 0.0, pos.z - spawn_dist)
+		s5_oncoming_car.speed = maxf(20.0, fwd_speed + 14.0)
+		s5_oncoming_car.cruise = s5_oncoming_car.speed
+		s5_oncoming_car.collision_layer = 2
+		s5_oncoming_car.show()
+		s5_oncoming_triggered = true
+	if not s5_lead_active and bumper_z <= S5_LEAD_TRIGGER_Z:
+		s5_lead_active = true
+		s5_tail_attacking = false
+		var lead_tta := maxf(2.45, (bumper_z - Street.S5_CROSS_Z - 12.5) / maxf(fwd_speed, 6.2))
+		s5_lead_speed = clampf(9.4 / lead_tta, 3.1, 4.0)
+		for entry in s5_lead_pack:
+			var body: CharacterBody3D = entry["body"]
+			body.collision_layer = 2
+			body.show()
+	if not s5_lead_active and elapsed >= S5_PACE_GRACE and s5_tail_car:
+		var sep := s5_tail_car.position.z - pos.z
+		if fwd_speed < S5_MIN_EARLY_SPEED:
+			s5_tail_attacking = true
+		elif sep > 12.5:
+			s5_tail_attacking = false
+	if s5_lead_cleared and not s5_straggler_active:
+		var dist := bumper_z - Street.S5_CROSS_Z
+		var trigger_dist := clampf(fwd_speed * 1.55, 4.6, 6.4)
+		if fwd_speed > 0.2 and dist <= trigger_dist and dist >= 1.5:
+			s5_launch_straggler(fwd_speed, dist)
+	if s5_straggler_active:
+		if not s5_yielded and bumper_z > Street.S5_CROSS_Z + 0.25 and driver.speed < 1.8:
+			s5_yielded = true
+		if not s5_straggler_cleared and s5_straggler.position.x <= S5_STRAGGLER_CLEAR_X:
+			s5_straggler_cleared = true
+		if bumper_z < Street.S5_CROSS_Z - 0.15 and not s5_straggler_cleared:
+			finish_s5_no_yield()
+
+func advance_stage5_world(dt: float, check_driver: bool) -> bool:
+	street.set_s5_hazards(fmod(elapsed, 0.88) < 0.44)
+	if not check_driver:
+		return false
+	if s5_oncoming_triggered and s5_oncoming_car:
+		var rush := maxf(22.0, driver.speed + 16.0)
+		var track_x := clampf(driver.position.x, -2.75, -0.95)
+		var next_pos := Vector3(move_toward(s5_oncoming_car.position.x, track_x, 5.5 * dt), 0.0, s5_oncoming_car.position.z + rush * dt)
+		var hit := s5_oncoming_car.move_and_collide(next_pos - s5_oncoming_car.position)
+		if hit and hit.get_collider() == driver:
+			finish_crash(s5_oncoming_car, -hit.get_normal())
+			return true
+		if s5_oncoming_car.position.z > driver.position.z + 8.0:
+			s5_oncoming_car.hide()
+			s5_oncoming_car.collision_layer = 0
+			s5_oncoming_triggered = false
+	if s5_tail_car:
+		var sep := s5_tail_car.position.z - driver.position.z
+		var bumper_gap := sep - (Driver.HALF_LENGTH + Traffic.CAR_LENGTH * 0.5)
+		var tail_hit: KinematicCollision3D = null
+		if s5_tail_attacking and not s5_lead_active:
+			var chase := maxf(20.5, driver.speed + 13.5)
+			s5_tail_car.cruise = chase
+			s5_tail_car.speed = move_toward(s5_tail_car.speed, chase, 30.0 * dt)
+			s5_tail_car.set_braking(false)
+			tail_hit = s5_tail_car.move_and_collide(Vector3.FORWARD * s5_tail_car.speed * dt)
+		elif s5_lead_active:
+			# Once the lead cyclist pack appears, the trailing car stays courteous so anticipatory slowdowns are never punished.
+			var stop_margin := maxf(0.0, bumper_gap - 4.8)
+			var target_speed := minf(driver.speed + (sep - 19.0) * 0.7, sqrt(2.0 * 9.5 * stop_margin))
+			target_speed = clampf(target_speed, 0.0, S5_MAX_SPEED)
+			var rate := 13.5 if target_speed < s5_tail_car.speed else 4.8
+			s5_tail_car.speed = move_toward(s5_tail_car.speed, target_speed, rate * dt)
+			var step := minf(s5_tail_car.speed * dt, stop_margin)
+			s5_tail_car.set_braking(target_speed < s5_tail_car.speed - 0.35 or s5_tail_car.speed < 0.25)
+			if step > 0.0001:
+				tail_hit = s5_tail_car.move_and_collide(Vector3.FORWARD * step)
+		else:
+			var desired_tail := clampf(driver.speed + (sep - 18.5) * 0.85, 0.0, S5_MAX_SPEED + 1.5)
+			var rate := 6.2 if desired_tail > s5_tail_car.speed else 10.5
+			s5_tail_car.speed = move_toward(s5_tail_car.speed, desired_tail, rate * dt)
+			var step := minf(s5_tail_car.speed * dt, maxf(0.0, bumper_gap - 5.2))
+			s5_tail_car.set_braking(desired_tail < s5_tail_car.speed - 0.5 or s5_tail_car.speed < 0.2)
+			if step > 0.0001:
+				tail_hit = s5_tail_car.move_and_collide(Vector3.FORWARD * step)
+		if tail_hit and tail_hit.get_collider() == driver:
+			finish_crash(s5_tail_car, -tail_hit.get_normal())
+			return true
+	if s5_lead_active:
+		var all_cleared := true
+		for entry in s5_lead_pack:
+			if entry["done"]:
+				continue
+			animate_s5_cyclist(entry, s5_lead_speed, dt)
+			var body: CharacterBody3D = entry["body"]
+			if absf(driver.position.z - body.position.z) < Driver.HALF_LENGTH + 0.28 and absf(driver.position.x - body.position.x) < Driver.HALF_WIDTH + 0.62:
+				var rig: Node3D = entry["rig"]
+				rig.rotation.z = -0.35
+				finish_crash(body, Vector3.RIGHT)
+				return true
+			if body.position.x > S5_STRAGGLER_CLEAR_X:
+				all_cleared = false
+			if body.position.x <= S5_STRAGGLER_STOP_X:
+				entry["done"] = true
+				body.collision_layer = 0
+				body.hide()
+		if all_cleared:
+			s5_lead_cleared = true
+	if s5_straggler_active and not s5_straggler_done:
+		animate_s5_cyclist(s5_straggler_data, s5_straggler_speed, dt)
+		if absf(driver.position.z - s5_straggler.position.z) < Driver.HALF_LENGTH + 0.28 and absf(driver.position.x - s5_straggler.position.x) < Driver.HALF_WIDTH + 0.64:
+			var rig: Node3D = s5_straggler_data["rig"]
+			rig.rotation.z = -0.35
+			finish_crash(s5_straggler, Vector3.RIGHT)
+			return true
+		if not s5_straggler_cleared and s5_straggler.position.x <= S5_STRAGGLER_CLEAR_X:
+			s5_straggler_cleared = true
+		if s5_straggler.position.x <= S5_STRAGGLER_STOP_X:
+			s5_straggler_done = true
+			s5_straggler.collision_layer = 0
+			s5_straggler.hide()
+	return false
+
+func finish_s5_no_yield() -> void:
+	state = State.CRASHED
+	s5_no_yield_fail = true
+	driver.speed = 0.0
+	driver.velocity = Vector3.ZERO
+	driver.show_crash_view(s5_straggler)
+	hud.show_result("양보 미이행", "후발주자 자전거가 횡단보도를 벗어나기 전에 지나쳤어요.\n중앙선 너머로 완전히 건널 때까지 양보한 뒤 출발하세요.", "다시 주행   ↻", false, false)
+
 func prepare_oncoming_car() -> void:
 	oncoming_car = add_car(Vector3(92, 0, street.cross_z - 2.55), Vector3.LEFT, ONCOMING_SPEED, 4, &"oncoming")
 	oncoming_car.hide()
@@ -1138,11 +1420,15 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 			return
 	elif stage == 2:
 		update_stage3_encounter()
-	else:
+	elif stage == 3:
 		update_stage4_encounter()
 		if state != State.DRIVING:
 			return
-	if stage != 3:
+	else:
+		update_stage5_encounter()
+		if state != State.DRIVING:
+			return
+	if stage != 3 and stage != 4:
 		update_oncoming_car(dt, north_z)
 	if advance_traffic(dt, true):
 		return
@@ -1151,11 +1437,13 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 		used_right_lane = true
 	if stage == 3:
 		turned = s4_granny_cleared and pos.z < street.goal.z + 18.0
+	elif stage == 4:
+		turned = s5_straggler_cleared and pos.z < street.goal.z + 18.0
 	else:
 		var merge_done_x := 22.0 if stage == 2 else 7.5
 		turned = used_right_lane and pos.x > merge_done_x and absf(pos.z-street.goal.z) < 2.6
 	update_hud()
-	if inside_goal() and used_right_lane and (stage != 0 or entered_road) and (stage != 3 or (s4_yielded and s4_granny_cleared)):
+	if inside_goal() and used_right_lane and (stage != 0 or entered_road) and (stage != 3 or (s4_yielded and s4_granny_cleared)) and (stage != 4 or s5_straggler_cleared):
 		state = State.CLEAR
 		var next_text := "다음 구간   →" if stage + 1 < STAGE_COUNT else "처음으로   →"
 		hud.show_result("목적지 도착", "%s   ·   주행 시간 %.1f초" % [Hud.TITLES[stage], elapsed], next_text, true, false)
@@ -1216,20 +1504,31 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 			s4_granny_rig.rotation.z = -0.26
 		title = "무단횡단 보행자 충돌"
 		detail = "야간 불법주차 차량 뒤에서 어두운 옷차림의 할머니가 무단횡단했어요.\n시야가 가린 밤길에서는 속도를 줄이거나 전조등 끝을 보고 즉시 급제동(Space)하세요."
+	elif stage == 4 and collider == s5_straggler:
+		title = "자전거 후발주자 충돌"
+		detail = "선발대가 지나간 같은 횡단보도에서 우측 회색 SUV 뒤 후발주자가 뒤따라 나왔어요.\n무리가 건넌 뒤에도 바로 밟지 말고 20 km/h 이하로 천천히 확인하며 지나가세요."
+	elif stage == 4 and collider == s5_tail_car:
+		title = "후방 추돌 사고"
+		detail = "전방이 트인 초반 구간에서 너무 느리게 주행해 뒤차와 추돌했어요.\n초반엔 25 km/h 안팎으로 출발해 흐름을 맞춘 뒤 위험 구간에서 감속하세요."
+	elif stage == 4 and collider == s5_oncoming_car:
+		detail = "중앙선을 넘어 반대 차로를 침범했어요.\n진행 차로를 지키며 속도를 미리 줄여 대비하세요."
+	elif stage == 4 and collider is CharacterBody3D:
+		title = "횡단 자전거 충돌"
+		detail = "앞쪽 노란 횡단보도를 건너던 자전거 무리와 부딪혔어요.\n무리와 뒤따를 수 있는 후발주자까지 염두에 두고 속도를 줄이세요."
 	impact.tween_callback(hud.show_result.bind(title, detail, "다시 주행   ↻", false, false))
 
 func inside_goal() -> bool:
 	var delta := driver.position - street.goal
 	var along_x := absf(driver.basis.z.x)*Driver.HALF_LENGTH + absf(driver.basis.x.x)*Driver.HALF_WIDTH
 	var along_z := absf(driver.basis.z.z)*Driver.HALF_LENGTH + absf(driver.basis.x.z)*Driver.HALF_WIDTH
-	if stage == 3:
+	if stage == 3 or stage == 4:
 		return absf(delta.x)+along_x <= 2.05 and absf(delta.z)+along_z <= 5.0
 	return absf(delta.x)+along_x <= 5.0 and absf(delta.z)+along_z <= 2.0
 
 func update_hud() -> void:
 	var goal_pos := street.goal
 	var pos := driver.position
-	var remaining := maxf(0.0, pos.z - goal_pos.z) if stage == 3 else (pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x))
+	var remaining := maxf(0.0, pos.z - goal_pos.z) if (stage == 3 or stage == 4) else (pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x))
 	if inside_goal():
 		remaining = 0.0
 	var objective: String = Hud.OBJECTIVES[stage]
@@ -1246,6 +1545,20 @@ func update_hud() -> void:
 			hint = "비상등(F) 끄고 민트색 구역으로 직진" if driver.hazards_on else "그대로 직진해 민트색 구역에 진입"
 		elif elapsed > 2.0 and driver.hazards_on and driver.speed >= 8.0:
 			hint = "정상 주행 중엔 비상등(F) 끄기"
+	elif stage == 4:
+		if s5_straggler_active and s5_straggler.position.x <= 3.70 and not s5_straggler_cleared:
+			objective = "후발 자전거 · 정지!"
+			hint = "자전거가 완전히 건넌 뒤 출발하세요"
+		elif s5_straggler_cleared:
+			objective = "통과 완료 · 도착 구역으로"
+			hint = "그대로 직진해 민트색 구역에 진입"
+		elif s5_lead_active and not s5_lead_cleared:
+			objective = "전방 자전거 무리 횡단 중"
+			hint = "충분히 감속하며 전방을 살피세요"
+		elif s5_lead_cleared:
+			hint = "주차 차량 사이 사각지대 주의"
+		elif elapsed > 1.6 and driver.speed < S5_MIN_EARLY_SPEED:
+			hint = "초반 주행 흐름 유지 · 25 km/h 안팎"
 	elif stage == 2:
 		if s3_entered_ramp:
 			objective = "양보선 앞에서 신호 판단"
@@ -1289,6 +1602,8 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		return true
 	if stage == 3 and advance_stage4_world(dt, check_driver):
 		return true
+	if stage == 4 and advance_stage5_world(dt, check_driver):
+		return true
 	if stage == 0 and saw_crossing_car and not street.signal_red and turn_started_at < 0 and crossing_car.position.x > 20.7:
 		var clearing_light := traffic.any(func(car: Traffic) -> bool: return car.lane == &"passing" and car.position.x < 23.0)
 		if not clearing_light:
@@ -1298,7 +1613,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 	for car in traffic:
 		if not car.visible:
 			continue
-		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail"]:
+		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail", &"s5_tail", &"s5_opp"]:
 			continue
 		if car.lane == &"bay":
 			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)
