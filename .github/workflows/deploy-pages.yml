@@ -102,6 +102,60 @@ jobs:
           mkdir -p build/web
           "$GODOT_BIN" --headless --path . --import
           "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+          python3 - <<'PY'
+          import hashlib, json, pathlib, re
+
+          web_dir = pathlib.Path("build/web")
+          pck_path = web_dir / "index.pck"
+          digest = hashlib.sha256(pck_path.read_bytes()).hexdigest()[:8]
+          hashed_pck = f"index.{digest}.pck"
+          pck_path.rename(web_dir / hashed_pck)
+          (web_dir / "version.txt").write_text(hashed_pck, encoding="utf-8")
+
+          html_path = web_dir / "index.html"
+          html = html_path.read_text(encoding="utf-8")
+
+          match = re.search(r"const GODOT_CONFIG = (\{.*?\});", html, re.DOTALL)
+          assert match, "GODOT_CONFIG not found in exported index.html"
+          cfg = json.loads(match.group(1))
+          assert "index.pck" in cfg["fileSizes"], "index.pck missing from fileSizes"
+          cfg["mainPack"] = hashed_pck
+          cfg["fileSizes"][hashed_pck] = cfg["fileSizes"].pop("index.pck")
+          html = html[:match.start(1)] + json.dumps(cfg, separators=(",", ":")) + html[match.end(1):]
+
+          meta = '<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">\n\t\t'
+          assert "<title>" in html, "<title> tag not found"
+          html = html.replace("<title>", meta + "<title>", 1)
+
+          check_js = (
+              f"const EXPECTED_PACK = {json.dumps(hashed_pck)};\n"
+              "\tconst launchGame = () => engine.startGame("
+          )
+          target = "engine.startGame("
+          assert html.count(target) == 1, "Unexpected startGame occurrence count"
+          html = html.replace(target, check_js, 1)
+          tail_target = "displayFailureNotice);\n\t}"
+          tail_replace = (
+              "displayFailureNotice);\n"
+              "\tfetch('version.txt', { cache: 'no-store' })\n"
+              "\t\t.then((r) => (r.ok ? r.text() : EXPECTED_PACK))\n"
+              "\t\t.then((latest) => {\n"
+              "\t\t\tconst v = latest.trim();\n"
+              "\t\t\tif (v && v !== EXPECTED_PACK && sessionStorage.getItem('abf_ver') !== v) {\n"
+              "\t\t\t\tsessionStorage.setItem('abf_ver', v);\n"
+              "\t\t\t\tlocation.reload();\n"
+              "\t\t\t\treturn;\n"
+              "\t\t\t}\n"
+              "\t\t\tlaunchGame();\n"
+              "\t\t})\n"
+              "\t\t.catch(() => launchGame());\n\t}"
+          )
+          assert html.count(tail_target) == 1, "Unexpected startGame tail count"
+          html = html.replace(tail_target, tail_replace, 1)
+
+          html_path.write_text(html, encoding="utf-8")
+          print(f"Cache-busted web pack -> {hashed_pck}")
+          PY
           touch build/web/.nojekyll
 
       - name: Configure Pages
