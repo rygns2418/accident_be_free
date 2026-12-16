@@ -23,7 +23,6 @@ var cockpit_for_glances := false
 var long_approach := false
 const WHEELBASE := 2.51
 var training := false
-var reverse := false
 var throttle := 0.0
 var brake_pressure := 0.0
 var hard_braking := false
@@ -204,13 +203,6 @@ func signal_turn(side: int) -> void:
 	hazard_timer = 0
 	apply_hazard_visuals(turn_signal != 0)
 
-func shift() -> bool:
-	if absf(speed) > 0.25: return false
-	speed = 0.0
-	reverse = not reverse
-	throttle = 0
-	return true
-
 func toggle_hazards() -> void:
 	set_hazards(not hazards_on)
 
@@ -253,40 +245,35 @@ func configure_camera(index: int) -> void:
 	camera.size = 39 if long_approach else 31
 
 # Sweep against the actual scene for both translation and a proposed steering angle.
-func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) -> KinematicCollision3D:
+func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float) -> KinematicCollision3D:
 	update_hazards(dt)
-	var old_speed := speed
+	var v := speed
 	hard_braking = brake
-	if braking != (brake or brake_reverse):
-		braking = brake or brake_reverse
+	if braking != (brake or service_brake):
+		braking = brake or service_brake
 		apply_brake_lamps()
-	var pedal := gas and not brake and not brake_reverse
+	var pedal := gas and not brake and not service_brake
 	throttle = move_toward(throttle,analog_gas if pedal else 0.0,dt*(3.8 if pedal else 7.0))
-	brake_pressure = move_toward(brake_pressure,analog_brake if brake_reverse else 0.0,dt*4.2)
-	var direction := -1.0 if reverse else 1.0
-	var limit := 3.4 if reverse else max_speed
-	var v := absf(speed)
+	brake_pressure = move_toward(brake_pressure,analog_brake if service_brake else 0.0,dt*4.2)
 	if brake:
 		speed = move_toward(speed,0,BRAKE_DECELERATION*dt)
-	elif brake_reverse:
+	elif service_brake:
 		var strength := 8.5 if training else lerpf(1.2,6.8,brake_pressure)
 		speed = move_toward(speed,0,strength*dt)
 	elif pedal:
-		var rate := 2.5 if reverse else accel_rate
+		var rate := accel_rate
 		if not training:
-			rate *= throttle * (1.0-0.33*pow(v/limit,2.0))
-			rate -= sin(slope_pitch)*5.0*direction
-		speed = move_toward(speed,direction*limit,maxf(0.0,rate)*dt)
+			rate *= throttle * (1.0-0.33*pow(v/max_speed,2.0))
+			rate -= sin(slope_pitch)*5.0
+		speed = move_toward(speed,max_speed,maxf(0.0,rate)*dt)
 	elif training:
 		speed = move_toward(speed,0,1.35*dt)
 	else:
 		# Creep only after pulling away, so a parked car will not launch on its own.
-		var creep := 1.05*direction if v > .04 else 0.0
-		speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5*direction)*dt)
-	if not reverse:
-		if gear < 3 and v > 5.7*gear+1.2: gear += 1
-		elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
-	else: gear = 1
+		var creep := 1.05 if v > .04 else 0.0
+		speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5)*dt)
+	if gear < 3 and v > 5.7*gear+1.2: gear += 1
+	elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
 	rpm = lerpf(rpm,clampf(790+v*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
 	var target := clampf(turn,-1,1)
 	var unwind := is_zero_approx(target) or signf(target) != signf(steering)
@@ -305,7 +292,7 @@ func drive(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float) 
 	if turn_signal != 0:
 		if steering*turn_signal > .52: signal_armed = true
 		if signal_armed and absf(steering) < .07: signal_turn(0)
-	var acceleration := (speed-old_speed)/maxf(dt,.0001)
+	var acceleration := (speed-v)/maxf(dt,.0001)
 	drive_load = lerpf(drive_load,clampf(acceleration,-10.5,5.0),1.0-exp(-dt*6.8))
 	distance += speed*dt
 	head_pitch = drive_load*.0036*comfort

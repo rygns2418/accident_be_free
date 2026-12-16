@@ -59,5 +59,4 @@ bake('relay', .105, lambda t: (.52*hiss()+.32*sin(7500*t)+.28*sin(3800*t))*exp(-
 bake('impact', .83, lambda t: (sin(TAU*(91*t-52*t*t))*.6 + rumble()*3)*exp(-9*t)
      + hiss()*exp(-12*t) + (0 if t<.08 else .3*(hiss()*2+sin(651*t))*exp(-12*(t-.08))))
 bake('abs', .5, lambda t: (.5*hiss()+rumble()+.09*sin(2960*t+5*sin(43*t)))*(.68+.31*sin(89*t)), True)
-bake('shift', .21, lambda t: (.55*rumble()+.22*sin(810*t)+.2*hiss())*exp(-28*t))
 bake('horn', .53, lambda t: (.47*sin(TAU*410*t)+.34*sin(TAU*507*t)+.22*sin(TAU*820*t)) * min(1,t*40,(.53-t)*12))

@@ -251,7 +251,7 @@ func controls_and_speed_checks() -> void:
 	var fits:=true
 	for child in guide.get_children():
 		if child is Label and not rect.encloses(child.get_global_rect()): fits=false
-	check(fits and g.hud.keycaps.size()==17 and g.hud.keycaps.has("Space") and g.hud.keycaps.has("우클릭"),"keyboard and mouse controls fit inside the strip")
+	check(fits and not g.hud.keycaps.has("G") and g.hud.keycaps.has_all(["Space","우클릭","1","2","3"]),"keyboard and mouse controls fit inside the strip")
 	var event:=InputEventKey.new()
 	event.physical_keycode=KEY_W
 	event.pressed=true
@@ -306,16 +306,23 @@ func run() -> void:
 	for i in 65:
 		g.simulate(DT,true,false,false,0.0,0.0)
 		await physics_frame
-	check(not g.driver.shift(),"reject a moving gear change")
-	for i in 130:
-		g.simulate(DT,false,true,false,0.0,0.0)
-		await physics_frame
-	check(is_zero_approx(g.driver.speed) and not g.driver.reverse,"holding S will not reverse")
-	g.shift_gear()
-	for i in 30:
-		g.simulate(DT,true,false,false,0,0)
-		await physics_frame
-	check(g.driver.speed<0 and g.driver.reverse,"reverse uses the accelerator after G")
+	for control in ["S","G","pad X"]:
+		for i in 100:
+			g.simulate(DT,false,true,false,0,0)
+			await physics_frame
+		check(is_zero_approx(g.driver.speed) and g.driver.gear==1,"holding the brake keeps the car stopped in D1 before %s"%control)
+		var stopped_at:=g.driver.position
+		if control=="G":
+			press_key(KEY_G)
+		elif control=="pad X":
+			var button:=InputEventJoypadButton.new()
+			button.button_index=JOY_BUTTON_X
+			button.pressed=true
+			g._unhandled_input(button)
+		for i in 30:
+			g.simulate(DT,true,false,false,0,0)
+			await physics_frame
+		check(g.driver.speed>0 and g.driver.position.z<stopped_at.z and g.hud.dash.gear=="D1","accelerator moves forward after %s"%control)
 	g.toggle_pause()
 	var stamp:=g.elapsed
 	g._physics_process(DT)

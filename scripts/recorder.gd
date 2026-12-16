@@ -4,7 +4,7 @@ extends RefCounted
 # current scene is retained for eight seconds and dropped on every scene change.
 const SECONDS := 8.0
 const HZ := 20.0
-const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","reverse","gear","rpm","throttle","brake_pressure","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
+const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","gear","rpm","throttle","brake_pressure","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
 const FLOW_FIELDS := ["over_line"]
 const GAME_FIELDS := ["used_right_lane","entered_road","turned","turn_started_at","crossing_car","crossing_started","approach_accel","saw_crossing_car","bay_released","s2_manual_pedal","s2_saw_right","s2_saw_right_at","s2_lead_stop_z","s2_lead_braked","s2_lead_braked_at","s2_gap_at_brake","s2_right_passed","s3_cycle_time","s3_entered_ramp","s3_safe_committed","s4_no_yield_fail","s4_granny_mode","s4_granny_active","s4_granny_done","s4_granny_cleared","s4_granny_z","s4_granny_speed","s4_granny_phase","s4_granny_trigger_speed","s4_granny_trigger_dist","s4_granny_trigger_at","s4_brake_started_at","s4_hazard_warned","s4_yielded","s5_no_yield_fail","s5_lead_active","s5_lead_cleared","s5_lead_speed","s5_straggler_active","s5_straggler_done","s5_straggler_cleared","s5_straggler_speed","s5_straggler_trigger_speed","s5_yielded","hazard_enabled_at"]

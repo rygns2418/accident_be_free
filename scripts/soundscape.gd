@@ -3,7 +3,7 @@ extends Node
 const SOUNDS = {
 	"engine":preload("res://audio/powertrain.wav"), "tire":preload("res://audio/asphalt.wav"),
 	"wind":preload("res://audio/air.wav"), "abs":preload("res://audio/abs.wav"),
-	"relay":preload("res://audio/relay.wav"), "shift":preload("res://audio/shift.wav"),
+	"relay":preload("res://audio/relay.wav"),
 	"impact":preload("res://audio/impact.wav"), "horn":preload("res://audio/horn.wav"),
 }
 const PASS = preload("res://audio/pass.wav")

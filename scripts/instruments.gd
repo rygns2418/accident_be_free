@@ -34,7 +34,7 @@ func read(car, section: int, remaining: float, turned: bool, right_lane: bool, c
 		if meters<=.2: nav_hint="주변 확인"
 	km=roundi(meters)
 	speed=roundi(absf(car.speed)*3.6)
-	gear="R" if car.reverse else "D"+str(car.gear)
+	gear="D"+str(car.gear)
 	rpm=roundi(car.rpm/100.0)
 	gas=snappedf(car.throttle,.1)
 	braking=car.braking
@@ -107,7 +107,7 @@ func _draw() -> void:
 			txt(str(i*5),p.x,p.y+5,13,mid,false,true)
 	txt(str(speed),636,673,69,ice,true,true)
 	txt("km/h",636,695,15,mid,false,true)
-	txt(gear,482,672,23,Color("#f2b368") if gear=="R" else accent,true,true)
+	txt(gear,482,672,23,accent,true,true)
 	txt("BRAKE" if braking else "RPM",792,671,14,Color("#ff8567") if braking else accent,true,true)
 	for i in 8:
 		box(767+i*7,685,4,7,1,accent if i<rpm/5 else line)

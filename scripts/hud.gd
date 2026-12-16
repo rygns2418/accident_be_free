@@ -27,10 +27,8 @@ var playback_text: Label
 var playback_bar: ColorRect
 var playback_toggle: Button
 var playback_rate: Button
-var notice: Label
 var show_map := false
 var training := false
-var notice_tween: Tween
 
 
 const Street = preload("res://scripts/street.gd")
@@ -292,11 +290,11 @@ var start_banner: ColorRect
 # changes, pauses and restarts, independently of the optional driving hints.
 const GUIDE_COLUMNS := [
 	[161, ["W","가속"], ["S","제동"]],
-	[276, ["A D","좌우 조향"], ["G","전진·후진"]],
+	[276, ["A D","좌우 조향"], ["Z X","방향지시등"]],
 	[440, ["Space","급제동"], ["F","비상등"]],
 	[604, ["Q E","좌우 확인"], ["우클릭","드래그로 보기"]],
-	[800, ["Z X","방향지시등"], ["H","경적"]],
-	[984, ["C","시점 전환"], ["M","경로 지도"]],
+	[800, ["C","시점 전환"], ["1 2 3","시점 선택"]],
+	[984, ["M","경로 지도"], ["H","경적"]],
 	[1131, ["Esc","일시정지"], ["R","재시작"]],
 ]
 var guide: ColorRect
@@ -365,13 +363,11 @@ func clear() -> void:
 	pause_layer=null
 	settings_open=false
 	modal=null
-	notice=null
 	help_panel=null
 	map_panel=null
 	cue=null
 	meter=null
 	show_map=false
-	if notice_tween and notice_tween.is_valid(): notice_tween.kill()
 	speed_label = null
 	camera_button = null
 	hazard_button = null
@@ -446,7 +442,7 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 
 const SUMMARY := ["골목에서 본선으로 우회전해 도착 지점까지 주행하세요.","60 km/h로 출발합니다. E로 오른쪽 거울을 짧게 보고, 전방과 우측을 번갈아 살피며 3차로로 옮기세요.","오르막에서 우측 분기 차로를 따라 본선에 합류하세요.","어두운 도심 간선도로를 따라 직진하세요.","주차 차량이 많은 생활도로를 따라 직진하세요."]
 const AREA := ["주간     /     이면도로","주간     /     도심 간선도로","주간     /     경사 교차로","야간     /     왕복 4차로","주간     /     어린이 보호구역"]
-const CONTROLS := "W / S   가속 · 제동        A / D   조향        Space   급제동        G   정차 후 전진 · 후진 전환\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
+const CONTROLS := "W / S   가속 · 제동        A / D   조향        Space   급제동        방향키   가속 · 제동 · 조향\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
 
 func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,tint:=MUTED) -> Label:
 	var v:=label(parent,"",at,dims,px,tint)
@@ -592,19 +588,6 @@ func toggle_map() -> void:
 func help_visible() -> void:
 	if help_panel: help_panel.visible=not help_panel.visible
 
-func toast(message: String) -> void:
-	if not notice:
-		notice=label(root,"",Vector2(410,84),Vector2(460,44),20,WHITE,true)
-		notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		notice.add_theme_color_override("font_outline_color",INK)
-		notice.add_theme_constant_override("outline_size",7)
-	if notice_tween and notice_tween.is_valid(): notice_tween.kill()
-	notice.text=message
-	notice.modulate.a=1
-	notice_tween=notice.create_tween()
-	notice_tween.tween_interval(1.0)
-	notice_tween.tween_property(notice,"modulate:a",0,.4)
-
 func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: Vector3, cross_z: float, goal_pos: Vector3, signal_red: bool, used_right_lane: bool, clock: float) -> void:
 	if minimap and (map_panel.visible or training):
 		minimap.player_pos = player_pos
@@ -630,7 +613,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	label(card,"PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
 	label(card,heading,Vector2(34,63),Vector2(660,62),40,WHITE,true)
 	label(card,CONTROLS,Vector2(37,133),Vector2(775,121),16,WHITE)
-	label(card,"패드    RT / LT 가속 · 제동      B 급제동      X 변속      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
+	label(card,"패드    RT / LT 가속 · 제동      B 급제동      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
 	button(card,action+"   Esc",Vector2(36,342),Vector2(220,56),primary_pressed.emit,true)
 	button(card,"재시작",Vector2(268,342),Vector2(165,56),retry_pressed.emit)
 	button(card,"설정",Vector2(445,342),Vector2(155,56),show_settings)

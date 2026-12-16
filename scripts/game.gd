@@ -488,15 +488,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if state==State.DRIVING: toggle_hazards()
 			else: primary()
 		elif event.button_index==JOY_BUTTON_Y: change_view(preferred_view+1)
-		elif event.button_index==JOY_BUTTON_X and state==State.DRIVING: shift_gear()
 		elif event.button_index==JOY_BUTTON_B and state==State.MENU: show_menu((stage+1)%STAGE_COUNT)
 		elif event.button_index==JOY_BUTTON_BACK and state==State.DRIVING: begin(stage)
-
-func shift_gear() -> void:
-	if driver.shift():
-		sound.cue("shift")
-		hud.toast("후진  R" if driver.reverse else "전진  D")
-	else: hud.toast("정차 후 변속할 수 있습니다")
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo: return
@@ -544,7 +537,6 @@ func _input(event: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3: change_view(key-KEY_1)
 			KEY_Z: driver.signal_turn(-1)
 			KEY_X: driver.signal_turn(1)
-			KEY_G: shift_gear()
 			KEY_H: sound.cue("horn",.44)
 			KEY_M: hud.toggle_map()
 			KEY_F1: hud.help_visible()
@@ -1640,11 +1632,11 @@ func update_alley_encounter(dt: float, nose_z: float) -> void:
 		if pos.x >= 0.5 and -driver.basis.z.x > 0.20 and crossing_car.position.x >= ALLEY_CLEAR_X:
 			turn_started_at = elapsed
 
-func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: float, glance: float) -> void:
+func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, glance: float) -> void:
 	if state!=State.DRIVING: return
 	elapsed += dt
 	if stage == 1:
-		if gas or brake_reverse or brake:
+		if gas or service_brake or brake:
 			s2_manual_pedal = true
 		elif not s2_manual_pedal and elapsed <= S2_AUTO_CRUISE_TIME:
 			driver.speed = S2_CRUISE_SPEED
@@ -1654,7 +1646,7 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 		if vehicle.visible:
 			vehicle.odometer+=vehicle.speed*dt
 			if vehicle.position.distance_squared_to(driver.position)<1024: Street.Art.animate_wheels(vehicle,vehicle.odometer)
-	var hit := driver.drive(dt, gas, brake_reverse, brake, turn)
+	var hit := driver.drive(dt, gas, service_brake, brake, turn)
 	if stage == 2:
 		driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	driver.update_camera(dt, glance)
