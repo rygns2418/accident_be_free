@@ -47,7 +47,9 @@ func lane_change(g, dt: float) -> void:
 		right.cruise=g.S2_CRUISE_SPEED+7.4+variant*.45
 	else:
 		var lag: float=right.position.z-pos.z
-		right.cruise=clampf(-g.driver.velocity.z+(lag-3.0)*.92,0,g.S2_CRUISE_SPEED+2.5)
+		# Stay near the rear quarter even if the driver accelerates past the starting pace.
+		var pace: float=maxf(0.0,-g.driver.velocity.z)
+		right.cruise=clampf(pace+(lag-3.0)*.92,0.0,pace+2.5)
 	g.s2_right_passed=right.position.z < pos.z-5.1
 	if not g.used_right_lane and pos.x<g.S2_DIVIDER_X and pos.z<=g.Street.S2_MERGE_DEADLINE_Z:
 		g.finish_missed_merge()
@@ -69,7 +71,7 @@ func follow(g,car,dt: float,same_lane:=true) -> bool:
 		observed=v
 		same_lane=true
 	var wanted: float = 3.8+1.12*car.speed
-	var target := clampf(observed+(gap-wanted)*.47,0.0,g.driver.max_speed+2.0) if same_lane else 9.0
+	var target := clampf(observed+(gap-wanted)*.47,0.0,car.cruise+2.0) if same_lane else 9.0
 	if same_lane and gap<maxf(4.0,car.speed*.68):
 		target=minf(target,sqrt(maxf(0.0,v*v+14.2*(gap-2.35))))
 	var old: float=car.speed

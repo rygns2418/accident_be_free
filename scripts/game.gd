@@ -38,13 +38,14 @@ const S3_SAFE_TAIL_MARGIN := 1.1
 const S3_LEFT_STOP_DIST := 35.8
 const S3_THROUGH_STOP_X := -10.2
 const S3_SOUTH_STOP_Z := -20.8
-const S4_MAX_SPEED := 17.5
+const S4_TRAFFIC_SPEED := 17.5
 const S4_ACCEL_RATE := 4.4
 const S4_TRIGGER_SPEED := 13.4
 const S4_GRANNY_START_X := 4.88
 const S4_GRANNY_CLEAR_X := -0.15
 const S4_GRANNY_STOP_X := -8.8
 const S4_HAZARD_WINDOW := 0.95
+const S5_TRAFFIC_SPEED := 14.0
 const S5_PACE_GRACE := 3.6
 const S5_MIN_EARLY_SPEED := 5.8
 const S5_LEAD_TRIGGER_Z := 75.5
@@ -303,14 +304,11 @@ func load_stage(index: int) -> void:
 	driver.position = street.start
 	driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	if stage == 3:
-		driver.max_speed = S4_MAX_SPEED
 		driver.accel_rate = S4_ACCEL_RATE
 	driver.set_headlights(stage == 3)
 	driver.set_hazards(false)
 	driver.cockpit_for_glances = training or stage == 1
-	if stage == 1:
-		driver.long_approach = true
-		driver.max_speed = S2_CRUISE_SPEED
+	driver.long_approach = stage == 1
 	driver.training = training
 	apply_settings()
 	if stage == 0:
@@ -820,6 +818,7 @@ func setup_stage4() -> void:
 			tail.material_override = Street.Art.emissive(Color("#e8382c"), 1.55)
 		s4_opposing_cars.append(car)
 	s4_tail_car = add_car(Vector3(Street.S4_LANE_X, 0.0, Street.S4_START_Z + 22.0), Vector3.FORWARD, 0.0, 2, &"s4_tail")
+	s4_tail_car.cruise = S4_TRAFFIC_SPEED
 	for side: float in [-1.0, 1.0]:
 		var head := Street.Art.box(s4_tail_car, Vector3(side * 0.60, 0.77, -2.05), Vector3(0.47, 0.17, 0.06), Color.WHITE)
 		head.material_override = Street.Art.emissive(Color("#fff2c9"), 3.2)
@@ -894,7 +893,7 @@ func s4_launch_granny(gz: float, fwd_speed: float, bumper_dist: float, mode: Str
 	s4_granny_trigger_speed = fwd_speed
 	s4_granny_trigger_dist = bumper_dist
 	s4_granny_trigger_at = elapsed
-	var est_v := minf(S4_MAX_SPEED, fwd_speed + 0.65) if mode == &"speed" else maxf(fwd_speed, 4.5)
+	var est_v := minf(S4_TRAFFIC_SPEED, fwd_speed + 0.65) if mode == &"speed" else maxf(fwd_speed, 4.5)
 	var tta := maxf(0.85, (bumper_dist - 0.30) / est_v)
 	s4_granny_speed = clampf((S4_GRANNY_START_X - (Street.S4_LANE_X - 0.15)) / tta, 1.75, 2.38)
 	s4_granny.position = Vector3(S4_GRANNY_START_X, 0.0, gz)
@@ -979,7 +978,7 @@ func advance_stage4_world(dt: float, check_driver: bool) -> bool:
 			if step > 0.0001:
 				tail_hit = s4_tail_car.move_and_collide(Vector3.FORWARD * step)
 		else:
-			var desired_tail := clampf(driver.speed + (sep - 22.0) * 0.9, 0.0, S4_MAX_SPEED + 2.5)
+			var desired_tail := clampf(driver.speed + (sep - 22.0) * 0.9, 0.0, S4_TRAFFIC_SPEED + 2.5)
 			var accel := 6.5 if desired_tail > s4_tail_car.speed else 11.0
 			s4_tail_car.speed = move_toward(s4_tail_car.speed, desired_tail, accel * dt)
 			var step := minf(s4_tail_car.speed * dt, maxf(0.0, bumper_gap - 5.0))
@@ -1023,6 +1022,7 @@ func finish_s4_no_yield() -> void:
 
 func setup_stage5() -> void:
 	s5_tail_car = add_car(Vector3(Street.S5_LANE_X, 0.0, Street.S5_START_Z + 19.5), Vector3.FORWARD, 0.0, 2, &"s5_tail")
+	s5_tail_car.cruise = S5_TRAFFIC_SPEED
 	s5_oncoming_car = add_car(Vector3(-Street.S5_LANE_X, 0.0, -52.0), Vector3.BACK, 22.0, 4, &"s5_opp")
 	s5_oncoming_car.hide()
 	s5_oncoming_car.collision_layer = 0
@@ -1208,7 +1208,7 @@ func advance_stage5_world(dt: float, check_driver: bool) -> bool:
 			# Once the lead cyclist pack appears, the trailing car stays courteous so anticipatory slowdowns are never punished.
 			var stop_margin := maxf(0.0, bumper_gap - 4.8)
 			var target_speed := minf(driver.speed + (sep - 19.0) * 0.7, sqrt(2.0 * 9.5 * stop_margin))
-			target_speed = clampf(target_speed, 0.0, driver.max_speed)
+			target_speed = clampf(target_speed, 0.0, S5_TRAFFIC_SPEED)
 			var rate := 13.5 if target_speed < s5_tail_car.speed else 4.8
 			s5_tail_car.speed = move_toward(s5_tail_car.speed, target_speed, rate * dt)
 			var step := minf(s5_tail_car.speed * dt, stop_margin)
@@ -1216,7 +1216,7 @@ func advance_stage5_world(dt: float, check_driver: bool) -> bool:
 			if step > 0.0001:
 				tail_hit = s5_tail_car.move_and_collide(Vector3.FORWARD * step)
 		else:
-			var desired_tail := clampf(driver.speed + (sep - 18.5) * 0.85, 0.0, driver.max_speed + 1.5)
+			var desired_tail := clampf(driver.speed + (sep - 18.5) * 0.85, 0.0, S5_TRAFFIC_SPEED + 1.5)
 			var rate := 6.2 if desired_tail > s5_tail_car.speed else 10.5
 			s5_tail_car.speed = move_toward(s5_tail_car.speed, desired_tail, rate * dt)
 			var step := minf(s5_tail_car.speed * dt, maxf(0.0, bumper_gap - 5.2))
@@ -1635,18 +1635,15 @@ func update_alley_encounter(dt: float, nose_z: float) -> void:
 func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, glance: float) -> void:
 	if state!=State.DRIVING: return
 	elapsed += dt
-	if stage == 1:
-		if gas or service_brake or brake:
-			s2_manual_pedal = true
-		elif not s2_manual_pedal and elapsed <= S2_AUTO_CRUISE_TIME:
-			driver.speed = S2_CRUISE_SPEED
-			gas = true
+	if stage == 1 and (gas or service_brake or brake):
+		s2_manual_pedal = true
+	var hold_speed := stage == 1 and not s2_manual_pedal and elapsed <= S2_AUTO_CRUISE_TIME
 	var previous_speed := driver.speed
 	for vehicle in traffic:
 		if vehicle.visible:
 			vehicle.odometer+=vehicle.speed*dt
 			if vehicle.position.distance_squared_to(driver.position)<1024: Street.Art.animate_wheels(vehicle,vehicle.odometer)
-	var hit := driver.drive(dt, gas, service_brake, brake, turn)
+	var hit := driver.drive(dt, gas, service_brake, brake, turn, hold_speed)
 	if stage == 2:
 		driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	driver.update_camera(dt, glance)

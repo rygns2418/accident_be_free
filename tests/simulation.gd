@@ -193,6 +193,29 @@ func alley_checks() -> void:
 	check(g.saw_crossing_car and original.visible and original.position.x>-40 and original.position.x<-34,"the original car moves again on a fresh glance after rewind")
 
 func lane_change_checks() -> void:
+	await start(1)
+	for i in 12:
+		g.simulate(DT,false,true,false,0,0)
+		await physics_frame
+	var braked:=g.driver.speed
+	for i in 12:
+		g.simulate(DT,false,false,false,0,0)
+		await physics_frame
+	check(braked<g.S2_CRUISE_SPEED and g.driver.speed<braked,"braking cancels the rolling start even after the pedal is released")
+	await start(1)
+	for i in 24:
+		g.simulate(DT,false,false,false,0,0)
+		await physics_frame
+	check(is_equal_approx(g.driver.speed,g.S2_CRUISE_SPEED) and not g.s2_manual_pedal,"no-input rolling start maintains 60 km/h")
+	for i in 60:
+		g.simulate(DT,true,false,false,0,0)
+		await physics_frame
+	var accelerated:=g.driver.speed
+	check(g.state==Game.State.DRIVING and accelerated>g.S2_CRUISE_SPEED and g.hud.dash.speed>60 and not g.s2_lead_braked,"throttle overrides initial cruise and accelerates past 60 (%.1f km/h)"%(accelerated*3.6))
+	for i in 60:
+		g.simulate(DT,true,false,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and g.driver.speed>accelerated and g.driver.speed>g.s2_lead_car.speed and not g.s2_lead_braked,"continued acceleration closes on the unbraked lead car (%.1f km/h)"%(g.driver.speed*3.6))
 	for view in 3:
 		await start(1)
 		g.change_view(view)
@@ -272,7 +295,7 @@ func controls_and_speed_checks() -> void:
 		if g.state!=Game.State.DRIVING: break
 		g.simulate(DT,true,false,false,0,0)
 		await physics_frame
-	check(g.state==Game.State.DRIVING and g.driver.gear==3 and g.hud.dash.gear=="D3" and is_equal_approx(g.driver.speed,g.Driver.MAX_SPEED),"school zone reaches the standard car speed in D3 before the crossing")
+	check(g.state==Game.State.DRIVING and g.driver.gear==3 and g.hud.dash.gear=="D3" and g.driver.speed>14.0,"school zone accelerates past 50.4 km/h in D3 before the crossing")
 	press_key(KEY_R)
 	check(guide==g.hud.guide and guide.is_visible_in_tree() and g.driver.gear==1,"restart retains one controls strip and resets to D1")
 

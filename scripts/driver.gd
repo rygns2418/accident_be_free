@@ -6,13 +6,12 @@ const CAMERA_NAMES := ["운전석", "후방 추적", "탑뷰"]
 const HALF_LENGTH := 2.06
 const HALF_WIDTH := 0.94
 const BRAKE_DECELERATION := 10.5
-const MAX_SPEED := 14.0
+const FULL_IMPACT_SPEED := 14.0
 const DRIVER_EYE := Vector3(-0.36, 1.38, 0.02)
 const COCKPIT_FOV := 72.0
 const GLANCE_ANGLE := deg_to_rad(69.0)
 
 var speed := 0.0
-var max_speed := MAX_SPEED
 var accel_rate := 3.7
 var steering := 0.0
 var look_yaw := 0.0
@@ -245,7 +244,7 @@ func configure_camera(index: int) -> void:
 	camera.size = 39 if long_approach else 31
 
 # Sweep against the actual scene for both translation and a proposed steering angle.
-func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float) -> KinematicCollision3D:
+func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, hold_speed := false) -> KinematicCollision3D:
 	update_hazards(dt)
 	var v := speed
 	hard_braking = brake
@@ -261,17 +260,19 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float) 
 		var strength := 8.5 if training else lerpf(1.2,6.8,brake_pressure)
 		speed = move_toward(speed,0,strength*dt)
 	elif pedal:
-		var rate := accel_rate
+		# Keep low-speed training maneuvers linear and ease in drag around the first upshift.
+		var resistance := smoothstep(5.0,8.0,v) if training else 1.0
+		var rate := accel_rate / (1.0 + resistance*.0025*v*v)
 		if not training:
-			rate *= throttle * (1.0-0.33*pow(v/max_speed,2.0))
-			rate -= sin(slope_pitch)*5.0
-		speed = move_toward(speed,max_speed,maxf(0.0,rate)*dt)
-	elif training:
-		speed = move_toward(speed,0,1.35*dt)
-	else:
-		# Creep only after pulling away, so a parked car will not launch on its own.
-		var creep := 1.05 if v > .04 else 0.0
-		speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5)*dt)
+			rate = rate*throttle - sin(slope_pitch)*5.0
+		speed += maxf(0.0,rate)*dt
+	elif not hold_speed:
+		if training:
+			speed = move_toward(speed,0,1.35*dt)
+		else:
+			# Creep only after pulling away, so a parked car will not launch on its own.
+			var creep := 1.05 if v > .04 else 0.0
+			speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5)*dt)
 	if gear < 3 and v > 5.7*gear+1.2: gear += 1
 	elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
 	rpm = lerpf(rpm,clampf(790+v*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
@@ -338,7 +339,7 @@ func show_crash_view(collider: Object) -> void:
 	camera.look_at(focus)
 
 func play_impact(normal: Vector3, closing_speed: float) -> Tween:
-	var severity := clampf(closing_speed / MAX_SPEED, 0, 1)
+	var severity := clampf(closing_speed / FULL_IMPACT_SPEED, 0, 1)
 	var strength := lerpf(0.2, 1.0, severity)
 	var duration := lerpf(0.20, 0.36, severity)
 	var rest := camera.global_transform

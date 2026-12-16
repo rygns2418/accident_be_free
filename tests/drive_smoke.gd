@@ -235,6 +235,10 @@ func run() -> void:
 	await check_stage2_hazards()
 	game.begin(1)
 	await physics_frame
+	for i in range(60):
+		game.simulate(DT, true, false, false, 0, 0)
+		await physics_frame
+	check(game.state == Game.State.DRIVING and game.driver.speed > Game.S2_CRUISE_SPEED and game.hud.dash.speed > 60 and not game.s2_lead_braked, "stage 2 accelerates immediately above 60 km/h in training (%.1f km/h)" % (game.driver.speed*3.6))
 	for i in range(600):
 		if game.state != Game.State.DRIVING:
 			break
@@ -913,7 +917,7 @@ func check_stage3() -> void:
 	check(game.state == Game.State.CRASHED and game.oncoming_triggered and game.driver.active_view == 1, "stage 3 crossing the yellow centerline triggers an oncoming collision")
 
 func check_stage4() -> void:
-	# 1. Start state: headlights enabled, higher speed cap, non-spoiling HUD, minimap frames player
+	# 1. Start state: headlights enabled, non-spoiling HUD, minimap frames player
 	game.show_menu(3)
 	await physics_frame
 	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 5, "menu previews stage 4 with five selectable stages")
@@ -924,7 +928,7 @@ func check_stage4() -> void:
 	var no_spoiler := intro_text.find("할머니") == -1 and intro_text.find("무단횡단") == -1 and intro_text.find("보행자") == -1
 	var p_map := game.hud.minimap.to_map(Vector2(game.driver.position.x, game.driver.position.z))
 	var map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
-	check(game.driver.headlights.size() == 2 and game.driver.headlights[0].visible and game.driver.max_speed > game.Driver.MAX_SPEED and no_spoiler and map_rect.has_point(p_map), "stage 4 starts at night with headlights on, raised top speed, non-spoiling HUD, and valid minimap")
+	check(game.driver.headlights.size() == 2 and game.driver.headlights[0].visible and no_spoiler and map_rect.has_point(p_map), "stage 4 starts at night with headlights on, non-spoiling HUD, and valid minimap")
 	# 2. Full-throttle cruise triggers granny at high speed hidden behind bus 306 bumper, and not braking collides in 3rd-person
 	var occluded_at_spawn := false
 	while game.state == Game.State.DRIVING and game.elapsed < 16.0:
@@ -1064,10 +1068,10 @@ func check_stage4() -> void:
 		game.simulate(DT, true, false, false, 0.85, 0.0)
 		await physics_frame
 	check(game.state == Game.State.CRASHED and game.driver.position.x < 4.2, "illegally parked cars block swerving onto the right shoulder")
-	# 8. Skipping straight back to stage 1 disables headlights and restores normal max speed
+	# 8. Skipping straight back to stage 1 disables headlights and starts at rest
 	game.begin(0)
 	await physics_frame
-	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED), "returning to stage 1 disables headlights and restores default max speed")
+	check(not game.driver.headlights[0].visible and is_zero_approx(game.driver.speed), "returning to stage 1 disables headlights and starts at rest")
 
 func check_stage5() -> void:
 	# 1. Menu preview & daytime start state (no headlights, non-spoiling HUD, valid minimap)
@@ -1081,7 +1085,7 @@ func check_stage5() -> void:
 	var no_spoiler := intro_text.find("자전거") == -1 and intro_text.find("후발주자") == -1 and intro_text.find("SUV") == -1
 	var p_map := game.hud.minimap.to_map(Vector2(game.driver.position.x, game.driver.position.z))
 	var map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
-	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED) and no_spoiler and map_rect.has_point(p_map), "stage 5 starts in daylight without headlights, standard vehicle speed, non-spoiling HUD, and valid minimap")
+	check(not game.driver.headlights[0].visible and is_zero_approx(game.driver.speed) and no_spoiler and map_rect.has_point(p_map), "stage 5 starts in daylight without headlights, at rest, non-spoiling HUD, and valid minimap")
 	# 2. Dawdling before the lead cyclist pack triggers an early rear-end crash from the trailing car
 	while game.state == Game.State.DRIVING and game.elapsed < 10.0:
 		var crawl := game.driver.speed < 3.2
@@ -1161,10 +1165,10 @@ func check_stage5() -> void:
 		game.simulate(DT, true, false, false, 0.75, 0.0)
 		await physics_frame
 	check(game.state == Game.State.CRASHED and game.driver.position.x < 3.6, "stage 5 right-shoulder parked cars block swerving right")
-	# 9. Returning to stage 1 restores default max speed
+	# 9. Returning to stage 1 resets vehicle speed
 	game.begin(0)
 	await physics_frame
-	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED), "returning from stage 5 to stage 1 restores default max speed")
+	check(not game.driver.headlights[0].visible and is_zero_approx(game.driver.speed), "returning from stage 5 to stage 1 starts at rest")
 
 # Follow the route through normal controls, including the turning radius and swept collision.
 func follow_route(index: int, press_on := false, look_left := true) -> void:
