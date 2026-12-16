@@ -12,12 +12,21 @@ var brake_on := false
 var lit := false
 var blink_side := 0
 var wheel := 0.0
+const Route=preload("res://scripts/dongtan_route.gd")
+var route: Route
+var progress:=0.0
+var car_pos:=Vector3.ZERO
+var facing:=Vector3.FORWARD
 var is_turn := false
 var nav_hint := ""
 var gas := 0.0
 var prev := []
 func read(car, section: int, remaining: float, turned: bool, right_lane: bool, cross_z: float) -> void:
 	stage=section
+	if route:
+		car_pos=car.position
+		facing=-car.basis.z
+		queue_redraw()
 	is_turn=stage<3 and not turned
 	nav_hint="목적지까지"
 	var meters:=remaining
@@ -137,9 +146,12 @@ func _draw() -> void:
 	for i in [0,1,2]:
 		draw_line(Vector2(1008+i*57,525),Vector2(1008+i*57,700),Color("#293941"),5,true)
 
-	var route=[Vector2(x,700),Vector2(x,617),Vector2(x,592),Vector2(x+5,584),Vector2(x+12,580),Vector2(1133,580)] if is_turn else [Vector2(x,700),Vector2(x,523)]
-	stroke(route,Color("#33474d"),16)
-	stroke(route,accent,5)
+	if route:
+		course_screen(ice,accent,mid)
+		return
+	var line_points=[Vector2(x,700),Vector2(x,617),Vector2(x,592),Vector2(x+5,584),Vector2(x+12,580),Vector2(1133,580)] if is_turn else [Vector2(x,700),Vector2(x,523)]
+	stroke(line_points,Color("#33474d"),16)
+	stroke(line_points,accent,5)
 	draw_circle(Vector2(x,647),17,Color("#14252b"),true,-1,true)
 	draw_circle(Vector2(x,647),15,Color("#365a61"),true,-1,true)
 	draw_colored_polygon(PackedVector2Array([Vector2(x,636),Vector2(x+9,656),Vector2(x,652),Vector2(x-9,656)]),ice)
@@ -153,3 +165,26 @@ func _draw() -> void:
 	txt("우회전" if is_turn else "직진",1153,617,24,ice,true)
 	txt(nav_hint,1153,641,15,mid)
 	txt("지금" if is_turn and km==0 else str(km)+" m",1153,680,22,accent,true)
+
+
+func course_screen(ice: Color,accent: Color,mid: Color) -> void:
+	var points:=PackedVector2Array()
+	var origin:=Vector2(1054,657)
+	var axis:=facing.cross(Vector3.UP)
+	for i in range(-16,70):
+		var delta:=route.at(progress+i*1.25)-car_pos
+		var p:=origin+Vector2(axis.dot(delta),-facing.dot(delta))*1.88
+		if i>0 and not Rect2(982,532,144,165).has_point(p): break
+		if Rect2(982,532,144,165).has_point(p): points.append(p)
+	if points.size()>1:
+		draw_polyline(points,Color("#33474d"),16,true)
+		draw_polyline(points,accent,4,true)
+	draw_circle(origin,15,Color("#365a61"),true,-1,true)
+	draw_colored_polygon(PackedVector2Array([origin+Vector2(0,-10),origin+Vector2(9,9),origin+Vector2(0,5),origin+Vector2(-9,9)]),ice)
+	draw_line(Vector2(1133,531),Vector2(1133,696),Color("#34454a"),1.6)
+	var i:=route.next(progress)
+	var symbol: String=["←","→","→","→","↗","↗","←","P"][i]
+	txt(symbol,1194,575,38,accent,true,true)
+	txt(Route.DIRECTIONS[i] if i<7 else "정차",1194,615,20,ice,true,true)
+	txt("다음 안내" if i<7 else "병점역 앞",1194,641,15,mid,false,true)
+	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

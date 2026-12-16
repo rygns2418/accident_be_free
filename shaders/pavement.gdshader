@@ -1,6 +1,7 @@
 shader_type spatial;
 uniform vec4 tint : source_color;
 uniform bool pavers;
+uniform bool vertex_tint = false;
 varying vec3 pos;
 varying vec3 normal_world;
 void vertex() {
@@ -33,7 +34,7 @@ void fragment(){
 		value-=.075*smoothstep(.54,.59,patch);
 		value-=.09*pow(abs(sin(p.x*1.51)),9.)*(.45+noise(p*.67));
 	}
-	ALBEDO=tint.rgb*value;
+	ALBEDO=(vertex_tint ? COLOR.rgb : tint.rgb)*value;
 	ROUGHNESS=clamp(.76+base+grain*near_detail*.18,.45,1.);
 	SPECULAR=.27;
 }

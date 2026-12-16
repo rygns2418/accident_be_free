@@ -53,6 +53,10 @@ const S5_STRAGGLER_START_X := 4.45
 const S5_STRAGGLER_CLEAR_X := 0.10
 const S5_STRAGGLER_STOP_X := -12.5
 const STAGE_COUNT := 5
+const Dongtan = preload("res://scripts/dongtan.gd")
+const Route = preload("res://scripts/dongtan_route.gd")
+var course: Dongtan
+var last_short := 0
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 const Profile = preload("res://scripts/profile.gd")
@@ -207,7 +211,7 @@ func load_stage(index: int) -> void:
 	mouse_yaw=0
 	recorder=Recorder.new()
 	flow=RoadFlow.new()
-	training=profile.values.training
+	training=profile.values.training and index!=Route.INDEX
 	if street:
 		world_view.remove_child(street)
 		street.queue_free()
@@ -295,7 +299,8 @@ func load_stage(index: int) -> void:
 	elapsed = 0
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
-	street = Street.new()
+	course=Dongtan.new() if stage==Route.INDEX else null
+	street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
 	street.finish_world(profile.values.economy)
@@ -311,6 +316,7 @@ func load_stage(index: int) -> void:
 	driver.long_approach = stage == 1
 	driver.training = training
 	apply_settings()
+	if course: return
 	if stage == 0:
 		street.set_signal(false)
 		prepare_inbound_car()
@@ -349,6 +355,7 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 
 func show_menu(index: int) -> void:
 	state = State.MENU
+	if index!=Route.INDEX: last_short=index
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
@@ -359,19 +366,23 @@ func show_menu(index: int) -> void:
 	preview.far=230.0
 	menu_camera()
 	preview.make_current()
-	hud.show_menu(stage)
+	hud.show_menu(stage,course.route if course else null,last_short)
 
 func menu_camera() -> void:
 	var base := street.start
 	var orbit := sin(orbit_clock*.17)*.23
 	var offset := Vector3(-1.86+orbit,1.52+sin(orbit_clock*.16)*.12,6.1)
 	if stage in [1,3,4]: offset.x=-2.45+orbit
+	if course: offset=Vector3(-3.1+orbit,2.35,7.4)
 	if stage==2: offset.x=-2.0+orbit
 	preview.position=base+offset
 	preview.look_at(base+Vector3(-.86,1.22,-1.7))
 	preview.h_offset=-.56
 
 func switch_mode() -> void:
+	if course:
+		show_menu(last_short)
+		return
 	profile.values.training=not profile.values.training
 	profile.save()
 	show_menu(stage)
@@ -393,6 +404,7 @@ func begin(index: int) -> void:
 	attempt = (attempt+1)%3 if state!=State.MENU and stage==index else 0
 	load_stage(index)
 	state = State.DRIVING
+	if course: course.populate(self)
 	if stage == 1:
 		driver.gear=3
 		driver.rpm=790.0+S2_CRUISE_SPEED*161.0
@@ -414,7 +426,9 @@ func primary() -> void:
 		State.MENU, State.CRASHED:
 			begin(stage)
 		State.CLEAR:
-			if stage + 1 < STAGE_COUNT:
+			if course:
+				show_menu(Route.INDEX)
+			elif stage + 1 < STAGE_COUNT:
 				begin(stage + 1)
 			else:
 				show_menu(0)
@@ -475,6 +489,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_UP]:
 			show_menu(posmod(stage+(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1),STAGE_COUNT))
+		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
+			show_menu(last_short if course else Route.INDEX)
 		elif state==State.MENU and event.button_index==JOY_BUTTON_X: switch_mode()
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			driver.signal_turn(1 if event.button_index==JOY_BUTTON_DPAD_RIGHT else -1)
@@ -526,6 +542,7 @@ func _input(event: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: show_menu(key-KEY_1)
 			KEY_UP,KEY_LEFT: show_menu(posmod(stage-1,5))
 			KEY_DOWN,KEY_RIGHT: show_menu((stage+1)%5)
+			KEY_N: show_menu(last_short if course else Route.INDEX)
 			KEY_TAB: switch_mode()
 			KEY_O: hud.show_settings()
 	elif state==State.DRIVING:
@@ -1652,6 +1669,9 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 	if hit:
 		finish_crash(hit.get_collider(), hit.get_normal())
 		return
+	if course:
+		course.tick(self,dt)
+		return
 	var north_z := driver.position.z - absf(driver.basis.z.z)*Driver.HALF_LENGTH - absf(driver.basis.x.z)*Driver.HALF_WIDTH
 	if stage == 0:
 		approach_accel = lerpf(approach_accel, (driver.speed - previous_speed)/dt, 1.0-exp(-8.0*dt))
@@ -1719,7 +1739,9 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 	sound.cue("impact",clampf(relative_velocity.length()*.08,.22,.96))
 	var title := "접촉 사고"
 	var detail := "주변 차량이나 도로 시설물에 닿았습니다.\n같은 구간에서 다시 출발할 수 있어요."
-	if collider == oncoming_car:
+	if course:
+		detail="주변 차량과 부딪혔습니다. 리플레이로 간격과 신호를 확인하세요." if collider is Traffic else "도로 시설물에 닿았습니다. 차로 안쪽에 여유를 두세요."
+	elif collider == oncoming_car:
 		detail = "우회전 중 중앙선을 넘어 반대 차로를 침범했어요.\n진행 차로 안쪽으로 좁게 돌아 진입하세요."
 	elif collider == bay_car:
 		detail = "왼쪽을 보는 사이 오른쪽 차가 합류했어요.\n가속하기 전에 우회전 공간을 다시 보세요."
@@ -1766,7 +1788,7 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 	elif stage == 4 and collider is CharacterBody3D:
 		title = "횡단 자전거 충돌"
 		detail = "앞쪽 노란 횡단보도를 건너던 자전거 무리와 부딪혔어요.\n무리와 뒤따를 수 있는 후발주자까지 염두에 두고 속도를 줄이세요."
-	if not training:
+	if not training and not course:
 		if collider==s2_tail_car or collider==s4_tail_car or collider==s5_tail_car:
 			title="후방 추돌"
 			detail="뒤차와의 간격이 부족했습니다. 리플레이에서 두 차량의 제동 시점과 속도 차이를 확인하세요."
@@ -1789,6 +1811,9 @@ func inside_goal() -> bool:
 	return absf(delta.x)+along_x <= 5.0 and absf(delta.z)+along_z <= 2.0
 
 func update_hud() -> void:
+	if course:
+		hud.update_course(driver,course.route,course.distance,course.off_route>0,Driver.CAMERA_NAMES[driver.active_view])
+		return
 	var goal_pos := street.goal
 	var pos := driver.position
 	var remaining := maxf(0.0, pos.z - goal_pos.z) if (stage == 3 or stage == 4) else (pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x))
@@ -1957,6 +1982,13 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 	recorder.can_resume=not training and not success and recorder.span>1.0
 	report={"title":title,"detail":detail,"action":action,"success":success,
 		"time":elapsed,"speed":driver.velocity.length()*3.6,"points":recorder.grade(stage),"stage":stage}
+	if course:
+		report.distance=course.distance
+		report.violations=course.violations
+		report.points=maxi(0,report.points-8*course.violations)
+		if success and course.violations>0:
+			report.detail="코스를 완주했습니다. 적색 신호에 정지선을 %d회 통과했습니다."%course.violations
+		return
 	if success:
 		var tips: Array[String]=[]
 		if stage==1:

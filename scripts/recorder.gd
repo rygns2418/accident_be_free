@@ -64,7 +64,7 @@ func measure(g,dt: float) -> void:
 	if d.turn_signal==1: used_signal=true
 	var lateral: float = d.speed*d.speed*absf(tan(d.wheel_angle))/d.WHEELBASE
 	if lateral>4.2 or absf(d.drive_load)>7.5: discomfort+=dt
-	var danger: bool = [g.crossing_started and d.position.z<13,g.s2_lead_braked,g.s3_entered_ramp,g.s4_granny_active,g.s5_lead_active][g.stage]
+	var danger: bool = [g.crossing_started and d.position.z<13,g.s2_lead_braked,g.s3_entered_ramp,g.s4_granny_active,g.s5_lead_active,false][g.stage]
 	if danger and danger_at<0: danger_at=g.elapsed
 	if danger and d.braking and brake_at<0: brake_at=g.elapsed
 	for car in g.traffic:
@@ -97,6 +97,7 @@ func capture(g,force:=false) -> void:
 	if active: return
 	if not force and not frames.is_empty() and g.elapsed-float(frames.back().t)<1.0/HZ-.00001: return
 	var f: Dictionary={"t":g.elapsed,"d":fields(g.driver,DRIVER_FIELDS),"a":[],"r":[],"red":g.street.signal_red,"phase":g.s3_cycle_time,"cars":[],"stats":fields(self,METRICS)}
+	if g.course: f["course"]=g.course.snapshot()
 	if g.stage==2:
 		f["turn_lights"]=[]
 		for d in g.s3_left_dists: f.turn_lights.append(d<56 and int(g.elapsed/.34)%2==0)
@@ -162,6 +163,7 @@ func apply(g, t: float, rewind:=false) -> void:
 		car.braking=not car.braking
 		car.set_braking(not car.braking)
 		g.Street.Art.animate_wheels(car,car.odometer)
+	if g.course: g.course.refresh_lights(stamp)
 	g.street.set_signal(f.red)
 	g.s3_cycle_time=f.phase
 	if g.stage==2:
@@ -173,6 +175,7 @@ func apply(g, t: float, rewind:=false) -> void:
 	if g.stage==3: g.street.set_s4_hazards(fmod(f.t,.92)<.46)
 	if g.stage==4: g.street.set_s5_hazards(fmod(f.t,.88)<.44)
 	if rewind and not g.training:
+		if g.course: g.course.restore_state(f.course)
 		restore(g,GAME_FIELDS,f.game)
 		restore(g.flow,FLOW_FIELDS,f.flow)
 		restore(self,METRICS,f.stats)
