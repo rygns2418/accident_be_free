@@ -6,14 +6,40 @@ signal menu_pressed
 signal pause_pressed
 signal camera_pressed
 signal hazard_pressed
+signal mode_changed
+signal options_closed
+signal replay_requested
+signal replay_action(cmd: String)
+signal replay_seek(fraction: float)
+var pause_layer: ColorRect
+signal rewind_requested
+signal retry_pressed
+const Instruments=preload("res://scripts/instruments.gd")
+var profile
+var settings_open := false
+var modal: Control
+var dash: Instruments
+var cue: Control
+var map_panel: Control
+var meter: Control
+var help_panel: Control
+var playback_text: Label
+var playback_bar: ColorRect
+var playback_toggle: Button
+var playback_rate: Button
+var notice: Label
+var show_map := false
+var training := false
+var notice_tween: Tween
+
 
 const Street = preload("res://scripts/street.gd")
-const INK := Color("#182d30")
-const PANEL := Color("#142a2df5")
-const WHITE := Color("#f6f1df")
-const MUTED := Color("#b9cac3")
-const ACCENT := Color("#ffaf70")
-const MINT := Color("#8cd5b1")
+const INK := Color("#0b151e")
+const PANEL := Color("#101e29f7")
+const WHITE := Color("#f3f6f5")
+const MUTED := Color("#adbdc9")
+const ACCENT := Color("#ffb45c")
+const MINT := Color("#87e3cb")
 const TITLES := ["골목 끝 우회전", "세 번째 차로", "오르막 합류로", "야간 직선도로", "스쿨존 횡단보도"]
 const BRIEFS := [
 	"골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.",
@@ -25,7 +51,7 @@ const BRIEFS := [
 const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보", "전용 우회전차로로 진입", "직진해 도착 구역으로", "직진해 도착 구역으로"]
 const HINTS := [
 	"정지선 앞에서 Q 왼쪽 확인 · 양보",
-	"25~33 km/h 유지 · 너무 느리면 뒤차 추돌",
+	"40~50 km/h 유지 · 너무 느리면 뒤차 추돌",
 	"우측 분기 차로로 올라가 주변 신호 확인",
 	"야간 시야 주의 · Space 급제동",
 	"초반 흐름 유지 · 주변 시야 주의",
@@ -268,6 +294,17 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func clear() -> void:
+	dash=null
+	pause_layer=null
+	settings_open=false
+	modal=null
+	notice=null
+	help_panel=null
+	map_panel=null
+	cue=null
+	meter=null
+	show_map=false
+	if notice_tween and notice_tween.is_valid(): notice_tween.kill()
 	speed_label = null
 	camera_button = null
 	hazard_button = null
@@ -294,6 +331,7 @@ func plate(parent: Control, at: Vector2, dims: Vector2, color: Color) -> ColorRe
 func label(parent: Control, wording: String, at: Vector2, dims: Vector2, font_size: int, tint: Color = WHITE, heavy := false) -> Label:
 	var item := Label.new()
 	item.text = wording
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item.add_theme_font_override("font", bold if heavy else normal)
 	item.add_theme_font_size_override("font_size", font_size)
 	item.add_theme_color_override("font_color", tint)
@@ -316,7 +354,7 @@ func button(parent: Control, wording: String, at: Vector2, dims: Vector2, callba
 	item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	item.add_theme_font_override("font", bold)
 	item.add_theme_font_size_override("font_size", 18)
-	var tint := ACCENT if primary else (Color("#42615b") if selected else Color("#2f4648"))
+	var tint := ACCENT if primary else (Color("#276152") if selected else Color("#233542"))
 	item.add_theme_stylebox_override("normal", style(tint))
 	item.add_theme_stylebox_override("hover", style(tint.lightened(0.11)))
 	item.add_theme_stylebox_override("pressed", style(tint.darkened(0.08)))
@@ -339,95 +377,168 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 	node.offset_right = at.x+dims.x
 	node.offset_bottom = at.y+dims.y
 
+const SUMMARY := ["골목에서 본선으로 우회전해 도착 지점까지 주행하세요.","60 km/h로 출발합니다. E로 오른쪽 거울을 짧게 보고, 전방과 우측을 번갈아 살피며 3차로로 옮기세요.","오르막에서 우측 분기 차로를 따라 본선에 합류하세요.","어두운 도심 간선도로를 따라 직진하세요.","주차 차량이 많은 생활도로를 따라 직진하세요."]
+const AREA := ["주간     /     이면도로","주간     /     도심 간선도로","주간     /     경사 교차로","야간     /     왕복 4차로","주간     /     어린이 보호구역"]
+const CONTROLS := "W / S   가속 · 제동        A / D   조향        Space   급제동        G   정차 후 전진 · 후진 전환\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
+
+func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,tint:=MUTED) -> Label:
+	var v:=label(parent,"",at,dims,px,tint)
+	v.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.text=wording
+	v.size=dims
+	return v
+
 func show_menu(stage: int) -> void:
 	clear()
-	var panel := plate(root, Vector2.ZERO, Vector2(436, 656), PANEL)
-	pin(panel, Vector2(0, 0.5), Vector2(40, -328))
-	plate(panel, Vector2.ZERO, Vector2(436, 5), ACCENT)
-	label(panel, "ACCIDENT  /  BEFREE", Vector2(30, 18), Vector2(360, 24), 16, ACCENT, true)
-	label(panel, "사각지대", Vector2(26, 42), Vector2(380, 82), 56, WHITE, true)
-	plate(panel, Vector2(30, 132), Vector2(376, 1), Color("#50615e"))
-	label(panel, "주행 구간 선택", Vector2(30, 144), Vector2(360, 26), 18, MUTED, true)
-	for i in range(TITLES.size()):
-		var mark := "   ●" if i == stage else ""
-		var btn := button(panel, "%02d    %s%s" % [i+1, TITLES[i], mark], Vector2(30, 178+i*44), Vector2(376, 37), stage_chosen.emit.bind(i), false, i == stage)
-		btn.add_theme_font_size_override("font_size", 16)
-	label(panel, BRIEFS[stage], Vector2(32, 408), Vector2(372, 84), 16)
-	button(panel, "주행 시작     →", Vector2(30, 514), Vector2(376, 54), primary_pressed.emit, true)
-	label(panel, "1 · 2 · 3 · 4 · 5   구간 선택      Enter   시작", Vector2(32, 594), Vector2(376, 30), 14, MUTED)
+	training=profile.values.training
+	var grad:=Gradient.new()
+	grad.offsets=PackedFloat32Array([0.0,.38,.77,1.0])
+	grad.colors=PackedColorArray([Color("#08131bf9"),Color("#091721e9"),Color("#0b151e17"),Color("#0a142007")])
+	var tex:=GradientTexture2D.new()
+	tex.gradient=grad
+	tex.width=512
+	tex.height=2
+	tex.fill_to=Vector2(1,0)
+	var wash:=TextureRect.new()
+	wash.texture=tex
+	root.add_child(wash)
+	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	wash.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for i in 3:
+		var mark:=plate(root,Vector2(52+i*9,44),Vector2(5,20),ACCENT if i<2 else MINT)
+		mark.rotation=.32
+	label(root,"ACCIDENT   /   BEFREE",Vector2(88,37),Vector2(340,32),16,WHITE,true)
+	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
+	var sub := "교육  ·  지정된 위험 상황과 대처 연습" if training else "시뮬레이션  ·  주변 교통을 살피며 직접 운전"
+	label(root,sub,Vector2(50,158),Vector2(420,30),16,MINT,true)
+	var mode:=button(root,"모드 전환    Tab",Vector2(968,38),Vector2(150,42),mode_changed.emit)
+	mode.add_theme_font_size_override("font_size",15)
+	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
+	opt.add_theme_font_size_override("font_size",15)
+	label(root,"주행 코스",Vector2(50,214),Vector2(300,28),15,MUTED,true)
+	var n:=0
+	for i in 5:
+		if profile.best(i)>=0: n+=1
+	label(root,"%d / 5  완료"%n,Vector2(365,214),Vector2(95,28),14,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	for i in 5:
+		var y:=252+i*52
+		var choose:=button(root,"",Vector2(48,y),Vector2(414,46),stage_chosen.emit.bind(i),false,i==stage)
+		choose.add_theme_stylebox_override("normal",style(Color("#203d46f6") if stage==i else Color("#192933d6")))
+		if i==stage: plate(choose,Vector2.ZERO,Vector2(4,46),MINT)
+		label(choose,"%02d"%(i+1),Vector2(18,0),Vector2(48,46),16,MINT if i==stage else MUTED,true)
+		label(choose,TITLES[i],Vector2(65,0),Vector2(245,46),19,WHITE,i==stage)
+		var record:int=profile.best(i)
+		var score:="최고 %d"%record if record>=0 else ("선택" if i==stage else "")
+		label(choose,score,Vector2(299,0),Vector2(95,46),14,MINT if i==stage else MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var detail: String=SUMMARY[stage] if not training else BRIEFS[stage].replace("\n"," ")
+	if training and stage==3: detail="비상 정지 훈련  ·  급제동 시 F로 비상등을 켜 뒤차에 알리세요."
+	wrapped(root,detail,Vector2(50,511),Vector2(426,62),17,WHITE)
+	button(root,"주행 시작                                    Enter   →",Vector2(48,589),Vector2(414,57),primary_pressed.emit,true)
+	label(root,"1 – 5    코스 선택           F1    주행 중 조작법",Vector2(50,660),Vector2(436,27),15,MUTED)
+	var tag:=plate(root,Vector2(928,626),Vector2(307,54),Color("#0a1722da"))
+	plate(tag,Vector2.ZERO,Vector2(3,54),ACCENT)
+	label(tag,"0%d     %s"%[stage+1,AREA[stage]],Vector2(19,0),Vector2(280,54),16,WHITE,true)
 
-func show_drive(stage: int, show_intro := true) -> void:
+func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
-	var route := plate(root, Vector2(24, 20), Vector2(328, 88), PANEL)
-	plate(route, Vector2.ZERO, Vector2(4, 88), ACCENT)
-	label(route, "미션  %02d   ·   %s" % [stage+1, TITLES[stage]], Vector2(16, 7), Vector2(298, 22), 14, ACCENT, true)
-	objective_label = label(route, OBJECTIVES[stage], Vector2(16, 29), Vector2(300, 32), 21, WHITE, true)
-	hint_label = label(route, HINTS[stage], Vector2(16, 60), Vector2(300, 21), 13, MUTED)
-	var nav_card := plate(root, Vector2.ZERO, Vector2(280, 138), PANEL)
-	pin(nav_card, Vector2(0.5, 0), Vector2(-140, 18))
-	plate(nav_card, Vector2.ZERO, Vector2(280, 3), MINT)
-	var nav_heading := "미션 지도  ·  여기로 이동 ↑" if (stage == 3 or stage == 4) else "미션 지도  ·  여기로 이동 →"
-	label(nav_card, nav_heading, Vector2(12, 6), Vector2(204, 22), 13, MINT, true)
-	distance_label = label(nav_card, "", Vector2(208, 6), Vector2(60, 22), 14, WHITE, true)
-	distance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	minimap = NavMap.new()
-	minimap.stage = stage
-	minimap.label_font = bold
-	minimap.clip_contents = true
-	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nav_card.add_child(minimap)
-	minimap.position = Vector2(8, 32)
-	minimap.size = Vector2(264, 98)
+	training=profile.values.training
+	dash=Instruments.new()
+	dash.size=Vector2(1280,720)
+	dash.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	root.add_child(dash)
+	var pause_control:=button(root,"Ⅱ",Vector2(23,24),Vector2(42,43),pause_pressed.emit)
+	pause_control.tooltip_text="일시정지   Esc / P"
+	pause_control.add_theme_stylebox_override("normal",style(Color("#101e2994")))
+	pause_control.add_theme_font_size_override("font_size",16)
+	cue=plate(root,Vector2(77,24),Vector2(340,68),Color("#0b1823eb"))
+	plate(cue,Vector2.ZERO,Vector2(3,68),MINT)
+	objective_label=label(cue,"",Vector2(15,5),Vector2(318,29),18,WHITE,true)
+	hint_label=label(cue,"",Vector2(15,34),Vector2(315,25),14,MUTED)
+	cue.visible=training or profile.values.assist
+	map_panel=plate(root,Vector2(28,528),Vector2(284,160),Color("#0d1a24ef"))
+	label(map_panel,"경로",Vector2(13,5),Vector2(174,30),15,MINT,true)
+	distance_label=label(map_panel,"",Vector2(183,5),Vector2(88,30),16,WHITE,true)
+	distance_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	minimap=NavMap.new()
+	minimap.stage=stage
+	minimap.label_font=bold
+	minimap.clip_contents=true
+	minimap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	map_panel.add_child(minimap)
+	minimap.position=Vector2(10,40)
+	minimap.size=Vector2(264,109)
+	map_panel.visible=false
+	meter=plate(root,Vector2(1022,608),Vector2(228,82),Color("#0b1823ea"))
+	speed_label=label(meter,"0",Vector2(12,0),Vector2(82,82),45,WHITE,true)
+	speed_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	label(meter,"km/h",Vector2(100,15),Vector2(55,27),15,MUTED)
+	camera_button=button(meter,"시점",Vector2(98,42),Vector2(117,31),camera_pressed.emit)
+	camera_button.add_theme_font_size_override("font_size",13)
+	hazard_button=button(root,"F  △",Vector2(23,105),Vector2(105,38),hazard_pressed.emit)
+	hazard_button.add_theme_font_size_override("font_size",14)
+	hazard_bar=plate(hazard_button,Vector2.ZERO,Vector2(3,38),ACCENT)
 	if show_intro:
-		start_banner = plate(root, Vector2.ZERO, Vector2(460, 58), PANEL)
-		pin(start_banner, Vector2(0.5, 0), Vector2(-230, 166))
-		plate(start_banner, Vector2.ZERO, Vector2(4, 58), MINT)
-		var main_msg := label(start_banner, START_BANNERS[stage], Vector2(18, 6), Vector2(428, 26), 16, WHITE, true)
-		main_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var sub_msg := label(start_banner, HINTS[stage], Vector2(18, 31), Vector2(428, 20), 13, MINT)
-		sub_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var tween := start_banner.create_tween()
-		tween.tween_interval(2.8)
-		tween.tween_property(start_banner, "modulate:a", 0.0, 0.8)
-		tween.tween_callback(start_banner.hide)
-	camera_button = button(root, "", Vector2.ZERO, Vector2(164, 42), camera_pressed.emit)
-	pin(camera_button, Vector2(1, 0), Vector2(-255, 23))
-	var pause := button(root, "Ⅱ", Vector2.ZERO, Vector2(57, 42), pause_pressed.emit)
-	pin(pause, Vector2(1, 0), Vector2(-80, 23))
-	var hazard_card := plate(root, Vector2.ZERO, Vector2(106, 71), PANEL)
-	pin(hazard_card, Vector2.ONE, Vector2(-287, -94))
-	hazard_bar = plate(hazard_card, Vector2.ZERO, Vector2(106, 4), Color("#46595b"))
-	hazard_button = button(hazard_card, "F  △\n비상등", Vector2(6, 10), Vector2(94, 55), hazard_pressed.emit)
-	hazard_button.add_theme_font_size_override("font_size", 15)
-	var meter := plate(root, Vector2.ZERO, Vector2(147, 71), PANEL)
-	pin(meter, Vector2.ONE, Vector2(-171, -94))
-	speed_label = label(meter, "0", Vector2(10, 4), Vector2(72, 60), 39, WHITE, true)
-	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	label(meter, "km/h", Vector2(88, 28), Vector2(52, 28), 16, MINT, true)
-	var keys := plate(root, Vector2.ZERO, Vector2(736, 43), PANEL)
-	pin(keys, Vector2(0, 1), Vector2(24, -66))
-	label(keys, "WASD / 방향키  운전    Space  제동    F  비상등    Q·E  좌우 보기    C  시점    R  재시작", Vector2(14, 3), Vector2(710, 36), 15, WHITE, true)
+		start_banner=plate(root,Vector2(77 if not cue.visible else 141,24 if not cue.visible else 100),Vector2(316,48),Color("#101e29de"))
+		plate(start_banner,Vector2.ZERO,Vector2(3,48),ACCENT)
+		var intro: String="E  우측 거울    ·    놓으면 전방 복귀" if stage==1 else "0%d   %s      ·      F1  조작법"%[stage+1,TITLES[stage]]
+		label(start_banner,intro,Vector2(15,0),Vector2(296,48),16,WHITE,true)
+		var tw:=start_banner.create_tween()
+		tw.tween_interval(2.3)
+		tw.tween_property(start_banner,"modulate:a",0.0,.52)
+		tw.tween_callback(start_banner.hide)
+	help_panel=plate(root,Vector2(210,32),Vector2(860,135),PANEL)
+	label(help_panel,CONTROLS,Vector2(24,11),Vector2(816,113),17,WHITE,true)
+	help_panel.hide()
 
-func update_drive(speed: float, view_name: String, objective: String, hint: String, remaining_meters: float, hazards_on := false, hazard_lit := false) -> void:
-	if speed_label:
-		speed_label.text = str(roundi(absf(speed)*3.6))
-		camera_button.text = "C    " + view_name
-		objective_label.text = objective
-		hint_label.text = hint
-		distance_label.text = "%d m" % roundi(maxf(0.0, remaining_meters))
-		if hazard_button:
-			var next_state := (2 if hazard_lit else 1) if hazards_on else 0
-			if next_state != hazard_ui_state:
-				hazard_ui_state = next_state
-				hazard_button.text = ("◀ ▲ ▶\n비상등 ON" if hazard_lit else "△\n비상등 ON") if hazards_on else "F  △\n비상등"
-				var btn_tint := Color("#d96b1f") if hazard_lit else (Color("#5a371a") if hazards_on else Color("#24393b"))
-				hazard_button.add_theme_stylebox_override("normal", style(btn_tint))
-				hazard_button.add_theme_stylebox_override("hover", style(btn_tint.lightened(0.11)))
-				hazard_button.add_theme_stylebox_override("pressed", style(btn_tint.darkened(0.08)))
-				hazard_bar.color = Color("#ffbd3d") if hazard_lit else (Color("#8f5522") if hazards_on else Color("#46595b"))
+func update_drive(speed: float,view_name: String,objective: String,hint: String,remaining_meters: float,hazards_on:=false,hazard_lit:=false) -> void:
+	if not speed_label: return
+	speed_label.text=str(roundi(absf(speed)*3.6))
+	camera_button.text="C   "+view_name
+	objective_label.text=objective
+	hint_label.text=hint
+	distance_label.text="%d m"%roundi(maxf(0,remaining_meters))
+	hazard_button.visible=training or hazards_on
+	var next_state:=(2 if hazard_lit else 1) if hazards_on else 0
+	if next_state!=hazard_ui_state:
+		hazard_ui_state=next_state
+		hazard_button.text="◀ △ ▶" if hazards_on and hazard_lit else ("△  ON" if hazards_on else "F  비상등")
+		hazard_button.add_theme_stylebox_override("normal",style(Color("#bc541e") if hazards_on and hazard_lit else Color("#233542")))
+		hazard_bar.color=ACCENT if hazards_on else MUTED
+
+func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,cross_z: float) -> void:
+	if not dash: return
+	dash.read(car,stage,remaining,turned,right_lane,cross_z)
+	meter.visible=not dash.visible or absf(car.look_yaw)>.3
+	map_panel.visible=show_map or car.active_view!=0
+	if not training and hazard_button.visible: hazard_button.position.y=161 if cue.visible else 84
+	if meter.visible and car.turn_signal!=0 and not training:
+		hazard_button.visible=true
+		hazard_ui_state=-1
+		hazard_button.text="◀  좌측" if car.turn_signal<0 else "우측  ▶"
+		hazard_bar.color=MINT if car.hazard_lit else MUTED
+		hazard_button.add_theme_stylebox_override("normal",style(Color("#226555") if car.hazard_lit else Color("#233542")))
+
+func toggle_map() -> void:
+	show_map=not show_map
+
+func help_visible() -> void:
+	if help_panel: help_panel.visible=not help_panel.visible
+
+func toast(message: String) -> void:
+	if not notice:
+		notice=label(root,"",Vector2(410,84),Vector2(460,44),20,WHITE,true)
+		notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		notice.add_theme_color_override("font_outline_color",INK)
+		notice.add_theme_constant_override("outline_size",7)
+	if notice_tween and notice_tween.is_valid(): notice_tween.kill()
+	notice.text=message
+	notice.modulate.a=1
+	notice_tween=notice.create_tween()
+	notice_tween.tween_interval(1.0)
+	notice_tween.tween_property(notice,"modulate:a",0,.4)
 
 func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: Vector3, cross_z: float, goal_pos: Vector3, signal_red: bool, used_right_lane: bool, clock: float) -> void:
-	if minimap:
+	if minimap and (map_panel.visible or training):
 		minimap.player_pos = player_pos
 		minimap.player_forward = player_forward
 		minimap.look_forward = look_forward
@@ -438,16 +549,142 @@ func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: 
 		minimap.clock = clock
 		minimap.queue_redraw()
 
-func show_result(heading: String, message: String, action: String, success: bool, paused: bool) -> void:
+func show_result(heading: String,_message: String,action: String,_success: bool,_paused: bool) -> void:
+	if start_banner:
+		start_banner.hide()
+		start_banner.queue_free()
+		start_banner=null
+	pause_layer=plate(root,Vector2.ZERO,Vector2(1280,720),Color("#050d17ae"))
+	pause_layer.mouse_filter=Control.MOUSE_FILTER_STOP
+	var card:=plate(pause_layer,Vector2(220,141),Vector2(840,438),PANEL)
+	plate(card,Vector2.ZERO,Vector2(840,4),MINT)
+	label(card,"PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
+	label(card,heading,Vector2(34,63),Vector2(660,62),40,WHITE,true)
+	label(card,CONTROLS,Vector2(37,133),Vector2(775,121),16,WHITE)
+	label(card,"패드    RT / LT 가속 · 제동      B 급제동      X 변속      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
+	button(card,action+"   Esc",Vector2(36,342),Vector2(220,56),primary_pressed.emit,true)
+	button(card,"재시작",Vector2(268,342),Vector2(165,56),retry_pressed.emit)
+	button(card,"설정",Vector2(445,342),Vector2(155,56),show_settings)
+	button(card,"구간 선택",Vector2(612,342),Vector2(192,56),menu_pressed.emit)
+
+func resume_drive() -> void:
+	if pause_layer:
+		root.remove_child(pause_layer)
+		pause_layer.queue_free()
+		pause_layer=null
+	if cue: cue.visible=training or profile.values.assist
+
+func show_settings() -> void:
+	if settings_open: return
+	settings_open=true
+	modal=plate(root,Vector2.ZERO,Vector2(1280,720),Color("#060e19c2"))
+	modal.mouse_filter=Control.MOUSE_FILTER_STOP
+	var card:=plate(modal,Vector2(302,57),Vector2(676,606),Color("#111e29"))
+	plate(card,Vector2.ZERO,Vector2(676,4),MINT)
+	label(card,"주행 설정",Vector2(36,22),Vector2(540,60),36,WHITE,true)
+	var specs:=[["volume","전체 음량",0.,1.,.05],["sensitivity","조향 감도",.6,1.5,.05],["fov","운전석 화각",64.,88.,1.],["height","시트 높이",-.075,.075,.005],["motion","카메라 움직임",0.,1.,.05]]
+	for i in specs.size():
+		var spec: Array=specs[i]
+		var y:=97+i*52
+		label(card,spec[1],Vector2(38,y),Vector2(200,40),18,WHITE,true)
+		var slider:=HSlider.new()
+		slider.min_value=spec[2]
+		slider.max_value=spec[3]
+		slider.step=spec[4]
+		slider.value=profile.values[spec[0]]
+		slider.position=Vector2(240,y+5)
+		slider.size=Vector2(284,30)
+		slider.focus_mode=Control.FOCUS_NONE
+		card.add_child(slider)
+		var value_label:=label(card,"",Vector2(527,y),Vector2(108,40),16,MINT,true)
+		value_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		change_value(slider.value,spec[0],value_label)
+		slider.value_changed.connect(change_value.bind(spec[0],value_label))
+	var flags:=[["assist","주행 중 안내 표시"],["economy","경량 그래픽  ·  그림자 거리는 코스 진입 시 적용"],["auto_replay","사고 직후 자동 리플레이"]]
+	for i in flags.size():
+		var flag: Array=flags[i]
+		label(card,flag[1],Vector2(38,360+i*46),Vector2(486,40),17,WHITE)
+		var on: bool=profile.values[flag[0]]
+		var toggle:=button(card,"켜짐" if on else "꺼짐",Vector2(543,364+i*46),Vector2(92,34),toggle_option.bind(flag[0]))
+		toggle.name=flag[0]
+		toggle.add_theme_font_size_override("font_size",15)
+	button(card,"저장하고 닫기      Esc",Vector2(36,527),Vector2(604,50),close_settings,true)
+
+func change_value(value: float, key: String, target: Label) -> void:
+	profile.values[key]=value
+	target.text=("%d°"%roundi(value)) if key=="fov" else ("%.1f cm"%(value*100) if key=="height" else "%d%%"%roundi(value*100))
+
+func toggle_option(key: String) -> void:
+	profile.values[key]=not profile.values[key]
+	var toggle:=modal.find_child(key,true,false) as Button
+	toggle.text="켜짐" if profile.values[key] else "꺼짐"
+
+func close_settings() -> void:
+	if not settings_open: return
+	settings_open=false
+	modal.queue_free()
+	profile.save()
+	options_closed.emit()
+
+func report_card(data: Dictionary,rec) -> void:
 	clear()
-	plate(root, Vector2.ZERO, root.size, Color("#12272d66"))
-	var card := plate(root, Vector2.ZERO, Vector2(510, 304), PANEL)
-	pin(card, Vector2(0.5, 0.5), Vector2(-255, -152))
-	var tint := MINT if success else ACCENT
-	plate(card, Vector2.ZERO, Vector2(510, 5), tint)
-	var kicker := "PAUSED" if paused else ("ROUTE COMPLETE" if success else "DRIVE REPORT")
-	label(card, kicker, Vector2(28, 22), Vector2(450, 28), 16, tint, true)
-	label(card, heading, Vector2(25, 56), Vector2(459, 68), 44, WHITE, true)
-	label(card, message, Vector2(29, 134), Vector2(446, 64), 19, MUTED)
-	button(card, action, Vector2(28, 226), Vector2(246, 52), primary_pressed.emit, true)
-	button(card, "구간 선택", Vector2(288, 226), Vector2(194, 52), menu_pressed.emit)
+	var ok: bool=data.success
+	var tint:=MINT if ok else ACCENT
+	plate(root,Vector2.ZERO,Vector2(1280,720),Color("#08111b54"))
+	var card:=plate(root,Vector2(36,58),Vector2(534,604),PANEL)
+	plate(card,Vector2.ZERO,Vector2(534,4),tint)
+	label(card,"주행 분석     /     0%d    %s"%[data.stage+1,TITLES[data.stage]],Vector2(32,23),Vector2(476,33),16,tint,true)
+	label(card,data.title,Vector2(30,63),Vector2(486,61),36,WHITE,true)
+	wrapped(card,data.detail.replace("\n"," "),Vector2(32,132),Vector2(468,96),18,WHITE)
+	plate(card,Vector2(32,240),Vector2(470,1),Color("#304653"))
+	var reaction: String="기록 없음" if rec.brake_at<0 else "%.2f초"%maxf(0,rec.brake_at-rec.danger_at)
+	var rows: Array=[["주행 평가" if ok else "종료 시 속도","%d / 100"%data.points if ok else "%.1f km/h"%data.speed],["주행 시간    /    최고 속도","%.1f초    /    %.0f km/h"%[data.time,rec.max_speed*3.6]],["상황 시작 후 첫 제동",reaction],["최소 앞차 간격","%.1f m"%rec.min_gap if rec.min_gap<INF else "해당 없음"],["좌우 확인","%s    /    %s"%["좌측 확인" if rec.checked_left else "좌측 미확인","우측 확인" if rec.checked_right else "우측 미확인"]]]
+	if data.stage==1:
+		var front: String="전방 미확인" if rec.front_return<0 else "전방 %.2f초"%maxf(0.0,rec.front_return-rec.danger_at)
+		rows[2][0]="앞차 제동 후 첫 제동"
+		rows[4]=["앞차 제동 후 시선",front+"   /   "+("우측 재확인" if rec.pass_checked else "우측 미확인")]
+	for i in rows.size():
+		label(card,rows[i][0],Vector2(32,254+36*i),Vector2(235,33),16,MUTED)
+		label(card,rows[i][1],Vector2(254,254+36*i),Vector2(245,33),17,tint if i==0 else WHITE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	button(card,data.action,Vector2(32,463),Vector2(234,53),primary_pressed.emit,true)
+	button(card,"구간 선택",Vector2(278,463),Vector2(224,53),menu_pressed.emit)
+	if rec.span>.1:
+		button(card,"P   리플레이",Vector2(32,530),Vector2(234,46),replay_requested.emit)
+	if rec.can_resume:
+		button(card,"T   직전부터 운전",Vector2(278,530),Vector2(224,46),rewind_requested.emit)
+	elif ok:
+		button(card,"R   다시 주행",Vector2(278,530),Vector2(224,46),retry_pressed.emit)
+
+func show_replay(rec) -> void:
+	clear()
+	var panel:=plate(root,Vector2(44,556),Vector2(1192,136),PANEL)
+	playback_text=label(panel,"",Vector2(24,7),Vector2(1120,36),17,MINT,true)
+	var track:=plate(panel,Vector2(24,51),Vector2(1144,5),Color("#384856"))
+	playback_bar=plate(track,Vector2.ZERO,Vector2(1,5),MINT)
+	for event_time: float in [rec.danger_at,rec.brake_at]:
+		var t: float=event_time-rec.frames[0].t
+		if t>=0 and t<=rec.span:
+			plate(track,Vector2(1144*t/rec.span,-4),Vector2(3,13),ACCENT if event_time==rec.danger_at else WHITE)
+	var seek:=plate(panel,Vector2(24,42),Vector2(1144,24),Color.TRANSPARENT)
+	seek.mouse_filter=Control.MOUSE_FILTER_STOP
+	seek.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	seek.gui_input.connect(scrub_input)
+	var actions:=[["back","- 0.5초",115],["pause","일시정지",150],["ahead","+ 0.5초",115],["rate","0.65x",110],["view","C  시점",130],["close","결과 보기",152]]
+	var x:=24
+	for spec in actions:
+		var item:=button(panel,spec[1],Vector2(x,73),Vector2(spec[2],43),replay_action.emit.bind(spec[0]))
+		item.add_theme_font_size_override("font_size",16)
+		if spec[0]=="pause": playback_toggle=item
+		if spec[0]=="rate": playback_rate=item
+		x+=spec[2]+10
+	if rec.can_resume: button(panel,"T   여기서 운전",Vector2(945,73),Vector2(222,43),rewind_requested.emit,true)
+
+func scrub_input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT) or (event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT):
+		replay_seek.emit(event.position.x/1144.0)
+
+func update_replay(rec,view: int,car) -> void:
+	playback_bar.size.x=1144.0*rec.cursor/maxf(rec.span,.001)
+	playback_text.text="REPLAY     /     %s          -%.2f초           %d km/h         %s     %s"%[car.CAMERA_NAMES[view],rec.span-rec.cursor,roundi(absf(car.speed)*3.6),"브레이크" if car.braking else "","비상등" if car.hazards_on else ""]
+	playback_toggle.text="일시정지" if rec.going else ("다시 보기" if rec.cursor>=rec.span else "재생")
+	playback_rate.text="%.2fx"%rec.rate

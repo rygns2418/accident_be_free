@@ -1,10 +1,10 @@
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
-const ASPHALT := Color("#56636a")
+const ASPHALT := Color("#47494a")
 const PAINT := Color("#f0edd8")
 const AMBER := Color("#f3ba59")
-const WALK := Color("#c4beb0")
+const WALK := Color("#aaa69c")
 const GOAL := Color("#62dbad")
 const ALLEY_HALF := 2.60
 const BAY_DEPTH := 2.25
@@ -84,16 +84,16 @@ func build(stage: int) -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#6599ac")
-	sky_mat.sky_horizon_color = Color("#f3dbc0")
+	sky_mat.sky_top_color = Color("#5388bc")
+	sky_mat.sky_horizon_color = Color("#d9e4ea")
 	sky_mat.ground_horizon_color = Color("#eed8bc")
 	sky_mat.ground_bottom_color = Color("#9aaba7")
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#e6edf5")
-	env.ambient_light_energy = 0.68
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.ambient_light_energy = 0.48
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_exposure = 0.85
 	var environment := WorldEnvironment.new()
 	environment.environment = env
@@ -101,7 +101,7 @@ func build(stage: int) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -34, 0)
 	sun.light_color = Color("#ffe4ba")
-	sun.light_energy = 0.24
+	sun.light_energy = 0.36
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 105 if stage == 0 else 170
 	add_child(sun)
@@ -181,7 +181,7 @@ func build(stage: int) -> void:
 	for i in range(13):
 		var x := -110.0+i*18.0
 		var h := 14.0+((i*7)%15)
-		Art.box(self, Vector3(x, h/2, cross_z-46-(i%3)*5), Vector3(11+i%4, h, 13), Color(["#a3b6b8","#c0b9ac","#adbbbd"][i%3]))
+		apartment(Vector3(x, h/2, cross_z-46-(i%3)*5), Vector3(11+i%4, h, 13), Color(["#a3b6b8","#c0b9ac","#adbbbd"][i%3]))
 	draw_goal()
 	if stage == 0:
 		draw_signal()
@@ -189,13 +189,13 @@ func build(stage: int) -> void:
 		for az in [20, 68]:
 			for x in [-4.28, 0.0, 4.28]:
 				arrow(Vector3(x, 0, az), 0 if x < 4 else -0.36)
-		road_sign(Vector3(half+0.85, 0, 82.0), "E 거울 · 3차로 →")
-		road_sign(Vector3(half+0.85, 0, S2_MERGE_DEADLINE_Z), "실선 · 변경 불가")
+		road_sign(Vector3(half+0.85, 0, 82.0), "시청 방면  ↗")
+		road_sign(Vector3(half+0.85, 0, S2_MERGE_DEADLINE_Z), "우회전 전용  →")
 		roadworks(Vector3(0, 0, -5.3))
 	road_sign(Vector3(half+0.85, 0, cross_z+10.0), "우회전   →")
 
 func road(at: Vector3, size: Vector3) -> void:
-	Art.box(self, at, size, ASPHALT)
+	pave(Art.box(self, at, size, ASPHALT),ASPHALT,0)
 
 func stripe(at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	at.y = 0.015
@@ -203,7 +203,7 @@ func stripe(at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 
 func sidewalk(at: Vector3, size: Vector3) -> void:
 	at.y += 0.08
-	Art.box(self, at, size, WALK)
+	pave(Art.box(self, at, size, WALK),WALK,1)
 	Art.solid(self, at, size)
 
 func corner_curb(at: Vector3) -> void:
@@ -230,6 +230,8 @@ func shop(at: Vector3, yaw: float, index: int, width: float, height: float) -> v
 	facade.position = at
 	facade.rotation.y = yaw
 	var n := index % SHOP_NAMES.size()
+	if DisplayServer.get_name() != "headless":
+		streetscape(facade,width,height,index)
 	var color := Color(FACADES[n])
 	var accent := Color(AWNINGS[n])
 	Art.box(facade, Vector3(0, height/2, 0), Vector3(width, height, 11.0), color)
@@ -240,10 +242,10 @@ func shop(at: Vector3, yaw: float, index: int, width: float, height: float) -> v
 	Art.box(facade, Vector3(0, 2.39, 5.86), Vector3(width-0.30, 0.15, 1), accent.lightened(0.15))
 	for i in range(4):
 		var x := (i-1.5)*width/4.3
-		Art.box(facade, Vector3(x, 1.22, 5.51), Vector3(width/4.9, 2.15, 0.09), Color("#40595e"))
-		Art.box(facade, Vector3(x, 1.65, 5.567), Vector3(width/4.9, 0.49, 0.028), Color("#698281"))
+		Art.box(facade, Vector3(x, 1.22, 5.51), Vector3(width/4.9, 2.15, 0.09), Color("#40595e")).material_override=Art.finish(Color("#34454b"),.19,.37)
+		Art.box(facade, Vector3(x, 1.65, 5.567), Vector3(width/4.9, 0.49, 0.028), Color("#53686b"))
 		Art.box(facade, Vector3(x, 0.60, 5.57), Vector3(width/4.9, 0.10, 0.04), accent)
-		Art.box(facade, Vector3(x, height-1.65, 5.52), Vector3(width/6.4, 1.4, 0.11), Color("#67818a"))
+		Art.box(facade, Vector3(x, height-1.65, 5.52), Vector3(width/6.4, 1.4, 0.11), Color("#67818a")).material_override=Art.finish(Color("#536676"),.23,.32)
 		Art.box(facade, Vector3(x, height-1.65, 5.60), Vector3(0.07, 1.4, 0.035), color)
 		Art.box(facade, Vector3(x, height-2.39, 5.60), Vector3(width/6.1, 0.12, 0.32), color.lightened(0.16))
 	Art.box(facade, Vector3(width*0.25, height+0.43, -1), Vector3(2.3, 0.7, 1.7), Color("#9fa49e"))
@@ -269,6 +271,7 @@ func tree(at: Vector3) -> void:
 	mesh.scale = Vector3(2.9, 3.5, 2.7)
 	mesh.material_override = Art.material(Color("#758e72"))
 	add_child(mesh)
+	leaf_clusters(mesh)
 
 func lamp_post(at: Vector3) -> void:
 	Art.box(self, at+Vector3.UP*2.75, Vector3(0.13, 5.5, 0.13), Color("#53666a"))
@@ -373,8 +376,8 @@ func build_sky(shadow_dist: float) -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#e6edf5")
-	env.ambient_light_energy = 0.68
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.ambient_light_energy = 0.48
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_exposure = 0.85
 	var environment := WorldEnvironment.new()
 	environment.environment = env
@@ -382,7 +385,7 @@ func build_sky(shadow_dist: float) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -34, 0)
 	sun.light_color = Color("#ffe4ba")
-	sun.light_energy = 0.24
+	sun.light_energy = 0.36
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.08
 	sun.directional_shadow_max_distance = shadow_dist
@@ -394,6 +397,7 @@ func sloped_strip(p0: Vector3, p1: Vector3, width: float, thickness: float, tint
 	var length := delta.length()
 	var mesh := Art.box(self, mid, Vector3(width, thickness, length), tint)
 	mesh.look_at_from_position(mid, p1, Vector3.UP)
+	if tint == ASPHALT or tint == WALK: pave(mesh,tint,0 if tint == ASPHALT else 1)
 	if with_solid:
 		var body := Art.solid(self, mid, Vector3(width, thickness, length))
 		body.look_at_from_position(mid, p1, Vector3.UP)
@@ -588,7 +592,7 @@ func build_stage3() -> void:
 	for i in range(13):
 		var x := -110.0 + i * 18.0
 		var h := 14.0 + ((i * 7) % 15)
-		Art.box(self, Vector3(x, h * 0.5, cross_z - 54.0 - (i % 3) * 5.0), Vector3(11.0 + i % 4, h, 13.0), Color(["#a3b6b8", "#c0b9ac", "#adbbbd"][i % 3]))
+		apartment(Vector3(x, h * 0.5, cross_z - 54.0 - (i % 3) * 5.0), Vector3(11.0 + i % 4, h, 13.0), Color(["#a3b6b8", "#c0b9ac", "#adbbbd"][i % 3]))
 	draw_goal()
 	set_s3_signals(&"left", false, false)
 
@@ -722,7 +726,7 @@ func build_stage4() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#4a5c7a")
 	env.ambient_light_energy = 0.25
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_exposure = 0.92
 	var environment := WorldEnvironment.new()
 	environment.environment = env
@@ -730,7 +734,7 @@ func build_stage4() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-52.0, -28.0, 0.0)
 	moon.light_color = Color("#92add6")
-	moon.light_energy = 0.11
+	moon.light_energy = 0.18
 	moon.shadow_enabled = false
 	add_child(moon)
 	# Segment the road and walks into 18 m bands so every mesh stays well within
@@ -741,7 +745,7 @@ func build_stage4() -> void:
 	var pole_zs := [155.0, 137.0, 119.0, 101.0, 83.0, 65.0, 47.0, 29.0, 11.0, -7.0, -25.0, -43.0, -61.0]
 	for band_z: float in pole_zs:
 		Art.box(self, Vector3(0.0, -0.41, band_z), Vector3(130.0, 0.64, 18.08), night_ground)
-		Art.box(self, Vector3(0.0, -0.055, band_z), Vector3(S4_ROAD_HALF * 2.0, 0.10, 18.04), night_asphalt)
+		pave(Art.box(self, Vector3(0.0, -0.055, band_z), Vector3(S4_ROAD_HALF * 2.0, 0.10, 18.04), night_asphalt),night_asphalt,0)
 		for side: float in [-1.0, 1.0]:
 			Art.box(self, Vector3(side * (S4_ROAD_HALF + 2.8), 0.08, band_z), Vector3(5.6, 0.24, 18.04), night_walk)
 	for side: float in [-1.0, 1.0]:
@@ -893,9 +897,7 @@ func s4_parked_vehicle(z: float, paint: Color, tall_suv: bool, with_hazard: bool
 	holder.position = Vector3(S4_PARK_X, 0.0, z)
 	add_child(holder)
 	if tall_suv:
-		Art.box(holder, Vector3(0.0, 0.72, 0.0), Vector3(1.92, 0.90, 4.72), paint)
-		Art.box(holder, Vector3(0.0, 1.54, 0.20), Vector3(1.82, 0.86, 3.38), paint.darkened(0.08))
-		Art.box(holder, Vector3(0.0, 1.54, 0.22), Vector3(1.86, 0.54, 2.95), Color("#15202b"))
+		Art.utility_body(holder,paint,4.72)
 		for side: float in [-1.0, 1.0]:
 			for wz: float in [-1.45, 1.45]:
 				Art.wheel(holder, Vector3(side * 0.90, 0.38, wz), 0.38, 0.21, Color("#14191f"))
@@ -909,8 +911,8 @@ func s4_parked_vehicle(z: float, paint: Color, tall_suv: bool, with_hazard: bool
 		Art.car(holder, paint)
 		if with_hazard:
 			for side: float in [-1.0, 1.0]:
-				s4_hazards.append(Art.box(holder, Vector3(side * 0.80, 0.76, 2.05), Vector3(0.16, 0.13, 0.08), Color("#543d14")))
-				s4_hazards.append(Art.box(holder, Vector3(side * 0.80, 0.77, -2.04), Vector3(0.16, 0.13, 0.08), Color("#543d14")))
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.763, 0.75, 2.082), Vector3(0.121, 0.051, 0.028), Color("#543d14")))
+				s4_hazards.append(Art.box(holder, Vector3(side * 0.763, 0.75, -2.081), Vector3(0.121, 0.051, 0.028), Color("#543d14")))
 		Art.solid(self, Vector3(S4_PARK_X, 0.78, z), Vector3(1.90, 1.56, 4.24))
 
 func s4_parked_bus(z: float) -> void:
@@ -924,6 +926,7 @@ func s4_parked_bus(z: float) -> void:
 	Art.box(bus, Vector3(0.0, 3.04, -0.4), Vector3(1.45, 0.24, 3.4), Color("#4c5866"))
 	var glass := Art.box(bus, Vector3(0.0, 1.94, -0.05), Vector3(2.28, 0.92, 8.75), Color.WHITE)
 	glass.material_override = Art.emissive(Color("#475c70"), 0.32)
+	bus_trim(bus,true)
 	var badge := Art.sign_text(bus, "306", Vector3(0.0, 2.18, 4.90), 0.34, Color("#7ef0d6"))
 	badge.modulate = Color("#7ef0d6")
 	for side: float in [-1.0, 1.0]:
@@ -1031,8 +1034,8 @@ func build_stage5() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#eef4fb")
-	env.ambient_light_energy = 0.72
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.ambient_light_energy = 0.52
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_exposure = 0.86
 	var environment := WorldEnvironment.new()
 	environment.environment = env
@@ -1040,7 +1043,7 @@ func build_stage5() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38.0, -52.0, 0.0)
 	sun.light_color = Color("#fff0cf")
-	sun.light_energy = 0.36
+	sun.light_energy = 0.33
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 175.0
 	add_child(sun)
@@ -1063,7 +1066,7 @@ func build_stage5() -> void:
 	var zone_red := Color("#9b5850")
 	for band: Array in [[S5_DECOR_CW_Z, 9.2], [S5_CROSS_Z + 4.0, 24.0]]:
 		var pad := Art.box(self, Vector3(0.0, 0.008, band[0]), Vector3(S5_ROAD_HALF * 2.0 - 0.55, 0.016, band[1]), zone_red)
-		pad.material_override = Art.material(zone_red)
+		pave(pad,zone_red,0)
 	# Yellow dashed center line and crisp edge stripes
 	var cz := -36.0
 	while cz <= 146.0:
@@ -1209,13 +1212,10 @@ func s5_parked_car(x: float, z: float, paint: Color, tall_suv: bool, yaw: float)
 	holder.rotation.y = yaw
 	add_child(holder)
 	if tall_suv:
-		Art.box(holder, Vector3(0.0, 0.72, 0.0), Vector3(1.92, 0.90, 4.56), paint)
-		Art.box(holder, Vector3(0.0, 1.54, 0.18), Vector3(1.82, 0.86, 3.24), paint.darkened(0.06))
-		Art.box(holder, Vector3(0.0, 1.54, 0.20), Vector3(1.86, 0.54, 2.82), Color("#2a3d4c"))
+		Art.utility_body(holder,paint,4.56)
 		for side: float in [-1.0, 1.0]:
 			for wz: float in [-1.38, 1.38]:
 				Art.wheel(holder, Vector3(side * 0.90, 0.38, wz), 0.38, 0.21, Color("#20282f"))
-				Art.wheel(holder, Vector3(side * 1.01, 0.38, wz), 0.20, 0.024, Color("#b6bfc4"))
 			Art.box(holder, Vector3(side * 0.67, 0.86, 2.29), Vector3(0.38, 0.15, 0.05), Color("#9d312d"))
 			Art.box(holder, Vector3(side * 0.65, 0.82, -2.29), Vector3(0.38, 0.14, 0.05), Color("#f4eccf"))
 		Art.solid(self, Vector3(x, 1.0, z), Vector3(1.94, 2.0, 4.58))
@@ -1232,6 +1232,7 @@ func s5_school_bus(x: float, z: float) -> void:
 	Art.box(bus, Vector3(0.0, 2.58, 0.0), Vector3(2.02, 0.18, 6.95), Color("#f2c84b"))
 	Art.box(bus, Vector3(0.0, 1.10, 0.0), Vector3(2.18, 0.16, 7.40), Color("#263038"))
 	Art.box(bus, Vector3(0.0, 1.78, -0.05), Vector3(2.18, 0.80, 6.45), Color("#2b3e4d"))
+	bus_trim(bus,false)
 	Art.sign_text(bus, "어린이 보호", Vector3(0.0, 2.34, 3.70), 0.24, Color("#1f2a30"))
 	for side: float in [-1.0, 1.0]:
 		for wz: float in [-2.25, 2.25]:
@@ -1251,9 +1252,16 @@ func s5_cargo_truck(x: float, z: float) -> void:
 	Art.box(truck, Vector3(0.0, 0.88, 0.88), Vector3(1.94, 0.78, 3.12), cab_blue.darkened(0.08))
 	Art.box(truck, Vector3(0.0, 1.44, 0.88), Vector3(1.80, 0.56, 2.86), Color("#596066"))
 	for side: float in [-1.0, 1.0]:
+		for i in range(5):
+			Art.box(truck,Vector3(side*.981,.935,-.48+i*.686),Vector3(.03,.5,.046),cab_blue.lightened(.16))
 		for wz: float in [-1.52, 1.25]:
 			Art.wheel(truck, Vector3(side * 0.88, 0.36, wz), 0.36, 0.22, Color("#20272d"))
 		Art.box(truck, Vector3(side * 0.66, 0.64, 2.45), Vector3(0.36, 0.13, 0.05), Color("#a8342c"))
+	Art.box(truck,Vector3(0,1.245,2.451),Vector3(1.949,.055,.045),Color("#99a4aa"))
+	Art.box(truck,Vector3(0,.625,2.46),Vector3(.478,.15,.045),Color("#dfe3e0"))
+	Art.sign_text(truck,"88가 5469",Vector3(0,.627,2.491),.08,Color("#20252c"))
+	for i in range(-3,4):
+		Art.box(truck,Vector3(i*.297,.95,2.454),Vector3(.052,.36,.024),cab_blue)
 	Art.solid(self, Vector3(x, 1.0, z - 0.02), Vector3(1.96, 2.0, 4.96))
 
 func s5_tree(at: Vector3, seed_i: int) -> void:
@@ -1269,6 +1277,7 @@ func s5_tree(at: Vector3, seed_i: int) -> void:
 	mesh.scale = Vector3(2.85, 3.55, 2.75)
 	mesh.material_override = Art.material(leaf_palette[seed_i % 3])
 	add_child(mesh)
+	leaf_clusters(mesh)
 
 func s5_apartment(at: Vector3, width: float, height: float, wall: Color, band: Color) -> void:
 	var node := Node3D.new()
@@ -1303,3 +1312,149 @@ func set_s5_hazards(on: bool) -> void:
 	var mat := Art.emissive(Color("#ffb72b"), 1.65) if on else Art.material(Color("#6e4e16"))
 	for lamp in s5_bus_hazards:
 		lamp.material_override = mat
+
+var surfaces := {}
+func pave(mesh: MeshInstance3D,tint: Color,kind: int) -> void:
+	if not surfaces.has(tint):
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/pavement.gdshader")
+		mat.set_shader_parameter("tint",tint)
+		mat.set_shader_parameter("pavers",kind==1)
+		surfaces[tint] = mat
+	mesh.material_override = surfaces[tint]
+
+func leaf_clusters(canopy: MeshInstance3D) -> void:
+	if DisplayServer.get_name()=="headless": return
+	var seed_angle := canopy.position.z*.713+canopy.position.x
+	canopy.scale*=.79
+	for i in 6:
+		var leaves := MeshInstance3D.new()
+		leaves.mesh = canopy.mesh
+		var a := seed_angle+i*2.4
+		leaves.position = canopy.position+Vector3(cos(a)*.87,i*.34-.89,sin(a)*.95)
+		leaves.scale = Vector3(1.85,1.9,1.65)*(1.0+.15*cos(a*3.0))
+		leaves.rotation.y=a
+		leaves.visibility_range_end=65
+		leaves.material_override=Art.material(Color(["#516c46","#4a623c","#718449","#526937","#688153","#839658"][i]))
+		add_child(leaves)
+
+func streetscape(f: Node3D,w: float,h: float,idx: int) -> void:
+	var steel := Color("#414d50")
+	var plaster := Color("#cbc9bb")
+	var door := (idx%4-1.5)*w/4.3
+	for x: float in [-w*.475,w*.475]:
+		Art.box(f,Vector3(x,h*.47,5.57),Vector3(.116,h*.94,.145),steel)
+		Art.box(f,Vector3(x,.64,5.65),Vector3(.193,1.28,.216),plaster)
+	for x: float in [-.65,.0,.65]:
+		Art.box(f,Vector3(door+x,1.22,5.606),Vector3(.041,2.1,.063),steel)
+		if x==0: Art.box(f,Vector3(door+.099,1.18,5.69),Vector3(.027,.46,.06),plaster)
+	Art.box(f,Vector3(door,.208,5.73),Vector3(1.6,.09,.43),Color("#777a76"))
+	var ac_x := w*(.32 if idx%2 else -.32)
+	Art.box(f,Vector3(ac_x,3.99,5.77),Vector3(1.14,.69,.48),plaster)
+	for j in 6:
+		Art.box(f,Vector3(ac_x-.11,3.78+j*.08,6.021),Vector3(.74,.038,.023),steel)
+	for i in 4:
+		var x := (i-1.5)*w/4.3
+		Art.box(f,Vector3(x,h-1.69,5.614),Vector3(w/6.4,.048,.04),plaster)
+		if i!=idx%4 and (idx+i)%3==0:
+			Art.box(f,Vector3(x,1.36,5.607),Vector3(.72,.86,.014),Color(["#d69d57","#e3dfcd","#849d98"][(idx/2+i)%3]))
+			for j in 3:
+				Art.box(f,Vector3(x,1.53-.122*j,5.618),Vector3(.53-j*.06,.045,.013),steel)
+	Art.box(f,Vector3(-w*.426,.46,6.04),Vector3(.62,.51,.57),Color("#7c5841"))
+	Art.box(f,Vector3(-w*.426,.86,6.04),Vector3(.71,.48,.65),Color("#495f40"))
+
+func apartment(center: Vector3, dimensions: Vector3, color: Color) -> void:
+	var facade := Art.box(self,center,dimensions,color)
+	var mat := ShaderMaterial.new()
+	mat.shader=preload("res://shaders/apartments.gdshader")
+	mat.set_shader_parameter("tint",color)
+	facade.material_override=mat
+	Art.box(self,center+Vector3.UP*dimensions.y*.5,Vector3(dimensions.x+.32,.38,dimensions.z+.32),color.darkened(.21))
+	Art.box(self,center+Vector3(-1.5,dimensions.y*.5+.85,1.7),Vector3(4.3,1.7,4.9),color.darkened(.11))
+
+func bus_trim(bus: Node3D, long_body: bool) -> void:
+	var z := 4.875 if long_body else 3.675
+	var x := 1.15 if long_body else 1.10
+	var y := 1.94 if long_body else 1.78
+	var trim := Color("#121e2a")
+	Art.box(bus,Vector3(0,y,z+.009),Vector3(1.94,.91 if long_body else .82,.017),trim)
+	Art.box(bus,Vector3(0,y-.14,z+.017),Vector3(1.82,.39,.012),Color("#263744"))
+	Art.box(bus,Vector3(0,.431,z+.005),Vector3(2.15,.204,.116),trim)
+	Art.box(bus,Vector3(0,.779,z+.018),Vector3(.544,.169,.031),Color("#e8b944"))
+	Art.sign_text(bus,"70바 3851" if long_body else "78가 4286",Vector3(0,.78,z+.04),.085,trim)
+	if long_body:
+		for i in 5:
+			Art.box(bus,Vector3(0,1.042+.067*i,z+.016),Vector3(1.68,.031,.023),trim)
+	for side: float in [-1.0,1.0]:
+		for i in range(-3,4):
+			Art.box(bus,Vector3(side*x,y, (z-.5)*i/3.0),Vector3(.034,.98 if long_body else .87,.089),trim)
+		Art.box(bus,Vector3(side*x,y-.498,0),Vector3(.04,.056,2*z-.7),trim)
+		Art.box(bus,Vector3(side*x,.534,0),Vector3(.038,.093,2*z-.1),Color("#8599a6"))
+		for wheel_z in [-3.1,2.9] if long_body else [-2.25,2.25]:
+			Art.wheel(bus,Vector3(side*(x+.024),.43,wheel_z),.265,.024,Color("#7a868f"))
+			Art.wheel(bus,Vector3(side*(x+.044),.43,wheel_z),.136,.025,trim)
+
+func finish_world(economy: bool) -> void:
+	if DisplayServer.get_name()=="headless": return
+	for child in get_children():
+		if child is WorldEnvironment:
+			var e: Environment = child.environment
+			e.fog_enabled = true
+			e.fog_density = .0036 if stage_index==3 else .0028
+			e.fog_light_color = Color("#21334f") if stage_index==3 else Color("#bbcdd7")
+			e.fog_light_energy = .42 if stage_index==3 else .86
+			e.fog_sky_affect = .15
+			e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+			e.tonemap_exposure *= .89 if stage_index!=3 else 1.26
+		if child is DirectionalLight3D and economy:
+			child.directional_shadow_max_distance = 48
+			child.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	if stage_index in [0,1]:
+		for side: float in [-1.0,1.0]:
+			var x := side*(ALLEY_HALF+1.78 if stage_index==0 else 8.26)
+			var count := 3 if stage_index==0 else 8
+			for i in count:
+				var z := 10+i*21.0
+				Art.box(self,Vector3(x,3.98,z),Vector3(.155,7.96,.16),Color("#646260"))
+				Art.box(self,Vector3(x,7.55,z),Vector3(1.34,.108,.13),Color("#394248"))
+				if i>0:
+					for j in [-1,1]:
+						for k in 4:
+							var wire := Art.box(self,Vector3(x+j*.54,7.05+.135*pow(k-1.5,2),z-18.375+k*5.25),Vector3(.022,.022,5.28),Color("#303736"))
+							wire.rotation.x=-.051*(k-1.5)
+	batch_static()
+
+# Cluster only immutable, opaque scenery. Signals and all moving objects stay separate.
+func batch_static() -> void:
+	var dynamic := {}
+	for arr in [signals,s3_ped_red,s3_ped_green,s3_ns_lamps,s3_ew_lamps,s3_ped_wait_icons,s3_ped_walk_icons,s4_hazards,s5_bus_hazards]:
+		for item in arr: dynamic[item]=true
+	var batches := {}
+	for part: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
+		if part.mesh != Art.box_mesh or dynamic.has(part) or not part.visible: continue
+		var mat := part.material_override as StandardMaterial3D
+		if not mat or mat.emission_enabled or mat.metallic>0 or part.scale.length()>16: continue
+		var p := part.global_position
+		var cell := Vector2i(floori(p.x/22),floori(p.z/22))
+		if not batches.has(cell): batches[cell]=[]
+		batches[cell].append(part)
+	var painted := StandardMaterial3D.new()
+	painted.vertex_color_use_as_albedo=true
+	painted.vertex_color_is_srgb=true
+	painted.roughness=.82
+	for group: Array in batches.values():
+		if group.size()<4: continue
+		var mm := MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.use_colors=true
+		mm.mesh=Art.box_mesh
+		mm.instance_count=group.size()
+		for i in group.size():
+			var part: MeshInstance3D=group[i]
+			mm.set_instance_transform(i,part.global_transform)
+			mm.set_instance_color(i,part.material_override.albedo_color)
+			part.free()
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh=mm
+		batch.material_override=painted
+		add_child(batch)

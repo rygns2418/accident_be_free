@@ -30,6 +30,8 @@ func mirror_in_frame(side: String) -> bool:
 
 func run() -> void:
 	game = load("res://main.tscn").instantiate()
+	game.profile.persist = false
+	game.profile.values.training = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	check(game.state == Game.State.MENU and game.hud.minimap == null, "stage selection on boot")
@@ -88,13 +90,13 @@ func run() -> void:
 				game.simulate(DT, false, false, false, 0, 1.0)
 				await physics_frame
 			check(not game.s2_right_started and not game.s2_saw_right and not game.s2_lead_braked and game.driver.speed >= Game.S2_CRUISE_SPEED - 0.1, "auto-cruise grace holds speed and an early right glance does not spend the blue car")
-			while (game.driver.position.z > 78.0 or game.driver.position.z - game.s2_lead_car.position.z < 21.0) and game.elapsed < 12.0:
-				var pace_gas := game.driver.speed < 7.8
-				var pace_trim := game.driver.speed > 8.2
+			while game.state == Game.State.DRIVING and (game.driver.position.z > 78.0 or game.driver.position.z - game.s2_lead_car.position.z < 21.0) and game.elapsed < 12.0:
+				var pace_gas := game.driver.speed < 11.8
+				var pace_trim := game.driver.speed > 12.2
 				game.simulate(DT, pace_gas, pace_trim, false, 0, 0)
 				await physics_frame
 			var min_swoop_speed := game.driver.speed
-			while not game.s2_right_passed and game.elapsed < 20.0:
+			while game.state == Game.State.DRIVING and not game.s2_right_passed and game.elapsed < 20.0:
 				game.simulate(DT, false, false, false, 0, 1.0)
 				min_swoop_speed = minf(min_swoop_speed, game.driver.speed)
 				await physics_frame
@@ -382,9 +384,9 @@ func check_stage2_hazards() -> void:
 		game.begin(1)
 		game.change_view(0)
 		await physics_frame
-		while (game.driver.position.z > 78.0 or game.driver.position.z - game.s2_lead_car.position.z < 22.0) and game.elapsed < 12.0:
-			var pace_gas := game.driver.speed < 7.8
-			var pace_trim := game.driver.speed > 8.2
+		while game.state == Game.State.DRIVING and (game.driver.position.z > 78.0 or game.driver.position.z - game.s2_lead_car.position.z < 22.0) and game.elapsed < 12.0:
+			var pace_gas := game.driver.speed < 11.8
+			var pace_trim := game.driver.speed > 12.2
 			game.simulate(DT, pace_gas, pace_trim, false, 0.0, 0.0)
 			await physics_frame
 		while game.state == Game.State.DRIVING and not game.s2_right_passed and game.elapsed < 18.0:

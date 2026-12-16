@@ -21,7 +21,7 @@ func prepare(paint: Color) -> void:
 	path.add_point(JOIN, Vector3.LEFT*1.80)
 	add_child(indicator)
 	for z in [-2.04, 2.04]:
-		Art.box(indicator, Vector3(-0.81, 0.77, z), Vector3(0.15, 0.15, 0.10), Color("#ffc343"))
+		Art.box(indicator, Vector3(-0.77, 0.752, signf(z)*2.082), Vector3(0.11, 0.052, 0.026), Color("#ffc343"))
 
 func out_of_view(camera: Camera3D) -> bool:
 	for x: float in [-Driver.HALF_WIDTH, Driver.HALF_WIDTH]:

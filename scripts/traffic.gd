@@ -10,6 +10,9 @@ var speed: float
 var lane: StringName
 var lamps: Array[MeshInstance3D]
 var braking := false
+var odometer := 0.0
+var brake_rate := BRAKE_RATE
+var accel_rate := 2.4
 
 func setup(at: Vector3, heading: Vector3, pace: float, paint: Color, lane_id: StringName) -> void:
 	position = at
@@ -34,8 +37,8 @@ func advance(dt: float, clearance: float, emergency_brake := false) -> Kinematic
 	if emergency_brake:
 		target = 0
 	var old := speed
-	var acceleration := 5.5 if lane == &"inbound" else 2.4
-	speed = move_toward(speed, target, (BRAKE_RATE if target < speed else acceleration) * dt)
+	var acceleration := 5.5 if lane == &"inbound" else accel_rate
+	speed = move_toward(speed, target, (brake_rate if target < speed else acceleration) * dt)
 	var step := minf(speed*dt, maxf(clearance, 0.0))
 	if step < speed*dt:
 		speed = step / dt
@@ -49,4 +52,4 @@ func set_braking(on: bool) -> void:
 		return
 	braking = on
 	for lamp in lamps:
-		lamp.material_override = Art.material(Color("#ff4a32") if braking else Color("#8c3034"))
+		lamp.material_override = Art.emissive(Color("#ff2414"),2.0) if braking else Art.material(Color("#921d26"))
