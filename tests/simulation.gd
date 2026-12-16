@@ -59,6 +59,7 @@ func steer(path: Curve3D) -> float:
 
 func complete(section: int, attempt:=0) -> void:
 	await start(section,attempt)
+	if section==0: g.change_view(attempt)
 	var path:=build_path(section)
 	var released:=false
 	var stop_start:=-1.0
@@ -70,8 +71,13 @@ func complete(section: int, attempt:=0) -> void:
 		var brake:=false
 		var look:=0.0
 		if section==0:
-			brake=pos.z<10.15 and g.elapsed<10.55
-			if brake: look=-1.0 if g.elapsed<7.8 else 1.0
+			if not released and pos.z<10.15:
+				brake=true
+				look=-1.0
+				released=g.saw_crossing_car and g.crossing_car.position.x>=g.ALLEY_CLEAR_X
+			elif released and g.bay_car.position.x<g.BayCar.JOIN.x+2.0:
+				look=1.0 if g.turn_started_at<0 or g.elapsed-g.turn_started_at<.55 else 0.0
+				brake=g.turn_started_at>=0 and g.elapsed-g.turn_started_at>=.26
 		elif section==1:
 			# Mirror, brake lights, one last look at the passing car, then merge.
 			if g.elapsed<2.13: target=g.S2_CRUISE_SPEED
@@ -97,6 +103,8 @@ func complete(section: int, attempt:=0) -> void:
 				brake=g.elapsed-stop_start>.32
 		g.simulate(DT,not brake and speed<target,not brake and speed>target+.45,brake,steer(path),look)
 		await physics_frame
+	if section==0:
+		check(g.turn_started_at>=0 and not g.street.signal_red and g.bay_car.lane==&"queue" and g.driver.active_view==attempt,"yielding to both vehicles clears the original alley sequence, view %d"%attempt)
 	if section==1:
 		check(g.recorder.front_return>g.s2_lead_braked_at and g.recorder.pass_checked,"check front and right again while the blue car passes")
 		check(g.s2_tail_car.position.z>g.s2_lead_car.position.z+4.13,"follower stays behind the lead after changing lanes")
@@ -113,6 +121,76 @@ func press_key(key: Key, logical_only:=false) -> void:
 	root.push_input(ev,true)
 	ev.pressed=false
 	root.push_input(ev,true)
+
+func alley_checks() -> void:
+	for view in 3:
+		await start(0,view)
+		g.change_view(view)
+		# Wait longer than the old timed pass, including an early glance far up the alley.
+		for i in 540:
+			g.simulate(DT,false,false,true,0,-1 if i<70 else 0)
+			await physics_frame
+		check(not g.crossing_started and not g.saw_crossing_car and not g.bay_released and g.bay_car.distance==0,"waiting at spawn preserves both alley cars, view %d"%view)
+		for i in 600:
+			if g.driver.position.z<=10.15 or g.state!=Game.State.DRIVING: break
+			g.simulate(DT,g.driver.speed<4.35,false,false,0,0)
+			await physics_frame
+		for i in 380:
+			g.simulate(DT,false,false,true,0,0)
+			await physics_frame
+		check(g.driver.position.z<=g.CHECK_ZONE_Z and not g.crossing_started and g.bay_car.distance==0,"waiting at the mouth does not spend the encounter, view %d"%view)
+		g.simulate(DT,false,false,true,0,-1)
+		await physics_frame
+		check(g.crossing_started and absf(g.crossing_car.position.x+44.0)<.4 and not g.bay_released,"first glance brings the yellow car from 44 m, view %d"%view)
+		for i in 55:
+			g.simulate(DT,false,false,true,0,-1)
+			await physics_frame
+		check(g.driver.active_view==view and g.bay_released and is_equal_approx(g.bay_car.distance,g.BayCar.NOSE_OUT) and g.crossing_car.position.x<0,"mint car edges out during the left glance without switching cameras, view %d"%view)
+		for i in 193:
+			g.simulate(DT,false,false,true,0,-1)
+			await physics_frame
+		check(g.saw_crossing_car and g.crossing_car.position.x>g.ALLEY_CLEAR_X and is_equal_approx(g.bay_car.distance,g.BayCar.ACROSS_TURN),"yellow clears before mint occupies the turn, view %d"%view)
+		for i in 320:
+			g.simulate(DT,false,false,true,0,1 if i<50 else 0)
+			await physics_frame
+		check(g.turn_started_at<0 and g.bay_car.lane==&"bay" and is_equal_approx(g.bay_car.distance,g.BayCar.ACROSS_TURN),"the hold starts at turn-in even after a long wait, view %d"%view)
+		if view==0:
+			var path:=build_path(0)
+			for i in 240:
+				if g.state!=Game.State.DRIVING: break
+				g.simulate(DT,true,false,false,steer(path),0)
+				await physics_frame
+			check(g.state==Game.State.CRASHED and g.turn_started_at>0 and g.driver.position.distance_to(g.bay_car.position)<5,"accelerating through the turn makes contact with the mint car")
+	await start(0)
+	for i in 600:
+		if g.state!=Game.State.DRIVING: break
+		var z:=g.driver.position.z
+		g.simulate(DT,g.driver.speed<4.5 or z<13.0,false,false,1 if z<10.1 else 0,0)
+		await physics_frame
+	check(g.state==Game.State.CRASHED and not g.saw_crossing_car and g.driver.position.distance_to(g.crossing_car.position)<5,"blind pull-out makes contact with the left-hand car")
+	g.start_replay()
+	g.seek_replay(.16)
+	g.rewind()
+	check(g.state==Game.State.DRIVING and not g.crossing_started and not g.crossing_car.visible and not g.bay_released and g.bay_car.distance==0,"rewind before the approach restores both alley cars")
+
+	# A missed pass can leave the map while the original approach is still rewindable.
+	await start(0)
+	var original:=g.crossing_car
+	original.position.x=g.ALLEY_CLEAR_X+.5
+	original.show()
+	original.collision_layer=2
+	g.crossing_started=true
+	for i in 350:
+		g.simulate(DT,false,false,true,0,0)
+		await physics_frame
+	check(g.crossing_car!=original and not original.visible,"an unnoticed car clears the road for the next approach")
+	g.recorder.apply(g,0,true)
+	check(g.crossing_car==original and g.traffic.has(original) and not g.crossing_started,"rewind restores the original through car even after a replacement")
+	g.driver.position.z=9.25
+	for i in 30:
+		g.simulate(DT,false,false,true,0,-1)
+		await physics_frame
+	check(g.saw_crossing_car and original.visible and original.position.x>-40 and original.position.x<-34,"the original car moves again on a fresh glance after rewind")
 
 func lane_change_checks() -> void:
 	for view in 3:
@@ -210,6 +288,7 @@ func run() -> void:
 	g._physics_process(DT)
 	check(g.elapsed==stamp,"pause freezes motion")
 	g.toggle_pause()
+	await alley_checks()
 	await lane_change_checks()
 	for section in 5: await complete(section)
 	for section in 5:

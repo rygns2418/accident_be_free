@@ -1,10 +1,7 @@
 extends RefCounted
 
-# Course 2 deliberately couples a mirror check to the lead car's emergency stop.
+# Both modes use the same alley encounter in game.gd.
 var history: Array[float] = []
-var release_at := 0.0
-var clearance_time := -1.0
-var next_pass := 0.0
 var variant := 0
 var over_line := 0.0
 
@@ -12,19 +9,7 @@ func setup(g, seed_index: int) -> void:
 	history.clear()
 	over_line=0
 	variant=seed_index%3
-	clearance_time=-1
-	release_at=4.25+variant*.43
-	next_pass=11.6+variant*.8
-	if g.stage==0:
-		var car = g.crossing_car
-		car.position.x=-62.0-variant*5.0
-		car.speed=15.5
-		car.cruise=15.5
-		car.lane=&"stream"
-		car.collision_layer=2
-		car.show()
-		g.crossing_started=true
-	elif g.stage==1:
+	if g.stage==1:
 		var right=g.s2_right_car
 		# Keep the blue car just off the right rear quarter, visible in the mirror.
 		right.position.z=g.driver.position.z+5.15+variant*.3
@@ -49,24 +34,6 @@ func setup(g, seed_index: int) -> void:
 		g.oncoming_car.lane=&"opposing"
 		g.oncoming_car.collision_layer=2
 		g.oncoming_car.show()
-
-func alley(g, nose: float) -> void:
-	var car = g.crossing_car
-	g.bay_released=g.elapsed>=release_at-.8
-	if car.position.x>7.65:
-		g.saw_crossing_car=true
-		if clearance_time<0: clearance_time=g.elapsed
-	if g.saw_crossing_car and car.position.x>20.7:
-		g.street.set_signal(g.elapsed<next_pass)
-	if nose<=g.STOP_LINE_Z: g.entered_road=true
-	if g.turn_started_at<0.0 and g.driver.position.x>.45: g.turn_started_at=g.elapsed
-	if g.elapsed>=next_pass and not car.visible:
-		car.position.x=-88
-		car.speed=13.0
-		car.cruise=13.0
-		car.collision_layer=2
-		car.show()
-		next_pass=g.elapsed+14.5
 
 func lane_change(g, dt: float) -> void:
 	var pos: Vector3=g.driver.position

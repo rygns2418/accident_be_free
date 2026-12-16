@@ -333,7 +333,7 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 	street.add_child(car)
 	car.setup(at, direction, pace, Color(PALETTE[color_index]), lane)
 	traffic.append(car)
-	# Training can schedule another through car after a long wait at the line.
+	# A blind entry can schedule another through car after a long wait at the line.
 	if not recorder.frames.is_empty(): recorder.actors.append(car)
 	return car
 
@@ -580,6 +580,17 @@ func pressed(key: Key) -> bool:
 	return Input.is_physical_key_pressed(key)
 
 func prepare_inbound_car() -> void:
+	# A missed pass can still be in the rewind window. Reuse off-screen cars
+	# instead of freeing a recorded vehicle on a real-time timer.
+	if not training:
+		for car in traffic:
+			if car != bay_car and car.direction == Vector3.RIGHT and not car.visible:
+				crossing_car = car
+				car.lane = &"inbound"
+				car.odometer = 0.0
+				car.set_braking(false)
+				reset_inbound_car()
+				return
 	crossing_car = add_car(Vector3(-92, 0, THROUGH_LANE_Z), Vector3.RIGHT, THROUGH_SPEED, 0, &"inbound")
 	crossing_car.hide()
 	crossing_car.collision_layer = 0
@@ -1603,10 +1614,12 @@ func update_oncoming_car(dt: float, north_z: float) -> void:
 
 func update_alley_encounter(dt: float, nose_z: float) -> void:
 	var pos := driver.position
-	var checking_left := driver.active_view == 0 and driver.look_yaw >= deg_to_rad(15.0) and driver.camera.global_basis.z.x >= 0.25
+	# External views keep their own camera. Use the driver's glance for the encounter.
+	var looking_west := driver.camera.global_basis.z.x if driver.active_view == 0 else sin(driver.rotation.y + driver.look_yaw)
+	var checking_left := driver.look_yaw >= deg_to_rad(15.0) and looking_west >= 0.25
 	update_through_car(dt, nose_z, checking_left)
 	if not bay_released and turn_started_at < 0 and pos.z <= CHECK_ZONE_Z and pos.x < Street.ALLEY_HALF:
-		if checking_left and bay_car.out_of_view(driver.camera):
+		if checking_left and (driver.active_view != 0 or bay_car.out_of_view(driver.camera)):
 			bay_released = true
 	if not entered_road:
 		if nose_z <= STOP_LINE_Z or (pos.x > Street.ALLEY_HALF and pos.z < 11):
@@ -1641,8 +1654,7 @@ func simulate(dt: float, gas: bool, brake_reverse: bool, brake: bool, turn: floa
 	var north_z := driver.position.z - absf(driver.basis.z.z)*Driver.HALF_LENGTH - absf(driver.basis.x.z)*Driver.HALF_WIDTH
 	if stage == 0:
 		approach_accel = lerpf(approach_accel, (driver.speed - previous_speed)/dt, 1.0-exp(-8.0*dt))
-		if training: update_alley_encounter(dt, north_z)
-		else: flow.alley(self,north_z)
+		update_alley_encounter(dt, north_z)
 	elif stage == 1:
 		if training: update_stage2_encounter(dt)
 		else: flow.lane_change(self,dt)
@@ -1867,11 +1879,11 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		return true
 	if stage == 4 and advance_stage5_world(dt, check_driver):
 		return true
-	if training and stage == 0 and saw_crossing_car and not street.signal_red and turn_started_at < 0 and crossing_car.position.x > 20.7:
+	if stage == 0 and saw_crossing_car and not street.signal_red and turn_started_at < 0 and crossing_car.position.x > 20.7:
 		var clearing_light := traffic.any(func(car: Traffic) -> bool: return car.lane == &"passing" and car.position.x < 23.0)
 		if not clearing_light:
 			street.set_signal(true)
-	if training and stage == 0 and street.signal_red and turn_started_at >= 0 and elapsed-turn_started_at >= RED_AFTER_TURN:
+	if stage == 0 and street.signal_red and turn_started_at >= 0 and elapsed-turn_started_at >= RED_AFTER_TURN:
 		street.set_signal(false)
 	for car in traffic:
 		if not car.visible:
@@ -1879,8 +1891,8 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		if car.lane in [&"follower", &"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail", &"s5_tail", &"s5_opp"]:
 			continue
 		if car.lane == &"bay":
-			var lead_clear := saw_crossing_car and (not training or crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x))
-			bay_car.pull_out(dt, bay_released, elapsed, lead_clear, turn_started_at if training else flow.clearance_time)
+			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)
+			bay_car.pull_out(dt, bay_released, elapsed, lead_clear, turn_started_at)
 			continue
 		var gap := 1000.0
 		var lead_holding := s2_lead_braked and is_zero_approx(s2_lead_car.cruise)
@@ -1902,7 +1914,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 				var player_gap := relative.dot(car.direction)-player_length-Traffic.CAR_LENGTH/2-1.25
 				if car == oncoming_car or (car == s2_right_car and not s2_right_passed and (training or relative.z > -Traffic.CAR_LENGTH-.35)) or (car == s2_tail_car and s2_tail_attacking):
 					pass
-				elif training and car == crossing_car and (not saw_crossing_car or car.position.x < ALLEY_CLEAR_X):
+				elif car == crossing_car and (not saw_crossing_car or car.position.x < ALLEY_CLEAR_X):
 					var stop_distance := car.speed*car.speed/(2.0*Traffic.BRAKE_RATE)
 					var brake_trigger := stop_distance if (saw_crossing_car or driver.position.x <= 3.2) else 0.0
 					emergency_brake = player_gap < brake_trigger
@@ -1917,7 +1929,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		if absf(car.position.x) > 89 or car.position.z < -68:
 			car.hide()
 			car.collision_layer = 0
-			if car.lane == &"passing":
+			if car.lane == &"passing" and (stage != 0 or training):
 				retire_passer.call_deferred(car)
 	return false
 
