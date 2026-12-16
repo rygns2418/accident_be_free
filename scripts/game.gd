@@ -45,8 +45,6 @@ const S4_GRANNY_START_X := 4.88
 const S4_GRANNY_CLEAR_X := -0.15
 const S4_GRANNY_STOP_X := -8.8
 const S4_HAZARD_WINDOW := 0.95
-const S5_MAX_SPEED := 10.6
-const S5_ACCEL_RATE := 3.1
 const S5_PACE_GRACE := 3.6
 const S5_MIN_EARLY_SPEED := 5.8
 const S5_LEAD_TRIGGER_Z := 75.5
@@ -78,6 +76,8 @@ var preferred_view := 0
 var street: Street
 var driver: Driver
 var traffic: Array[Traffic] = []
+@onready var road: TextureRect = $Road
+@onready var world_view: SubViewport = $Road/World
 var hud := Hud.new()
 var preview := Camera3D.new()
 var elapsed := 0.0
@@ -164,11 +164,22 @@ var s5_no_yield_fail := false
 var hazard_enabled_at := -10.0
 const RED_AFTER_TURN := 6.8
 
+func resize_road() -> void:
+	# The road keeps its original camera aspect. Render at the actual window scale.
+	var window := get_window()
+	if DisplayServer.get_name()=="headless" or window.content_scale_size == Vector2i.ZERO: return
+	var ratio := Vector2(window.size) / Vector2(window.content_scale_size)
+	var pixels := Vector2i((road.size * minf(ratio.x,ratio.y)).round())
+	if pixels.x > 0 and pixels.y > 0: world_view.size = pixels
+
 func _ready() -> void:
 	if DisplayServer.get_name()!="headless" and not OS.has_feature("web"):
 		get_tree().auto_accept_quit=false
 	profile.read()
-	add_child(sound)
+	road.texture = world_view.get_texture()
+	get_viewport().size_changed.connect(resize_road)
+	resize_road()
+	world_view.add_child(sound)
 	hud.profile = profile
 	hud.mode_changed.connect(switch_mode)
 	hud.options_closed.connect(apply_settings)
@@ -177,7 +188,7 @@ func _ready() -> void:
 	hud.replay_action.connect(replay_command)
 	hud.replay_seek.connect(seek_replay)
 	hud.retry_pressed.connect(func(): begin(stage))
-	add_child(preview)
+	world_view.add_child(preview)
 	add_child(hud)
 	hud.stage_chosen.connect(show_menu)
 	hud.primary_pressed.connect(primary)
@@ -197,7 +208,7 @@ func load_stage(index: int) -> void:
 	flow=RoadFlow.new()
 	training=profile.values.training
 	if street:
-		remove_child(street)
+		world_view.remove_child(street)
 		street.queue_free()
 	traffic.clear()
 	bay_car = null
@@ -284,15 +295,16 @@ func load_stage(index: int) -> void:
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
 	street = Street.new()
-	add_child(street)
+	world_view.add_child(street)
 	street.build(stage)
 	street.finish_world(profile.values.economy)
 	driver = Driver.new()
 	street.add_child(driver)
 	driver.position = street.start
 	driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
-	driver.max_speed = S4_MAX_SPEED if stage == 3 else (S5_MAX_SPEED if stage == 4 else Driver.MAX_SPEED)
-	driver.accel_rate = S4_ACCEL_RATE if stage == 3 else (S5_ACCEL_RATE if stage == 4 else 3.7)
+	if stage == 3:
+		driver.max_speed = S4_MAX_SPEED
+		driver.accel_rate = S4_ACCEL_RATE
 	driver.set_headlights(stage == 3)
 	driver.set_hazards(false)
 	driver.cockpit_for_glances = training or stage == 1
@@ -377,7 +389,7 @@ func apply_settings() -> void:
 	driver.low_quality=cfg.economy
 	driver.camera.fov=driver.field_of_view if driver.active_view==0 else 59
 	var aa := Viewport.MSAA_DISABLED if cfg.economy else Viewport.MSAA_4X
-	if get_viewport().msaa_3d!=aa: get_viewport().msaa_3d=aa
+	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int) -> void:
 	attempt = (attempt+1)%3 if state!=State.MENU and stage==index else 0
@@ -1204,7 +1216,7 @@ func advance_stage5_world(dt: float, check_driver: bool) -> bool:
 			# Once the lead cyclist pack appears, the trailing car stays courteous so anticipatory slowdowns are never punished.
 			var stop_margin := maxf(0.0, bumper_gap - 4.8)
 			var target_speed := minf(driver.speed + (sep - 19.0) * 0.7, sqrt(2.0 * 9.5 * stop_margin))
-			target_speed = clampf(target_speed, 0.0, S5_MAX_SPEED)
+			target_speed = clampf(target_speed, 0.0, driver.max_speed)
 			var rate := 13.5 if target_speed < s5_tail_car.speed else 4.8
 			s5_tail_car.speed = move_toward(s5_tail_car.speed, target_speed, rate * dt)
 			var step := minf(s5_tail_car.speed * dt, stop_margin)
@@ -1212,7 +1224,7 @@ func advance_stage5_world(dt: float, check_driver: bool) -> bool:
 			if step > 0.0001:
 				tail_hit = s5_tail_car.move_and_collide(Vector3.FORWARD * step)
 		else:
-			var desired_tail := clampf(driver.speed + (sep - 18.5) * 0.85, 0.0, S5_MAX_SPEED + 1.5)
+			var desired_tail := clampf(driver.speed + (sep - 18.5) * 0.85, 0.0, driver.max_speed + 1.5)
 			var rate := 6.2 if desired_tail > s5_tail_car.speed else 10.5
 			s5_tail_car.speed = move_toward(s5_tail_car.speed, desired_tail, rate * dt)
 			var step := minf(s5_tail_car.speed * dt, maxf(0.0, bumper_gap - 5.2))

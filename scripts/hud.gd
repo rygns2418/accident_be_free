@@ -288,12 +288,79 @@ var distance_label: Label
 var minimap: NavMap
 var start_banner: ColorRect
 
+# This strip is a sibling of the road HUD, so it stays visible through camera
+# changes, pauses and restarts, independently of the optional driving hints.
+const GUIDE_COLUMNS := [
+	[161, ["W","가속"], ["S","제동"]],
+	[276, ["A D","좌우 조향"], ["G","전진·후진"]],
+	[440, ["Space","급제동"], ["F","비상등"]],
+	[604, ["Q E","좌우 확인"], ["우클릭","드래그로 보기"]],
+	[800, ["Z X","방향지시등"], ["H","경적"]],
+	[984, ["C","시점 전환"], ["M","경로 지도"]],
+	[1131, ["Esc","일시정지"], ["R","재시작"]],
+]
+var guide: ColorRect
+var guide_hint: Label
+var keycaps := {}
+var key_idle := style(Color("#243947"))
+var key_active := style(MINT)
+
+func make_guide() -> void:
+	guide = ColorRect.new()
+	guide.name = "DrivingControls"
+	guide.position = Vector2(0,720)
+	guide.size = Vector2(1280,80)
+	guide.color = Color("#0b1721")
+	guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(guide)
+	plate(guide,Vector2.ZERO,Vector2(1280,1),Color("#46616b"))
+	plate(guide,Vector2(21,17),Vector2(3,17),MINT)
+	label(guide,"주행 조작",Vector2(33,9),Vector2(105,32),18,WHITE,true)
+	guide_hint = label(guide,"",Vector2(21,42),Vector2(120,28),14,MINT,true)
+	plate(guide,Vector2(137,14),Vector2(1,52),Color("#324753"))
+	key_idle.border_color = Color("#425968")
+	key_idle.set_border_width_all(1)
+	for column in GUIDE_COLUMNS:
+		for row in 2:
+			var entry: Array = column[row+1]
+			var x: float = column[0]
+			var y := 11 + 33*row
+			for caption in entry[0].split(" "):
+				var width := maxf(28,ceilf(bold.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x)+16)
+				var cap := label(guide,caption,Vector2(x,y),Vector2(width,26),15,WHITE,true)
+				cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				cap.add_theme_stylebox_override("normal",key_idle)
+				keycaps[caption] = cap
+				x += width+4
+			label(guide,entry[1],Vector2(x+4,y),Vector2(0,26),16,Color("#d7e4eb"),true)
+
+func set_keycap(caption: String, pressed: bool) -> void:
+	if not keycaps.has(caption): return
+	var cap: Label = keycaps[caption]
+	cap.add_theme_stylebox_override("normal",key_active if pressed else key_idle)
+	cap.add_theme_color_override("font_color",INK if pressed else WHITE)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo:
+		var code: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
+		var names := {KEY_UP:"W",KEY_DOWN:"S",KEY_LEFT:"A",KEY_RIGHT:"D",KEY_ESCAPE:"Esc",KEY_P:"Esc"}
+		set_keycap(names.get(code,OS.get_keycode_string(code)),event.pressed)
+	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
+		set_keycap("우클릭",event.pressed)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		for caption in keycaps: set_keycap(caption,false)
+
 func _ready() -> void:
 	add_child(root)
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.size = Vector2(1280,720)
+	root.clip_contents = true
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	make_guide()
 
 func clear() -> void:
+	guide_hint.text = "키보드 · 마우스"
 	dash=null
 	pause_layer=null
 	settings_open=false
@@ -441,6 +508,7 @@ func show_menu(stage: int) -> void:
 
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
+	guide_hint.text = "F1   전체 조작법"
 	training=profile.values.training
 	dash=Instruments.new()
 	dash.size=Vector2(1280,720)
@@ -554,6 +622,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 		start_banner.hide()
 		start_banner.queue_free()
 		start_banner=null
+	guide_hint.text = "키보드 · 마우스"
 	pause_layer=plate(root,Vector2.ZERO,Vector2(1280,720),Color("#050d17ae"))
 	pause_layer.mouse_filter=Control.MOUSE_FILTER_STOP
 	var card:=plate(pause_layer,Vector2(220,141),Vector2(840,438),PANEL)
@@ -568,6 +637,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	button(card,"구간 선택",Vector2(612,342),Vector2(192,56),menu_pressed.emit)
 
 func resume_drive() -> void:
+	guide_hint.text = "F1   전체 조작법"
 	if pause_layer:
 		root.remove_child(pause_layer)
 		pause_layer.queue_free()

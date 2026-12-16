@@ -243,6 +243,39 @@ func lane_change_checks() -> void:
 				await physics_frame
 			check(g.s2_lead_braked,"another glance triggers braking after rewind")
 
+func controls_and_speed_checks() -> void:
+	await start(4)
+	var guide:=g.hud.guide
+	var rect:=guide.get_global_rect()
+	check(guide.is_visible_in_tree() and is_equal_approx(rect.position.y,g.road.size.y) and not rect.intersects(g.hud.root.get_global_rect()) and rect.end==Vector2(1280,800),"a dedicated controls strip sits below the original road and dashboard")
+	var fits:=true
+	for child in guide.get_children():
+		if child is Label and not rect.encloses(child.get_global_rect()): fits=false
+	check(fits and g.hud.keycaps.size()==17 and g.hud.keycaps.has("Space") and g.hud.keycaps.has("우클릭"),"keyboard and mouse controls fit inside the strip")
+	var event:=InputEventKey.new()
+	event.physical_keycode=KEY_W
+	event.pressed=true
+	root.push_input(event,true)
+	var held: bool=g.hud.keycaps["W"].get_theme_stylebox("normal")==g.hud.key_active
+	event.pressed=false
+	root.push_input(event,true)
+	check(held and g.hud.keycaps["W"].get_theme_stylebox("normal")==g.hud.key_idle,"accelerator key lights up while held and clears on release")
+	for view in [1,2,0]:
+		g.change_view(view)
+		press_key(KEY_F1)
+		check(guide.is_visible_in_tree() and guide.get_global_rect()==rect and g.hud.help_panel.visible,"controls remain visible with help in camera %d"%view)
+		press_key(KEY_F1)
+	g.toggle_pause()
+	g.toggle_pause()
+	check(guide.is_visible_in_tree() and not g.hud.help_panel.visible,"pause and resume keep the permanent strip")
+	for i in 300:
+		if g.state!=Game.State.DRIVING: break
+		g.simulate(DT,true,false,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and g.driver.gear==3 and g.hud.dash.gear=="D3" and is_equal_approx(g.driver.speed,g.Driver.MAX_SPEED),"school zone reaches the standard car speed in D3 before the crossing")
+	press_key(KEY_R)
+	check(guide==g.hud.guide and guide.is_visible_in_tree() and g.driver.gear==1,"restart retains one controls strip and resets to D1")
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
@@ -288,6 +321,7 @@ func run() -> void:
 	g._physics_process(DT)
 	check(g.elapsed==stamp,"pause freezes motion")
 	g.toggle_pause()
+	await controls_and_speed_checks()
 	await alley_checks()
 	await lane_change_checks()
 	for section in 5: await complete(section)

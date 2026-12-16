@@ -1081,7 +1081,7 @@ func check_stage5() -> void:
 	var no_spoiler := intro_text.find("자전거") == -1 and intro_text.find("후발주자") == -1 and intro_text.find("SUV") == -1
 	var p_map := game.hud.minimap.to_map(Vector2(game.driver.position.x, game.driver.position.z))
 	var map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
-	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, Game.S5_MAX_SPEED) and no_spoiler and map_rect.has_point(p_map), "stage 5 starts in daylight without headlights, tuned speed cap, non-spoiling HUD, and valid minimap")
+	check(not game.driver.headlights[0].visible and is_equal_approx(game.driver.max_speed, game.Driver.MAX_SPEED) and no_spoiler and map_rect.has_point(p_map), "stage 5 starts in daylight without headlights, standard vehicle speed, non-spoiling HUD, and valid minimap")
 	# 2. Dawdling before the lead cyclist pack triggers an early rear-end crash from the trailing car
 	while game.state == Game.State.DRIVING and game.elapsed < 10.0:
 		var crawl := game.driver.speed < 3.2
@@ -1094,16 +1094,19 @@ func check_stage5() -> void:
 	await physics_frame
 	check(game.state == Game.State.DRIVING and is_zero_approx(game.elapsed) and not game.s5_lead_active and not game.s5_straggler_active and not game.s5_tail_attacking and is_zero_approx(game.driver.speed), "retry resets stage 5 lead pack, straggler, tail car, and speed cleanly")
 	# 4. Full-throttle cruise clears the lead pack naturally, spawns the straggler occluded behind the grey SUV, and hits the straggler in 3rd-person
+	var reached_third := false
 	var occluded_at_spawn := false
 	while game.state == Game.State.DRIVING and game.elapsed < 18.0:
 		var was_active: bool = game.s5_straggler_active
 		game.simulate(DT, true, false, false, 0.0, 0.0)
+		reached_third = reached_third or (game.driver.gear == 3 and game.driver.speed > 12.6 and game.hud.dash.gear == "D3")
 		if not was_active and game.s5_straggler_active:
 			var eye := game.driver.camera.global_position
 			var target := game.s5_straggler.position + Vector3(0.0, 0.9, 0.0)
 			var ray := PhysicsRayQueryParameters3D.create(eye, target, 1)
 			occluded_at_spawn = not game.street.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 		await physics_frame
+	check(reached_third, "school zone reaches and displays D3 under full throttle in training")
 	check(game.state == Game.State.CRASHED and game.s5_lead_cleared and game.s5_straggler_active and is_equal_approx(game.s5_straggler.position.z, game.Street.S5_CROSS_Z) and occluded_at_spawn and not game.s5_no_yield_fail and game.driver.active_view == 1, "full throttle clears lead pack, spawns straggler at same crosswalk behind grey SUV (%.1f m/s), and collides in 3rd-person" % game.s5_straggler_trigger_speed)
 	# 5. Last-second Space slam (0.25 s reaction) without pre-slowing still hits the straggler
 	game.begin(4)

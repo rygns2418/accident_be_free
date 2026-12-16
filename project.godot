@@ -10,14 +10,13 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 
 [display]
 window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_height=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 window/size/window_width_override=1280
-window/size/window_height_override=720
+window/size/window_height_override=800
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.69, 0.78, 0.80, 1)
