@@ -31,7 +31,6 @@ func mirror_in_frame(side: String) -> bool:
 func run() -> void:
 	game = load("res://main.tscn").instantiate()
 	game.profile.persist = false
-	game.profile.values.training = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	check(game.state == Game.State.MENU and game.hud.minimap == null, "stage selection on boot")
@@ -238,7 +237,7 @@ func run() -> void:
 	for i in range(60):
 		game.simulate(DT, true, false, false, 0, 0)
 		await physics_frame
-	check(game.state == Game.State.DRIVING and game.driver.speed > Game.S2_CRUISE_SPEED and game.hud.dash.speed > 60 and not game.s2_lead_braked, "stage 2 accelerates immediately above 60 km/h in training (%.1f km/h)" % (game.driver.speed*3.6))
+	check(game.state == Game.State.DRIVING and game.driver.speed > Game.S2_CRUISE_SPEED and game.hud.dash.speed > 60 and not game.s2_lead_braked, "stage 2 accelerates immediately above 60 km/h (%.1f km/h)" % (game.driver.speed*3.6))
 	for i in range(600):
 		if game.state != Game.State.DRIVING:
 			break
@@ -1110,7 +1109,7 @@ func check_stage5() -> void:
 			var ray := PhysicsRayQueryParameters3D.create(eye, target, 1)
 			occluded_at_spawn = not game.street.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 		await physics_frame
-	check(reached_third, "school zone reaches and displays D3 under full throttle in training")
+	check(reached_third, "school zone reaches and displays D3 under full throttle")
 	check(game.state == Game.State.CRASHED and game.s5_lead_cleared and game.s5_straggler_active and is_equal_approx(game.s5_straggler.position.z, game.Street.S5_CROSS_Z) and occluded_at_spawn and not game.s5_no_yield_fail and game.driver.active_view == 1, "full throttle clears lead pack, spawns straggler at same crosswalk behind grey SUV (%.1f m/s), and collides in 3rd-person" % game.s5_straggler_trigger_speed)
 	# 5. Last-second Space slam (0.25 s reaction) without pre-slowing still hits the straggler
 	game.begin(4)

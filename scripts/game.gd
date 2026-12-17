@@ -19,7 +19,6 @@ const S2_MIN_PACE := 9.5
 const S2_SAFE_LEAD_GAP := 18.0
 const S2_MAX_LEAD_GAP := 38.0
 const S2_LEAD_BRAKE_DELAY := 0.30
-const S2_LEAD_BRAKE_RATE := 8.6
 const S2_AUTO_CRUISE_TIME := 1.4
 const S2_GRACE_TIME := 2.0
 const S2_CHECK_ZONE_MAX_Z := 88.0
@@ -60,15 +59,11 @@ var last_short := 0
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 const Profile = preload("res://scripts/profile.gd")
-const RoadFlow = preload("res://scripts/road_flow.gd")
 const Recorder = preload("res://scripts/recorder.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
 var profile := Profile.new()
-var flow := RoadFlow.new()
 var recorder := Recorder.new()
 var sound := Soundscape.new()
-var training := false
-var attempt := 0
 var mouse_yaw := 0.0
 var mouse_drag := false
 var report := {}
@@ -186,7 +181,7 @@ func _ready() -> void:
 	resize_road()
 	world_view.add_child(sound)
 	hud.profile = profile
-	hud.mode_changed.connect(switch_mode)
+	hud.short_requested.connect(func(): show_menu(last_short))
 	hud.options_closed.connect(apply_settings)
 	hud.replay_requested.connect(start_replay)
 	hud.rewind_requested.connect(rewind)
@@ -210,8 +205,6 @@ func load_stage(index: int) -> void:
 	mouse_drag=false
 	mouse_yaw=0
 	recorder=Recorder.new()
-	flow=RoadFlow.new()
-	training=profile.values.training and index!=Route.INDEX
 	if street:
 		world_view.remove_child(street)
 		street.queue_free()
@@ -312,9 +305,8 @@ func load_stage(index: int) -> void:
 		driver.accel_rate = S4_ACCEL_RATE
 	driver.set_headlights(stage == 3)
 	driver.set_hazards(false)
-	driver.cockpit_for_glances = training or stage == 1
+	driver.short_drive = course == null
 	driver.long_approach = stage == 1
-	driver.training = training
 	apply_settings()
 	if course: return
 	if stage == 0:
@@ -328,7 +320,7 @@ func load_stage(index: int) -> void:
 	elif stage == 1:
 		add_car(Vector3(0, 0, -39.0), Vector3.FORWARD, 0.0, 0, &"middle")
 		s2_lead_car = add_car(Vector3(0, 0, Street.S2_START_Z - 14.5), Vector3.FORWARD, S2_CRUISE_SPEED, 1, &"middle")
-		s2_lead_car.brake_rate = 15.0 if training else S2_LEAD_BRAKE_RATE
+		s2_lead_car.brake_rate = 15.0
 		# Make the actual high-mounted stop light legible at the starting distance.
 		s2_lead_car.lamps[0].scale = Vector3(.64,.054,.072)
 		for i in [1,3]: s2_lead_car.lamps[i].scale.y = .091
@@ -342,7 +334,6 @@ func load_stage(index: int) -> void:
 	else:
 		setup_stage5()
 	prepare_oncoming_car()
-	if not training: flow.setup(self,attempt)
 
 func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lane: StringName) -> Traffic:
 	var car := Traffic.new()
@@ -379,14 +370,6 @@ func menu_camera() -> void:
 	preview.look_at(base+Vector3(-.86,1.22,-1.7))
 	preview.h_offset=-.56
 
-func switch_mode() -> void:
-	if course:
-		show_menu(last_short)
-		return
-	profile.values.training=not profile.values.training
-	profile.save()
-	show_menu(stage)
-
 func apply_settings() -> void:
 	var cfg := profile.values
 	sound.volume=cfg.volume
@@ -401,7 +384,6 @@ func apply_settings() -> void:
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int) -> void:
-	attempt = (attempt+1)%3 if state!=State.MENU and stage==index else 0
 	load_stage(index)
 	state = State.DRIVING
 	if course: course.populate(self)
@@ -491,7 +473,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			show_menu(posmod(stage+(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1),STAGE_COUNT))
 		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			show_menu(last_short if course else Route.INDEX)
-		elif state==State.MENU and event.button_index==JOY_BUTTON_X: switch_mode()
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			driver.signal_turn(1 if event.button_index==JOY_BUTTON_DPAD_RIGHT else -1)
 		elif state==State.PAUSED and event.button_index==JOY_BUTTON_B: show_menu(stage)
@@ -510,8 +491,8 @@ func _input(event: InputEvent) -> void:
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed: return
 	var key: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
 	# Some browser/IME combinations only report the logical name for non-printable keys.
-	if event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_TAB,KEY_F1]: key=event.keycode
-	if key in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_TAB,KEY_F1]:
+	if event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F1]: key=event.keycode
+	if key in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F1]:
 		get_viewport().set_input_as_handled()
 	if hud.settings_open:
 		if key==KEY_ESCAPE: hud.close_settings()
@@ -543,7 +524,6 @@ func _input(event: InputEvent) -> void:
 			KEY_UP,KEY_LEFT: show_menu(posmod(stage-1,5))
 			KEY_DOWN,KEY_RIGHT: show_menu((stage+1)%5)
 			KEY_N: show_menu(last_short if course else Route.INDEX)
-			KEY_TAB: switch_mode()
 			KEY_O: hud.show_settings()
 	elif state==State.DRIVING:
 		match key:
@@ -599,17 +579,6 @@ func pressed(key: Key) -> bool:
 	return Input.is_physical_key_pressed(key)
 
 func prepare_inbound_car() -> void:
-	# A missed pass can still be in the rewind window. Reuse off-screen cars
-	# instead of freeing a recorded vehicle on a real-time timer.
-	if not training:
-		for car in traffic:
-			if car != bay_car and car.direction == Vector3.RIGHT and not car.visible:
-				crossing_car = car
-				car.lane = &"inbound"
-				car.odometer = 0.0
-				car.set_braking(false)
-				reset_inbound_car()
-				return
 	crossing_car = add_car(Vector3(-92, 0, THROUGH_LANE_Z), Vector3.RIGHT, THROUGH_SPEED, 0, &"inbound")
 	crossing_car.hide()
 	crossing_car.collision_layer = 0
@@ -704,7 +673,7 @@ func reset_s2_right_car() -> void:
 	s2_right_car.collision_layer = 0
 	s2_right_started = false
 
-# Both modes start the lead car's stop from the first actual sight of the
+# Start the lead car's stop from the first actual sight of the
 # passing car. Looking forward again never cancels or restarts the countdown.
 func observe_stage2_right() -> void:
 	if s2_saw_right or not s2_right_car.visible or used_right_lane: return
@@ -969,9 +938,7 @@ func advance_stage4_world(dt: float, check_driver: bool) -> bool:
 		var sep := s4_tail_car.position.z - driver.position.z
 		var bumper_gap := sep - (Driver.HALF_LENGTH + Traffic.CAR_LENGTH * 0.5)
 		var tail_hit: KinematicCollision3D = null
-		if not training:
-			if flow.follow(self,s4_tail_car,dt): return true
-		elif s4_tail_attacking:
+		if s4_tail_attacking:
 			var chase := maxf(23.5, driver.speed + 16.5)
 			s4_tail_car.cruise = chase
 			s4_tail_car.speed = move_toward(s4_tail_car.speed, chase, 36.0 * dt)
@@ -1157,7 +1124,7 @@ func update_stage5_encounter() -> void:
 	var bumper_z := pos.z - Driver.HALF_LENGTH
 	var left_x := pos.x - absf(driver.basis.x.x) * Driver.HALF_WIDTH - absf(driver.basis.z.x) * Driver.HALF_LENGTH
 	var fwd_speed := maxf(0.0, -driver.velocity.z)
-	if training and not s5_oncoming_triggered and left_x < -0.45 and pos.z > Street.S5_GOAL_Z - 4.0:
+	if not s5_oncoming_triggered and left_x < -0.45 and pos.z > Street.S5_GOAL_Z - 4.0:
 		var spawn_dist := clampf(14.0 + fwd_speed * 0.38, 14.0, 19.5)
 		s5_oncoming_car.position = Vector3(clampf(pos.x, -2.65, -1.35), 0.0, pos.z - spawn_dist)
 		s5_oncoming_car.speed = maxf(20.0, fwd_speed + 14.0)
@@ -1174,7 +1141,7 @@ func update_stage5_encounter() -> void:
 			var body: CharacterBody3D = entry["body"]
 			body.collision_layer = 2
 			body.show()
-	if training and not s5_lead_active and elapsed >= S5_PACE_GRACE and s5_tail_car:
+	if not s5_lead_active and elapsed >= S5_PACE_GRACE and s5_tail_car:
 		var sep := s5_tail_car.position.z - pos.z
 		if fwd_speed < S5_MIN_EARLY_SPEED:
 			s5_tail_attacking = true
@@ -1182,8 +1149,8 @@ func update_stage5_encounter() -> void:
 			s5_tail_attacking = false
 	if s5_lead_cleared and not s5_straggler_active:
 		var dist := bumper_z - Street.S5_CROSS_Z
-		var trigger_dist := clampf(fwd_speed * 1.55, 4.6, 6.4) if training else 6.95+flow.variant*.38
-		if dist <= trigger_dist and (not training or (fwd_speed > 0.2 and dist >= 1.5)):
+		var trigger_dist := clampf(fwd_speed * 1.55, 4.6, 6.4)
+		if dist <= trigger_dist and fwd_speed > 0.2 and dist >= 1.5:
 			s5_launch_straggler(fwd_speed, dist)
 	if s5_straggler_active:
 		if not s5_yielded and bumper_z > Street.S5_CROSS_Z + 0.25 and driver.speed < 1.8:
@@ -1213,9 +1180,7 @@ func advance_stage5_world(dt: float, check_driver: bool) -> bool:
 		var sep := s5_tail_car.position.z - driver.position.z
 		var bumper_gap := sep - (Driver.HALF_LENGTH + Traffic.CAR_LENGTH * 0.5)
 		var tail_hit: KinematicCollision3D = null
-		if not training:
-			if flow.follow(self,s5_tail_car,dt): return true
-		elif s5_tail_attacking and not s5_lead_active:
+		if s5_tail_attacking and not s5_lead_active:
 			var chase := maxf(20.5, driver.speed + 13.5)
 			s5_tail_car.cruise = chase
 			s5_tail_car.speed = move_toward(s5_tail_car.speed, chase, 30.0 * dt)
@@ -1441,9 +1406,6 @@ func update_stage3_encounter() -> void:
 	if s3_safe_committed and pos.x < 22.0 and phase != &"ped_green" and driver.speed < 0.7:
 		s3_safe_committed = false
 	var merging := used_right_lane and pos.x >= 13.8 and pos.x <= 28.5 and (pos.z <= -3.2 or (pos.x >= 15.2 and pos.z <= -1.4))
-	if not training:
-		s3_safe_committed=merging or pos.x>22.0
-		return
 	if merging and not s3_hazard_triggered and not s3_safe_committed:
 		if phase == &"ped_green" and rem >= S3_SAFE_TAIL_MARGIN:
 			if not s3_has_clearing_car(pos.x):
@@ -1453,7 +1415,7 @@ func update_stage3_encounter() -> void:
 			s3_trigger_hazard(pos, reason)
 
 func advance_stage3_world(dt: float, check_driver: bool) -> bool:
-	if training and check_driver and not s3_entered_ramp:
+	if check_driver and not s3_entered_ramp:
 		s3_cycle_time = fmod(s3_cycle_time + dt, 2.4)
 	else:
 		s3_cycle_time = fposmod(s3_cycle_time + dt, S3_CYCLE_DUR)
@@ -1677,25 +1639,20 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 		approach_accel = lerpf(approach_accel, (driver.speed - previous_speed)/dt, 1.0-exp(-8.0*dt))
 		update_alley_encounter(dt, north_z)
 	elif stage == 1:
-		if training: update_stage2_encounter(dt)
-		else: flow.lane_change(self,dt)
+		update_stage2_encounter(dt)
 		if state != State.DRIVING:
 			return
 	elif stage == 2:
 		update_stage3_encounter()
 	elif stage == 3:
-		if training: update_stage4_encounter()
-		else: flow.night(self)
+		update_stage4_encounter()
 		if state != State.DRIVING:
 			return
 	else:
 		update_stage5_encounter()
 		if state != State.DRIVING:
 			return
-	if not training:
-		flow.boundary(self,dt,north_z)
-		if state!=State.DRIVING: return
-	elif stage != 3 and stage != 4:
+	if stage != 3 and stage != 4:
 		update_oncoming_car(dt, north_z)
 	if advance_traffic(dt, true):
 		return
@@ -1788,17 +1745,6 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 	elif stage == 4 and collider is CharacterBody3D:
 		title = "횡단 자전거 충돌"
 		detail = "앞쪽 노란 횡단보도를 건너던 자전거 무리와 부딪혔어요.\n무리와 뒤따를 수 있는 후발주자까지 염두에 두고 속도를 줄이세요."
-	if not training and not course:
-		if collider==s2_tail_car or collider==s4_tail_car or collider==s5_tail_car:
-			title="후방 추돌"
-			detail="뒤차와의 간격이 부족했습니다. 리플레이에서 두 차량의 제동 시점과 속도 차이를 확인하세요."
-		elif collider==s2_right_car: detail="파란 차가 옆에 있을 때 진입했습니다. 전방을 확인하며 감속한 뒤 오른쪽 창으로 차가 완전히 지나갔는지 다시 보세요." if s2_saw_right else "오른쪽 뒤에 파란 차가 있었습니다. E로 거울을 짧게 보고, 전방과 오른쪽을 번갈아 확인하세요."
-		elif collider==s2_lead_car:
-			detail="오른쪽을 보는 사이 앞차가 제동했습니다. E를 놓고 전방을 다시 본 뒤 속도를 줄이세요." if recorder.front_return<0 else "앞차가 멈추기 전에 간격이 좁아졌습니다. 제동등이 보일 때 감속하면서 파란 차가 지나갈 공간을 남기세요."
-		elif collider==bay_car: detail="골목 출구에서 대기 차량이 진입했습니다. 우회전 직전 오른쪽 여유 공간을 살펴보세요."
-		elif collider==s4_granny: detail="주차된 차량 사이에서 보행자가 나타났습니다. 리플레이에서 보행자가 보이기 시작한 위치를 확인하세요."
-		elif collider==s5_straggler: detail="주차된 차량 뒤에서 자전거 한 대가 더 나왔습니다. 무리가 지나간 뒤의 주행 속도를 확인하세요."
-		elif stage==2 and collider is Traffic: detail="합류할 때 본선 차량과 경로가 겹쳤습니다. 신호와 교차로에 남은 차량을 함께 확인하세요."
 	record_result(title,detail,"다시 주행",false)
 	impact.tween_callback(display_result)
 
@@ -1882,17 +1828,7 @@ func update_hud() -> void:
 	else:
 		objective = "안전거리 유지 · 곧 E 확인"
 		hint = "뒤차 주의 · 전방 구간에서 오른쪽 거울"
-	if not training:
-		hint=["본선 확인 후 우회전","E로 우측 확인 · 놓으면 전방 복귀","분기 차로로 올라가 본선 합류","야간 주차 차량 사이에 주의","생활도로 · 천천히 주행"][stage]
-		objective=Hud.TITLES[stage]
-		if stage==1:
-			if used_right_lane: hint="3차로를 따라 교차로에서 우회전"
-			elif s2_saw_right and recorder.front_return<0: hint="E를 놓고 앞차와 간격 확인"
-			elif recorder.front_return>=0: hint="오른쪽을 다시 살피고 여유가 생기면 진입"
-		if turned: hint="도착 구역 안으로 진입"
-		if stage==3 and s4_granny_active and not s4_granny_cleared: hint="전방 주의 · 감속"
-		if stage==4 and s5_lead_active and not s5_straggler_cleared: hint="횡단보도 앞 감속"
-	elif stage==3 and s4_granny_active and not s4_granny_cleared:
+	if stage==3 and s4_granny_active and not s4_granny_cleared:
 		hint="Space 급제동  ·  F 비상등"
 	hud.update_drive(driver.speed, Driver.CAMERA_NAMES[driver.active_view], objective, hint, remaining, driver.hazards_on, driver.hazard_lit)
 	hud.update_minimap(pos, -driver.basis.z, -driver.camera.global_basis.z, street.cross_z, goal_pos, street.signal_red, used_right_lane, elapsed)
@@ -1914,7 +1850,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 	for car in traffic:
 		if not car.visible:
 			continue
-		if car.lane in [&"follower", &"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail", &"s5_tail", &"s5_opp"]:
+		if car.lane in [&"s3_left", &"s3_through", &"s3_south", &"s3_ambush", &"s4_opp", &"s4_tail", &"s5_tail", &"s5_opp"]:
 			continue
 		if car.lane == &"bay":
 			var lead_clear := saw_crossing_car and crossing_car.position.x > maxf(ALLEY_CLEAR_X, bay_car.position.x)
@@ -1938,7 +1874,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 			if relative.dot(car.direction) > 0 and absf(relative.dot(lateral)) < player_side+Driver.HALF_WIDTH+0.15:
 				var player_length := absf(driver.basis.z.dot(car.direction))*Driver.HALF_LENGTH + absf(driver.basis.x.dot(car.direction))*Driver.HALF_WIDTH
 				var player_gap := relative.dot(car.direction)-player_length-Traffic.CAR_LENGTH/2-1.25
-				if car == oncoming_car or (car == s2_right_car and not s2_right_passed and (training or relative.z > -Traffic.CAR_LENGTH-.35)) or (car == s2_tail_car and s2_tail_attacking):
+				if car == oncoming_car or (car == s2_right_car and not s2_right_passed) or (car == s2_tail_car and s2_tail_attacking):
 					pass
 				elif car == crossing_car and (not saw_crossing_car or car.position.x < ALLEY_CLEAR_X):
 					var stop_distance := car.speed*car.speed/(2.0*Traffic.BRAKE_RATE)
@@ -1955,7 +1891,7 @@ func advance_traffic(dt: float, check_driver: bool) -> bool:
 		if absf(car.position.x) > 89 or car.position.z < -68:
 			car.hide()
 			car.collision_layer = 0
-			if car.lane == &"passing" and (stage != 0 or training):
+			if car.lane == &"passing":
 				retire_passer.call_deferred(car)
 	return false
 
@@ -1970,16 +1906,13 @@ func retire_passer(car: Traffic) -> void:
 
 func end_route(title: String,detail: String) -> void:
 	state=State.CRASHED
-	if not training:
-		if title=="우회전 타이밍 놓침": detail="실선 시작 전에 오른쪽 차로로 옮기지 못했습니다. 다음 시도에서는 진입할 공간을 미리 살펴보세요."
-		if title=="양보 정지 미이행": detail="횡단 중인 사람의 진행 경로를 먼저 통과했습니다. 여유를 두고 양보하세요."
 	record_result(title,detail,"다시 주행",false)
 	display_result()
 
 func record_result(title: String,detail: String,action: String,success: bool) -> void:
 	sound.activate(false)
 	recorder.capture(self,true)
-	recorder.can_resume=not training and not success and recorder.span>1.0
+	recorder.can_resume=course!=null and not success and recorder.span>1.0
 	report={"title":title,"detail":detail,"action":action,"success":success,
 		"time":elapsed,"speed":driver.velocity.length()*3.6,"points":recorder.grade(stage),"stage":stage}
 	if course:

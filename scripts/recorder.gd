@@ -6,11 +6,8 @@ const SECONDS := 8.0
 const HZ := 20.0
 const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","gear","rpm","throttle","brake_pressure","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
-const FLOW_FIELDS := ["over_line"]
-const GAME_FIELDS := ["used_right_lane","entered_road","turned","turn_started_at","crossing_car","crossing_started","approach_accel","saw_crossing_car","bay_released","s2_manual_pedal","s2_saw_right","s2_saw_right_at","s2_lead_stop_z","s2_lead_braked","s2_lead_braked_at","s2_gap_at_brake","s2_right_passed","s3_cycle_time","s3_entered_ramp","s3_safe_committed","s4_no_yield_fail","s4_granny_mode","s4_granny_active","s4_granny_done","s4_granny_cleared","s4_granny_z","s4_granny_speed","s4_granny_phase","s4_granny_trigger_speed","s4_granny_trigger_dist","s4_granny_trigger_at","s4_brake_started_at","s4_hazard_warned","s4_yielded","s5_no_yield_fail","s5_lead_active","s5_lead_cleared","s5_lead_speed","s5_straggler_active","s5_straggler_done","s5_straggler_cleared","s5_straggler_speed","s5_straggler_trigger_speed","s5_yielded","hazard_enabled_at"]
 var frames: Array[Dictionary] = []
 var actors: Array[Node3D] = []
-var players: Array = []
 var span := 0.0
 var cursor := 0.0
 var rate := .65
@@ -41,7 +38,7 @@ func bind(g) -> void:
 	if g.s4_granny:
 		actors.append(g.s4_granny)
 		actors.append(g.s4_granny_rig)
-	players.assign(g.s5_lead_pack)
+	var players: Array=g.s5_lead_pack.duplicate()
 	if g.s5_straggler: players.append(g.s5_straggler_data)
 	for rider in players:
 		actors.append(rider.body)
@@ -96,8 +93,10 @@ func restore(obj, names: Array, values: Array) -> void:
 func capture(g,force:=false) -> void:
 	if active: return
 	if not force and not frames.is_empty() and g.elapsed-float(frames.back().t)<1.0/HZ-.00001: return
-	var f: Dictionary={"t":g.elapsed,"d":fields(g.driver,DRIVER_FIELDS),"a":[],"r":[],"red":g.street.signal_red,"phase":g.s3_cycle_time,"cars":[],"stats":fields(self,METRICS)}
-	if g.course: f["course"]=g.course.snapshot()
+	var f: Dictionary={"t":g.elapsed,"d":fields(g.driver,DRIVER_FIELDS),"a":[],"red":g.street.signal_red,"phase":g.s3_cycle_time,"cars":[]}
+	if g.course:
+		f["course"]=g.course.snapshot()
+		f["stats"]=fields(self,METRICS)
 	if g.stage==2:
 		f["turn_lights"]=[]
 		for d in g.s3_left_dists: f.turn_lights.append(d<56 and int(g.elapsed/.34)%2==0)
@@ -108,13 +107,6 @@ func capture(g,force:=false) -> void:
 			f.a.append([actor.transform,actor.visible,actor.collision_layer if actor is CollisionObject3D else 0])
 	for car in g.traffic:
 		f.cars.append([car,fields(car,CAR_FIELDS)])
-	for rider in players: f.r.append([rider.phase,rider.done])
-	if not g.training:
-		f["game"]=fields(g,GAME_FIELDS)
-		f["flow"]=fields(g.flow,FLOW_FIELDS)
-		f["history"]=g.flow.history.duplicate()
-		f["dists"]=g.s3_left_dists.duplicate()
-		f["bay"]=g.bay_car.distance if g.bay_car else 0.0
 	frames.append(f)
 	while frames.size()>2 and g.elapsed-float(frames[0].t)>SECONDS: frames.pop_front()
 	span=g.elapsed-float(frames[0].t)
@@ -174,17 +166,9 @@ func apply(g, t: float, rewind:=false) -> void:
 				lamp.material_override=g.Street.Art.emissive(Color("#ffb833"),1.5) if blink else g.Street.Art.material(Color("#7a5c24"))
 	if g.stage==3: g.street.set_s4_hazards(fmod(f.t,.92)<.46)
 	if g.stage==4: g.street.set_s5_hazards(fmod(f.t,.88)<.44)
-	if rewind and not g.training:
-		if g.course: g.course.restore_state(f.course)
-		restore(g,GAME_FIELDS,f.game)
-		restore(g.flow,FLOW_FIELDS,f.flow)
+	if rewind and g.course:
+		g.course.restore_state(f.course)
 		restore(self,METRICS,f.stats)
-		g.flow.history.assign(f.history)
-		g.s3_left_dists.assign(f.dists)
-		if g.bay_car: g.bay_car.distance=f.bay
-		for i in players.size():
-			players[i].phase=f.r[i][0]
-			players[i].done=f.r[i][1]
 		g.elapsed=f.t
 		frames.resize(index+1)
 		span=f.t-frames.front().t

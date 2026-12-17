@@ -6,7 +6,7 @@ signal menu_pressed
 signal pause_pressed
 signal camera_pressed
 signal hazard_pressed
-signal mode_changed
+signal short_requested
 signal options_closed
 signal replay_requested
 signal replay_action(cmd: String)
@@ -29,7 +29,6 @@ var playback_bar: ColorRect
 var playback_toggle: Button
 var playback_rate: Button
 var show_map := false
-var training := false
 
 
 const Street = preload("res://scripts/street.gd")
@@ -42,10 +41,10 @@ const MINT := Color("#87e3cb")
 const TITLES := ["골목 끝 우회전", "세 번째 차로", "오르막 합류로", "야간 직선도로", "스쿨존 횡단보도"]
 const BRIEFS := [
 	"골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.",
-	"주행 흐름을 유지하며 오른쪽 거울(E)을 확인하고,\n3차로로 옮겨 우회전해 도착 구역에 진입하세요.",
-	"오르막 전용 우회전차로는 좌회전 시야가 가려집니다.\n주변 신호를 읽어 바로 합류한 뒤 직진하세요.",
-	"어두운 왕복 4차로, 끝 차선에 불법주차가 이어집니다.\n전방을 주시하며 끝까지 직진해 도착 구역에 진입하세요.",
-	"양쪽 갓길에 주차된 차량이 많은 낮 시간 생활도로입니다.\n전방 흐름을 살피며 직진해 도착 구역에 진입하세요.",
+	"60 km/h로 출발합니다. 앞차와 거리를 벌리세요.\n우측(E)과 전방을 번갈아 보며 3차로로 옮기세요.",
+	"오르막 우회전 차로에서는 왼쪽이 잘 안 보입니다.\n주변 신호를 살피고 본선에 합류해 직진하세요.",
+	"야간에는 주차된 차 사이를 살피세요.\n급제동할 때는 F로 비상등을 켜 뒤차에 알리세요.",
+	"양쪽 갓길에 주차된 차가 많은 스쿨존입니다.\n앞을 살피며 민트색 도착 구역까지 직진하세요.",
 ]
 const OBJECTIVES := ["우회전해 도착 구역으로", "앞차 안전거리 확보", "전용 우회전차로로 진입", "직진해 도착 구역으로", "직진해 도착 구역으로"]
 const HINTS := [
@@ -460,7 +459,6 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 	node.offset_right = at.x+dims.x
 	node.offset_bottom = at.y+dims.y
 
-const SUMMARY := ["골목에서 본선으로 우회전해 도착 지점까지 주행하세요.","60 km/h로 출발합니다. E로 오른쪽 거울을 짧게 보고, 전방과 우측을 번갈아 살피며 3차로로 옮기세요.","오르막에서 우측 분기 차로를 따라 본선에 합류하세요.","어두운 도심 간선도로를 따라 직진하세요.","주차 차량이 많은 생활도로를 따라 직진하세요."]
 const AREA := ["주간     /     이면도로","주간     /     도심 간선도로","주간     /     경사 교차로","야간     /     왕복 4차로","주간     /     어린이 보호구역"]
 const CONTROLS := "W / S   가속 · 제동        A / D   조향        Space   급제동        방향키   가속 · 제동 · 조향\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
 
@@ -473,7 +471,6 @@ func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,t
 
 func show_menu(stage: int, route: Route=null, previous:=0) -> void:
 	clear()
-	training=profile.values.training and not route
 	var grad:=Gradient.new()
 	grad.offsets=PackedFloat32Array([0.0,.38,.77,1.0])
 	grad.colors=PackedColorArray([Color("#08131bf9"),Color("#091721e9"),Color("#0b151e17"),Color("#0a142007")])
@@ -492,18 +489,15 @@ func show_menu(stage: int, route: Route=null, previous:=0) -> void:
 		mark.rotation=.32
 	label(root,"ACCIDENT   /   BEFREE",Vector2(88,37),Vector2(340,32),16,WHITE,true)
 	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
-	var sub := "교육  ·  지정된 위험 상황과 대처 연습" if training else "시뮬레이션  ·  주변 교통을 살피며 직접 운전"
-	var browse:=button(root,"단편 모드    N" if route else "일반 코스    N",Vector2(802 if not route else 967,38),Vector2(153,42),stage_chosen.emit.bind(previous if route else Route.INDEX),false,true)
+	var browse:=button(root,"단편 모드    N" if route else "일반 코스    N",Vector2(967,38),Vector2(153,42),stage_chosen.emit.bind(previous if route else Route.INDEX),false,true)
 	browse.add_theme_font_size_override("font_size",16)
+	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
+	opt.add_theme_font_size_override("font_size",15)
 	if route:
 		course_menu(route)
 		return
-	label(root,sub,Vector2(50,158),Vector2(420,30),16,MINT,true)
-	var mode:=button(root,"모드 전환    Tab",Vector2(968,38),Vector2(150,42),mode_changed.emit)
-	mode.add_theme_font_size_override("font_size",15)
-	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
-	opt.add_theme_font_size_override("font_size",15)
-	label(root,"단편 모드",Vector2(50,214),Vector2(300,28),15,MUTED,true)
+	label(root,"단편 모드    /    위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
+	label(root,"구간 선택",Vector2(50,214),Vector2(300,28),15,MUTED,true)
 	var n:=0
 	for i in 5:
 		if profile.best(i)>=0: n+=1
@@ -518,18 +512,14 @@ func show_menu(stage: int, route: Route=null, previous:=0) -> void:
 		var record:int=profile.best(i)
 		var score:="최고 %d"%record if record>=0 else ("선택" if i==stage else "")
 		label(choose,score,Vector2(299,0),Vector2(95,46),14,MINT if i==stage else MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var detail: String=SUMMARY[stage] if not training else BRIEFS[stage].replace("\n"," ")
-	if training and stage==3: detail="비상 정지 훈련  ·  급제동 시 F로 비상등을 켜 뒤차에 알리세요."
-	wrapped(root,detail,Vector2(50,511),Vector2(426,62),17,WHITE)
+	wrapped(root,BRIEFS[stage],Vector2(50,511),Vector2(426,62),17,WHITE)
 	button(root,"주행 시작                                    Enter   →",Vector2(48,589),Vector2(414,57),primary_pressed.emit,true)
-	label(root,"1 – 5    코스 선택           F1    주행 중 조작법",Vector2(50,660),Vector2(436,27),15,MUTED)
+	label(root,"1 – 5    구간 선택           F1    주행 중 조작법",Vector2(50,660),Vector2(436,27),15,MUTED)
 	var tag:=plate(root,Vector2(928,626),Vector2(307,54),Color("#0a1722da"))
 	plate(tag,Vector2.ZERO,Vector2(3,54),ACCENT)
 	label(tag,"0%d     %s"%[stage+1,AREA[stage]],Vector2(19,0),Vector2(280,54),16,WHITE,true)
 
 func course_menu(route: Route) -> void:
-	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
-	opt.add_theme_font_size_override("font_size",15)
 	label(root,"일반 코스    /    화성시     ·     주간",Vector2(50,158),Vector2(425,30),16,MINT,true)
 	var card:=plate(root,Vector2(48,219),Vector2(414,286),PANEL)
 	plate(card,Vector2.ZERO,Vector2(4,286),MINT)
@@ -554,7 +544,6 @@ func course_menu(route: Route) -> void:
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
 	guide_hint.text = "F1   전체 조작법"
-	training=profile.values.training and stage!=Route.INDEX
 	dash=Instruments.new()
 	dash.size=Vector2(1280,720)
 	dash.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -567,7 +556,6 @@ func show_drive(stage: int,show_intro:=true) -> void:
 	plate(cue,Vector2.ZERO,Vector2(3,68),MINT)
 	objective_label=label(cue,"",Vector2(15,5),Vector2(318,29),18,WHITE,true)
 	hint_label=label(cue,"",Vector2(15,34),Vector2(315,25),14,MUTED)
-	cue.visible=training or profile.values.assist or stage==Route.INDEX
 	map_panel=plate(root,Vector2(28,528),Vector2(284,160),Color("#0d1a24ef"))
 	label(map_panel,"경로",Vector2(13,5),Vector2(174,30),15,MINT,true)
 	distance_label=label(map_panel,"",Vector2(183,5),Vector2(88,30),16,WHITE,true)
@@ -591,7 +579,7 @@ func show_drive(stage: int,show_intro:=true) -> void:
 	hazard_button.add_theme_font_size_override("font_size",14)
 	hazard_bar=plate(hazard_button,Vector2.ZERO,Vector2(3,38),ACCENT)
 	if show_intro and stage!=Route.INDEX:
-		start_banner=plate(root,Vector2(77 if not cue.visible else 141,24 if not cue.visible else 100),Vector2(316,48),Color("#101e29de"))
+		start_banner=plate(root,Vector2(141,100),Vector2(316,48),Color("#101e29de"))
 		plate(start_banner,Vector2.ZERO,Vector2(3,48),ACCENT)
 		var intro: String="E  우측 거울    ·    놓으면 전방 복귀" if stage==1 else "0%d   %s      ·      F1  조작법"%[stage+1,TITLES[stage]]
 		label(start_banner,intro,Vector2(15,0),Vector2(296,48),16,WHITE,true)
@@ -610,7 +598,7 @@ func update_drive(speed: float,view_name: String,objective: String,hint: String,
 	objective_label.text=objective
 	hint_label.text=hint
 	distance_label.text="%d m"%roundi(maxf(0,remaining_meters))
-	hazard_button.visible=training or hazards_on
+	hazard_button.visible=minimap.stage!=Route.INDEX or hazards_on
 	var next_state:=(2 if hazard_lit else 1) if hazards_on else 0
 	if next_state!=hazard_ui_state:
 		hazard_ui_state=next_state
@@ -623,8 +611,8 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 	dash.read(car,stage,remaining,turned,right_lane,cross_z)
 	meter.visible=not dash.visible or absf(car.look_yaw)>.3
 	map_panel.visible=show_map or car.active_view!=0
-	if not training and hazard_button.visible: hazard_button.position.y=161 if cue.visible else 84
-	if meter.visible and car.turn_signal!=0 and not training:
+	if stage==Route.INDEX: hazard_button.position.y=161
+	if meter.visible and car.turn_signal!=0 and stage==Route.INDEX:
 		hazard_button.visible=true
 		hazard_ui_state=-1
 		hazard_button.text="◀  좌측" if car.turn_signal<0 else "우측  ▶"
@@ -654,7 +642,7 @@ func help_visible() -> void:
 	if help_panel: help_panel.visible=not help_panel.visible
 
 func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: Vector3, cross_z: float, goal_pos: Vector3, signal_red: bool, used_right_lane: bool, clock: float) -> void:
-	if minimap and (map_panel.visible or training):
+	if minimap and (map_panel.visible or minimap.stage!=Route.INDEX):
 		minimap.player_pos = player_pos
 		minimap.player_forward = player_forward
 		minimap.look_forward = look_forward
@@ -690,14 +678,13 @@ func resume_drive() -> void:
 		root.remove_child(pause_layer)
 		pause_layer.queue_free()
 		pause_layer=null
-	if cue: cue.visible=training or profile.values.assist or minimap.stage==Route.INDEX
 
 func show_settings() -> void:
 	if settings_open: return
 	settings_open=true
 	modal=plate(root,Vector2.ZERO,Vector2(1280,720),Color("#060e19c2"))
 	modal.mouse_filter=Control.MOUSE_FILTER_STOP
-	var card:=plate(modal,Vector2(302,57),Vector2(676,606),Color("#111e29"))
+	var card:=plate(modal,Vector2(302,80),Vector2(676,560),Color("#111e29"))
 	plate(card,Vector2.ZERO,Vector2(676,4),MINT)
 	label(card,"주행 설정",Vector2(36,22),Vector2(540,60),36,WHITE,true)
 	var specs:=[["volume","전체 음량",0.,1.,.05],["sensitivity","조향 감도",.6,1.5,.05],["fov","운전석 화각",64.,88.,1.],["height","시트 높이",-.075,.075,.005],["motion","카메라 움직임",0.,1.,.05]]
@@ -718,7 +705,7 @@ func show_settings() -> void:
 		value_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		change_value(slider.value,spec[0],value_label)
 		slider.value_changed.connect(change_value.bind(spec[0],value_label))
-	var flags:=[["assist","주행 중 안내 표시"],["economy","경량 그래픽  ·  그림자 거리는 코스 진입 시 적용"],["auto_replay","사고 직후 자동 리플레이"]]
+	var flags:=[["economy","경량 그래픽  ·  그림자 거리는 코스 진입 시 적용"],["auto_replay","사고 직후 자동 리플레이"]]
 	for i in flags.size():
 		var flag: Array=flags[i]
 		label(card,flag[1],Vector2(38,360+i*46),Vector2(486,40),17,WHITE)
@@ -726,7 +713,7 @@ func show_settings() -> void:
 		var toggle:=button(card,"켜짐" if on else "꺼짐",Vector2(543,364+i*46),Vector2(92,34),toggle_option.bind(flag[0]))
 		toggle.name=flag[0]
 		toggle.add_theme_font_size_override("font_size",15)
-	button(card,"저장하고 닫기      Esc",Vector2(36,527),Vector2(604,50),close_settings,true)
+	button(card,"저장하고 닫기      Esc",Vector2(36,481),Vector2(604,50),close_settings,true)
 
 func change_value(value: float, key: String, target: Label) -> void:
 	profile.values[key]=value
@@ -770,7 +757,7 @@ func report_card(data: Dictionary,rec) -> void:
 		label(card,rows[i][1],Vector2(254,254+36*i),Vector2(245,33),17,tint if i==0 else WHITE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	button(card,data.action,Vector2(32,463),Vector2(234,53),primary_pressed.emit,true)
 	if data.stage==Route.INDEX and ok:
-		button(card,"단편 모드",Vector2(278,463),Vector2(224,53),mode_changed.emit)
+		button(card,"단편 모드",Vector2(278,463),Vector2(224,53),short_requested.emit)
 	else:
 		button(card,"코스 메뉴" if data.stage==Route.INDEX else "구간 선택",Vector2(278,463),Vector2(224,53),menu_pressed.emit)
 	if rec.span>.1:

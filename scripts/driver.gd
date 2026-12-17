@@ -18,10 +18,9 @@ var look_yaw := 0.0
 var slope_pitch := 0.0
 var view := 0
 var active_view := -1
-var cockpit_for_glances := false
 var long_approach := false
 const WHEELBASE := 2.51
-var training := false
+var short_drive := false
 var throttle := 0.0
 var brake_pressure := 0.0
 var hard_braking := false
@@ -257,17 +256,17 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	if brake:
 		speed = move_toward(speed,0,BRAKE_DECELERATION*dt)
 	elif service_brake:
-		var strength := 8.5 if training else lerpf(1.2,6.8,brake_pressure)
+		var strength := 8.5 if short_drive else lerpf(1.2,6.8,brake_pressure)
 		speed = move_toward(speed,0,strength*dt)
 	elif pedal:
-		# Keep low-speed training maneuvers linear and ease in drag around the first upshift.
-		var resistance := smoothstep(5.0,8.0,v) if training else 1.0
+		# Keep low-speed maneuvers linear and ease in drag around the first upshift.
+		var resistance := smoothstep(5.0,8.0,v) if short_drive else 1.0
 		var rate := accel_rate / (1.0 + resistance*.0025*v*v)
-		if not training:
+		if not short_drive:
 			rate = rate*throttle - sin(slope_pitch)*5.0
 		speed += maxf(0.0,rate)*dt
 	elif not hold_speed:
-		if training:
+		if short_drive:
 			speed = move_toward(speed,0,1.35*dt)
 		else:
 			# Creep only after pulling away, so a parked car will not launch on its own.
@@ -278,11 +277,11 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	rpm = lerpf(rpm,clampf(790+v*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
 	var target := clampf(turn,-1,1)
 	var unwind := is_zero_approx(target) or signf(target) != signf(steering)
-	var gain := 3.3 if training else (4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,v)))
+	var gain := 3.3 if short_drive else (4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,v)))
 	if not unwind: gain *= sensitivity
 	steering = move_toward(steering,target,gain*dt)
 	var old_yaw := rotation.y
-	if training:
+	if short_drive:
 		wheel_angle = atan(WHEELBASE*steering*.204/(1+v*.037))
 	else:
 		var lock := deg_to_rad(32.0)/(1.0+0.013*v*v)
@@ -378,7 +377,7 @@ func apply_ground(height: float, pitch: float) -> void:
 
 func update_camera(dt: float, glance: float, snap := false) -> void:
 	look_yaw = lerp_angle(look_yaw, -glance*GLANCE_ANGLE, 1.0-exp(-dt*11.0))
-	var use_driver_eye := cockpit_for_glances and (glance != 0 or absf(look_yaw) > 0.09)
+	var use_driver_eye := short_drive and (glance != 0 or absf(look_yaw) > 0.09)
 	var next := 0 if use_driver_eye else view
 	if active_view != next:
 		configure_camera(next)

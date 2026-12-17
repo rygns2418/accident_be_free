@@ -1,17 +1,18 @@
-extends "res://tests/simulation.gd"
+extends "res://tests/controls.gd"
 
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
 	root.add_child(g)
 	g.set_physics_process(false)
-	press_key(KEY_TAB)
 	press_key(KEY_2)
 	press_key(KEY_N)
-	check(g.course!=null and not g.training and g.profile.values.training,"N enters the continuous course without changing the saved lesson mode")
+	check(g.course!=null and not g.driver.short_drive,"N enters the continuous course")
 	press_key(KEY_N)
-	check(g.stage==1 and g.training,"N returns to the selected short drive")
+	check(g.stage==1 and g.driver.short_drive,"N returns to the selected short drive")
 	press_key(KEY_N)
+	press_key(KEY_TAB)
+	check(g.course!=null,"Tab leaves course selection unchanged")
 	press_key(KEY_ENTER)
 	await physics_frame
 	var route:=g.course.route
@@ -76,6 +77,19 @@ func run() -> void:
 	check(g.state==Game.State.CRASHED and g.report.title=="도착 구역 통과","overshooting the station never requires reverse gear")
 	press_key(KEY_R)
 	await physics_frame
+	g.driver.transform=g.course.route.frame(g.course.route.length-2)
+	g.course.distance=g.course.route.length-2
+	g.course.passed=7
+	g.simulate(DT,false,true,false,0,0)
+	var back: Button
+	for item in g.hud.root.find_children("*","Button",true,false):
+		if item.text=="단편 모드": back=item
+	check(back!=null,"course result offers a direct return to short drives")
+	if back:
+		back.pressed.emit()
+		check(g.course==null and g.stage==1,"course result returns to selected short drive")
+	g.begin(g.Route.INDEX)
+	await physics_frame
 	await drive()
 	g.sound.shutdown()
 	quit(1 if failed else 0)
@@ -127,4 +141,15 @@ func drive() -> void:
 		g.primary()
 		check(g.course!=null and g.state==Game.State.MENU,"finish leads back to the course menu")
 		press_key(KEY_N)
-		check(g.course==null and g.stage==1 and g.training,"short drive settings survive the whole trip")
+		check(g.course==null and g.stage==1 and g.driver.short_drive,"short drive settings survive the whole trip")
+
+func steer(path: Curve3D) -> float:
+	var p:=g.driver.position
+	p.y=0
+	var target:=path.sample_baked(minf(path.get_closest_offset(p)+3.55,path.get_baked_length()))
+	var diff:=target-p
+	var lateral:=diff.dot(Vector3.RIGHT.rotated(Vector3.UP,g.driver.rotation.y))
+	var k:=2.0*lateral/maxf(diff.length_squared(),.1)
+	var lock:=deg_to_rad(32.0)/(1.0+.013*g.driver.speed*g.driver.speed)
+	var ratio:=clampf(atan(2.51*k)/lock,-1,1)
+	return signf(ratio)*(sqrt(.62*.62+4*.38*absf(ratio))-.62)/.76

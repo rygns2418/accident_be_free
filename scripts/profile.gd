@@ -2,8 +2,8 @@ extends RefCounted
 
 const FILE := "user://driving.cfg"
 var values := {
-	"training":false,"sensitivity":1.0,"fov":72.0,"height":0.0,"motion":.62,
-	"volume":.68,"economy":OS.has_feature("web"),"assist":false,"auto_replay":false
+	"sensitivity":1.0,"fov":72.0,"height":0.0,"motion":.62,
+	"volume":.68,"economy":OS.has_feature("web"),"auto_replay":false
 }
 var records := {}
 var persist := true
@@ -11,10 +11,14 @@ var persist := true
 func read() -> void:
 	var file := ConfigFile.new()
 	if not persist or file.load(FILE)!=OK: return
+	apply_config(file)
+
+func apply_config(file: ConfigFile) -> void:
 	for key in values:
 		var v = file.get_value("settings",key,values[key])
 		if typeof(v)==typeof(values[key]): values[key]=v
-	for k in ["sim","lesson","course"]:
+	# Preserve archived scores when saving an older profile.
+	for k in ["lesson","course","sim"]:
 		var data = file.get_value("score",k,{})
 		if data is Dictionary: records[k]=data
 
@@ -28,7 +32,7 @@ func save() -> void:
 
 func category(stage: int) -> String:
 	if stage==preload("res://scripts/dongtan_route.gd").INDEX: return "course"
-	return "lesson" if values.training else "sim"
+	return "lesson"
 
 func best(stage: int) -> int:
 	return records.get(category(stage),{}).get(stage,-1)
