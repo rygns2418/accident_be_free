@@ -363,7 +363,7 @@ func slope_pitch_at(pos: Vector3, heading_yaw: float) -> float:
 	var h_behind := s3_height_at(pos.z - fz * 0.5)
 	return atan2(h_ahead - h_behind, 1.0)
 
-func build_sky(shadow_dist: float) -> void:
+func build_sky(shadow_dist: float,custom: Material=null) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -372,7 +372,7 @@ func build_sky(shadow_dist: float) -> void:
 	sky_mat.sky_horizon_color = Color("#f3dbc0")
 	sky_mat.ground_horizon_color = Color("#eed8bc")
 	sky_mat.ground_bottom_color = Color("#9aaba7")
-	sky.sky_material = sky_mat
+	sky.sky_material = custom if custom else sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#e6edf5")

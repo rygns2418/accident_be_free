@@ -61,7 +61,7 @@ func measure(g,dt: float) -> void:
 	if d.turn_signal==1: used_signal=true
 	var lateral: float = d.speed*d.speed*absf(tan(d.wheel_angle))/d.WHEELBASE
 	if lateral>4.2 or absf(d.drive_load)>7.5: discomfort+=dt
-	var danger: bool = [g.crossing_started and d.position.z<13,g.s2_lead_braked,g.s3_entered_ramp,g.s4_granny_active,g.s5_lead_active,false][g.stage]
+	var danger: bool = not g.course and [g.crossing_started and d.position.z<13,g.s2_lead_braked,g.s3_entered_ramp,g.s4_granny_active,g.s5_lead_active][g.stage]
 	if danger and danger_at<0: danger_at=g.elapsed
 	if danger and d.braking and brake_at<0: brake_at=g.elapsed
 	for car in g.traffic:

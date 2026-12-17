@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Route = preload("res://scripts/dongtan_route.gd")
+const Route = preload("res://scripts/drive_route.gd")
 const Art = preload("res://scripts/art.gd")
 const INK := Color("#25343e")
 const LINE := Color("#f6f2dc")
@@ -126,17 +126,7 @@ func road() -> void:
 				block(Vector3(center,.46,0),Vector3(.096,.10,e-s+.06),STEEL)
 				block(Vector3(center,.43,0),Vector3(.14,.86,.14),INK)
 		s=e
-	for cell in surfaces:
-		var mesh:=MeshInstance3D.new()
-		mesh.mesh=surfaces[cell].commit()
-		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mat:=ShaderMaterial.new()
-		mat.shader=preload("res://shaders/pavement.gdshader")
-		mat.set_shader_parameter("tint",Color.WHITE)
-		mat.set_shader_parameter("vertex_tint",true)
-		mat.set_shader_parameter("pavers",cell.y==1)
-		mesh.material_override=mat
-		world.add_child(mesh)
+	finish_surface()
 	for d in range(8,int(route.length),8):
 		if absf(route.signed_distance(d))<17: continue
 		for j in range(1,route.lanes(d)):
@@ -157,6 +147,19 @@ func road() -> void:
 		if d>route.marks[5]-55 and d<route.marks[5]+130:
 			block(Vector3(2.55,2.0,0),Vector3(.8,4,3.04),Color("#89867f"))
 			for k in 5: block(Vector3(2.10,k*.8+.1,0),Vector3(.1,.06,3.06),Color("#676866"))
+
+func finish_surface() -> void:
+	for cell in surfaces:
+		var mesh:=MeshInstance3D.new()
+		mesh.mesh=surfaces[cell].commit()
+		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat:=ShaderMaterial.new()
+		mat.shader=preload("res://shaders/pavement.gdshader")
+		mat.set_shader_parameter("tint",Color.WHITE)
+		mat.set_shader_parameter("vertex_tint",true)
+		mat.set_shader_parameter("pavers",cell.y==1)
+		mesh.material_override=mat
+		world.add_child(mesh)
 
 func zebra(s: float) -> void:
 	var l:=route.inner(s)+.42

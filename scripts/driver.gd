@@ -160,7 +160,7 @@ func make_mirror(side: float, trim: Color) -> void:
 	viewport.add_child(rear)
 	rear.fov = 48
 	rear.far = 95
-	rear.cull_mask = 1
+	rear.cull_mask = 1 | 4
 	rear.current = true
 	# A remote transform keeps each mirror camera on the moving car across viewports.
 	var anchor := RemoteTransform3D.new()
@@ -232,6 +232,7 @@ func set_view(index: int) -> void:
 
 func configure_camera(index: int) -> void:
 	active_view = index
+	camera.set_cull_mask_value(3,index != 2) # Overpass decks
 	exterior.visible = index != 0
 	cockpit.visible = index == 0
 	for mirror in mirrors:
@@ -430,7 +431,7 @@ func make_rear_view(trim: Color) -> void:
 	rear_mirror.add_child(rear)
 	rear.fov = 23.0
 	rear.far = 74
-	rear.cull_mask = 1
+	rear.cull_mask = 1 | 4
 	rear.current = true
 	var anchor := RemoteTransform3D.new()
 	cockpit.add_child(anchor)

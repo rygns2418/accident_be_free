@@ -31,7 +31,7 @@ func save() -> void:
 	if error!=OK: push_warning("주행 설정 저장 실패 " + error_string(error))
 
 func category(stage: int) -> String:
-	if stage==preload("res://scripts/dongtan_route.gd").INDEX: return "course"
+	if stage>=preload("res://scripts/dongtan_route.gd").INDEX: return "course"
 	return "lesson"
 
 func best(stage: int) -> int:

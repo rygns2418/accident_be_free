@@ -1,0 +1,128 @@
+extends "res://scripts/street.gd"
+
+const DriveRoute = preload("res://scripts/drive_route.gd")
+const Traffic = preload("res://scripts/traffic.gd")
+const LAMP_COLORS := [Color("#12eb6e"),Color("#ffb115"),Color("#ff2315")]
+const STOP := 19.0
+var route: DriveRoute
+var distance:=0.0
+var violations:=0
+var lamps: Array[Array]=[]
+var vehicles: Array[Traffic]=[]
+var offsets: Array[float]=[]
+var passed:=0
+var off_route:=0.0
+
+func build(stage: int) -> void:
+	stage_index=stage
+	start=route.at(0)
+	goal=route.at(route.length)
+	signal_red=false
+	barriers()
+	if DisplayServer.get_name()=="headless": return
+	build_scenery()
+	for j in route.lights:
+		var arm:=Node3D.new()
+		add_child(arm)
+		arm.transform=signal_mount(j)
+		Art.box(arm,Vector3(2.84,2.91,0),Vector3(.18,5.82,.18),Color("#515961"))
+		Art.box(arm,Vector3(-1.34,5.8,0),Vector3(8.54,.14,.14),Color("#515961"))
+		var heads: Array=[]
+		for x in [0.0,-4.68]:
+			Art.box(arm,Vector3(x,5.5,0),Vector3(2.24,.76,.33),Color("#13181d"))
+			for k in 3:
+				var bulb:=Art.oval(arm,Vector3(x+.67*(1-k),5.51,.19),Vector3(.55,.55,.17),Color("#212428"))
+				heads.append(bulb)
+		lamps.append(heads)
+	refresh_lights(0)
+
+func signal_mount(j: float) -> Transform3D:
+	return route.frame(j-16).translated_local(Vector3(0,0,-21))
+
+func build_scenery() -> void:
+	pass
+
+func barriers() -> void:
+	pass
+
+func populate(_game) -> void:
+	pass
+
+func move_traffic(_game,_dt: float) -> bool:
+	return false
+
+func refresh_lights(t: float) -> void:
+	for i in lamps.size():
+		var phase:=route.phase(i,t)
+		for j in lamps[i].size():
+			var bulb: MeshInstance3D=lamps[i][j]
+			var active:=phase==j%3
+			var mat:=Art.emissive(LAMP_COLORS[phase],1.05) if active else Art.material(Color("#242a2c"))
+			if bulb.material_override!=mat: bulb.material_override=mat
+
+func snapshot() -> Array:
+	return [distance,violations,passed,off_route,offsets.duplicate()]
+
+func restore_state(values: Array) -> void:
+	distance=values[0]
+	violations=values[1]
+	passed=values[2]
+	off_route=values[3]
+	offsets.assign(values[4])
+
+func place_car(game,car: Traffic,target: Vector3,heading: Vector3) -> bool:
+	car.direction=heading
+	car.rotation.y=atan2(-heading.x,-heading.z)
+	car.rotation.x=asin(heading.y)
+	if car.visible and car.position.distance_squared_to(target)<4 and car.position.distance_squared_to(game.driver.position)<72:
+		var hit:=car.move_and_collide(target-car.position)
+		if hit:
+			game.finish_crash(car,-hit.get_normal())
+			return true
+	else: car.position=target
+	car.show()
+	car.collision_layer=2
+	return false
+
+func tick(game,dt: float) -> void:
+	var car=game.driver
+	var prev:=distance
+	distance=route.curve.get_closest_offset(car.position)
+	var delta: Vector3=car.position-route.at(distance)
+	var side:=delta.dot(route.right(distance))
+	var ahead:=route.forward(distance)
+	var near_turn:=absf(route.signed_distance(distance))<15
+	var outside:=side<route.inner(distance)+.64 or side>route.outer(distance)-.64
+	var wrong_way: bool=-car.basis.z.dot(ahead)<-.05
+	if route.stop_required and distance>=route.length-.2 and (delta.dot(ahead)>5 or (car.speed<.08 and delta.dot(ahead)>2.6)):
+		game.end_route("도착 구역 통과","병점역 앞 민트색 구역 안에 정차하세요. T로 진입 직전부터 다시 운전할 수 있습니다.")
+		return
+	var against_flow:=side<route.median(distance)+.45 and not near_turn
+	if ((outside or against_flow) and not near_turn) or (delta.length()>9 and near_turn) or wrong_way:
+		off_route+=dt
+	else:
+		off_route=0
+	if off_route>.85 or (outside and not near_turn and (side>route.outer(distance)+.3 or side<route.inner(distance)-.3)):
+		game.end_route("중앙선 침범" if against_flow else "경로 이탈","주행 차로를 벗어났습니다. T로 직전부터 다시 운전할 수 있습니다.")
+		return
+	if dt>0:
+		for i in route.lights.size():
+			var line:=route.lights[i]-STOP-2.06
+			if prev<line and distance>=line and route.phase(i,game.elapsed)==2: violations+=1
+		if passed<route.marks.size()-1 and distance>=route.marks[passed]+4:
+			passed+=1
+	refresh_lights(game.elapsed)
+	if move_traffic(game,dt): return
+	game.update_hud()
+	game.recorder.capture(game)
+	if passed!=route.marks.size()-1 or wrong_way: return
+	if route.stop_required:
+		if distance<=route.length-4.5 or absf(side)>=1.49 or delta.dot(ahead)>=2.6 or car.speed>=.08: return
+		game.state=game.State.CLEAR
+		game.record_result("병점역 도착","정문에서 병점역까지 주행을 마쳤습니다.","코스 메뉴",true)
+	else:
+		if distance<route.length-.1 or outside or against_flow: return
+		game.state=game.State.CLEAR
+		game.record_result("(TEST) 완주","공사 구간부터 마지막 합류 지점까지 녹화된 구간을 모두 통과했습니다.","코스 메뉴",true)
+	game.profile.complete(stage_index,game.report.points)
+	game.display_result()

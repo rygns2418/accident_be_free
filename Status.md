@@ -5,6 +5,8 @@
 Windows와 웹에서 **일반 코스**와 다섯 구간의 **단편 모드**를 플레이할 수 있다. 시작하면 단편 구간 선택 화면이 열린다. 메뉴에서 **N**으로 두 모드를 오간다. 단편은 기존 교육 기록을 이어 쓰고, 일반 코스는 별도 기록을 사용한다. 이전 버전의 모드 선택 설정은 무시한다. 설계 방향과 모드별 규칙은 [plan.md](plan.md)에 있다.
 
 - [Windows x64 실행 파일](build/AccidentBefree.exe)과 [배포용 ZIP](build/AccidentBefree.zip)은 리소스를 포함한다. [웹 폴더](build/web/)는 HTTP 서버로 제공한다. 로컬 내보내기와 [GitHub Pages 배포](.github/workflows/deploy-pages.yml)는 별도 작업이다.
+- **일반 코스 ‘(TEST)’**는 전방 블랙박스 클립 8개를 참고한 약 4,802 m의 독립 코스다. **N → 2 → Enter**로 출발한다. 신호가 바뀌어도 앞 SUV는 잠시 더 정차한다. 방음벽과 붉은 포장을 지나 분홍색 유도선에서 본선을 유지한다. 고가교 아래에서 열리는 우측 차로와 화물차, 은색 승용차의 합류를 확인하고 마지막 녹화 지점을 통과하면 완주한다. 차로 변경은 강제하지 않는다.
+- **(TEST) 재현 범위**는 영상에 보이는 주행 방향, 도로 배치와 주요 차량의 움직임이다. 녹화 사이 약 10초는 구간을 추가하지 않고 양 끝을 연결했다. 위치·속도 기록은 로컬에서 상대 거리와 곡률을 추정하는 데 사용했다. 건물, 노면, 높낮이와 차량은 게임용으로 단순화했고, 주변 교통은 운전 속도와 차간 거리에 반응한다. 원본 영상, 음성, 실제 번호판과 원본 위치 기록은 게임에 넣지 않았다.
 - **일반 코스 ‘시범한빛금호어울림 정문 → 병점역’**은 정문 좌회전 → 동탄중앙로 우회전 → 금곡초교사거리 우회전 → 휴먼시아사거리 우회전 → 10용사로 → 떡전골로 방면 우측 분기 → 병점역 앞 좌회전 후 정차 순으로 진행한다. 주행선 길이는 약 4,336 m다. 단편과 조작 키 및 시점을 공유한다. 신호 교차로 10곳과 차량 흐름, 남은 거리, 다음 회전 안내, 전체 경로 지도, 적색 신호 통과 기록을 제공한다.
 - **재현 범위**는 [네이버 지도 자동차 경로](https://map.naver.com/p/directions/3zlojj,2AwUJv,동탄시범금호어울림아파트,19118522,PLACE_POI/3zjYTh,2AwXon,병점역%201호선,186,SUBWAY_STATION/-/car)와 2026-12-17에 확인한 주요 지점 거리뷰를 참고했다. 금호어울림 문주, 정문 앞 노란 펜스와 붉은 포장, 동탄중앙로 중앙 버스차로, 분기 옹벽, 역사 외관 등을 3D로 구성했다. 10용사로 중간 일부는 파노라마를 불러오지 못해 지도상의 곡선을 따랐다. 차로 수와 폭, 신호 위치와 주기, 주변 건물, 역 앞 정차 공간은 게임용으로 단순화했다. 지형 높이는 평면이며 경로 밖 도로는 배경이다.
 - **1구간 ‘골목 끝 우회전’**은 출발 지점이나 정지선 뒤에서 기다려도 두 차가 먼저 지나가지 않는다. 골목 입구에서 왼쪽을 확인하면 약 44 m 앞에서 노란 차가 다가오는 동안 오른쪽 민트색 차가 움직인다. 노란 차가 지나간 뒤 민트색 차가 회전 경로에 들어오며, 플레이어가 우회전을 시작하고 4.5초가 지나면 빠져나간다. 후방 추적과 탑뷰에서 Q·E를 누르면 운전석 시야로 확인할 수 있다.
@@ -19,7 +21,7 @@ Windows와 웹에서 **일반 코스**와 다섯 구간의 **단편 모드**를 
 
 | 상황 | 조작 |
 | --- | --- |
-| 메뉴 | N 또는 패드 십자키 좌우로 일반 코스와 단편 전환, 숫자 1~5로 단편 선택, Enter로 출발, O로 설정 |
+| 메뉴 | N 또는 패드 십자키 좌우로 일반 코스와 단편 전환, 숫자 1~5로 단편 선택, 일반 코스는 1 병점역 · 2 (TEST), Enter로 출발, O로 설정 |
 | 주행 | W 또는 ↑ 가속, S 또는 ↓ 제동, Space 급제동, A·D 또는 ←·→ 조향 |
 | 정차와 재출발 | S를 계속 누르면 정지 상태를 유지한다. S를 놓고 W를 누르면 전진하며 속도에 따라 D1~D3으로 자동 변속한다. |
 | 주위 확인 | Q·E 좌우, 마우스 오른쪽 드래그로 자유 시점, C 또는 1~3으로 운전석·후방 추적·탑뷰 전환 |
@@ -36,7 +38,9 @@ Windows와 웹에서 **일반 코스**와 다섯 구간의 **단편 모드**를 
 | 파일 | 담당 |
 | --- | --- |
 | [main.tscn](main.tscn), [game.gd](scripts/game.gd) | 입력과 상태 전환, 코스 구성, 신호·충돌·도착과 단편 시나리오 |
-| [dongtan_route.gd](scripts/dongtan_route.gd), [dongtan.gd](scripts/dongtan.gd), [course_scenery.gd](scripts/course_scenery.gd) | 일반 코스 주행선, 교통, 신호, 도착 판정, 도로와 주변 경관 |
+| [drive_route.gd](scripts/drive_route.gd), [drive_course.gd](scripts/drive_course.gd) | 일반 코스 공통 주행선, 안내, 신호와 기록 복원 |
+| [test_route.gd](scripts/test_route.gd), [test_drive.gd](scripts/test_drive.gd), [test_vehicle.gd](scripts/test_vehicle.gd), [test_scenery.gd](scripts/test_scenery.gd) | (TEST) 도로, 교통, 차종과 경관 |
+| [dongtan_route.gd](scripts/dongtan_route.gd), [dongtan.gd](scripts/dongtan.gd), [course_scenery.gd](scripts/course_scenery.gd) | 병점역 주행선, 교통, 신호, 도착 판정, 도로와 주변 경관 |
 | [driver.gd](scripts/driver.gd) | 가감속과 조향, 차체 충돌, 카메라, 조명, 거울과 진동 |
 | [traffic.gd](scripts/traffic.gd), [bay_car.gd](scripts/bay_car.gd) | 주변 차량의 주행과 제동, 합류차 이동 |
 | [street.gd](scripts/street.gd), [art.gd](scripts/art.gd), [셰이더](shaders/) | 도로와 건물, 차체·바퀴, 노면과 그림자, 정적 물체 묶음 렌더링 |
@@ -55,13 +59,14 @@ godot --headless --path . --import
 godot --headless --path . --fixed-fps 60 --script res://tests/drive_smoke.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/controls.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/course.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/blackbox.gd
 godot --headless --path . --export-release "Windows Desktop" build/AccidentBefree.exe
 godot --headless --path . --export-release Web build/web/index.html
 ```
 
-[단편 검사](tests/drive_smoke.gd)는 다섯 구간의 판정과 시야를 검사한다. [조작 검사](tests/controls.gd)는 메뉴 입력, 이전 버전 설정, 소리, 조작 안내, 제동과 재출발, 리플레이를 검사한다. [일반 코스 검사](tests/course.gd)는 모드 전환, 신호 위반, 시설물 충돌, 교통 복원, 정차 판정과 전 구간 페달·조향 완주를 검사한다. 세 검사 모두 실제 사용자 저장 파일을 변경하지 않는다.
+[단편 검사](tests/drive_smoke.gd)는 다섯 구간의 판정과 시야를 검사한다. [조작 검사](tests/controls.gd)는 메뉴 입력, 이전 버전 설정, 소리, 조작 안내, 제동과 재출발, 리플레이를 검사한다. [일반 코스 검사](tests/course.gd)는 모드 전환, 신호 위반, 시설물 충돌, 교통 복원, 정차 판정과 전 구간 페달·조향 완주를 검사한다. [블랙박스 코스 검사](tests/blackbox.gd)는 신호 대기와 출발 순서, 합류, 고속 주행, 충돌과 되감기, 완주와 기록 분리를 확인한다. 네 검사 모두 실제 사용자 저장 파일을 변경하지 않는다.
 
-2026-12-17에 단편 214개, 조작 36개, 일반 코스 28개 검사를 통과했다. 일반 코스 자동 주행은 474.85초 동안 일곱 안내 지점을 지나 적색 신호 통과 없이 역 앞에 정차했다. OpenGL에서 두 메뉴와 설정 화면을 확인했다. 패드는 가상 입력으로 확인했고 실제 패드와 다양한 GPU에서의 검증은 남아 있다.
+2026-12-18에 단편 214개, 조작 36개, 병점역 28개, (TEST) 23개 검사를 통과했다. 자동 주행에서 병점역은 474.85초에 역 앞에 정차했고 (TEST)는 430.15초에 마지막 지점을 통과했다. 두 코스 모두 적색 신호 통과는 없었다. OpenGL에서 메뉴와 주요 주행 장면을 확인했다. 패드는 가상 입력으로 확인했고 실제 패드와 다양한 GPU에서의 검증은 남아 있다.
 
 ## 단편 모드 상세 판정
 
@@ -120,3 +125,4 @@ godot --headless --path . --export-release Web build/web/index.html
 
 - 2026-12-17 · 시범한빛금호어울림 정문에서 10용사로를 거쳐 병점역에 정차하는 일반 코스를 추가했다. N으로 모드를 전환하고 별도 최고 기록을 유지한다. 일반 25개, 교육 214개, 시뮬레이션 112개 검사를 통과했다.
 - 2026-12-17 · 시뮬레이션 모드와 Tab·패드 X 전환을 제거했다. 기존 교육 구간을 단편 모드로 유지하고 일반 코스 전환, 저장 기록 호환성과 완주를 포함한 278개 검사를 통과했다.
+- 2026-12-18 · 일반 코스에 (TEST)를 추가했다. 전방 영상 8개에 담긴 약 4.8 km를 3D로 구성하고 출발 대기, 분기, 정체와 합류를 재현했다. 기존 병점역 코스와 별도로 선택하고 기록한다. 조작·단편·두 코스 검사 301개를 통과했다.

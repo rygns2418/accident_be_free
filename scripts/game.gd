@@ -54,7 +54,10 @@ const S5_STRAGGLER_STOP_X := -12.5
 const STAGE_COUNT := 5
 const Dongtan = preload("res://scripts/dongtan.gd")
 const Route = preload("res://scripts/dongtan_route.gd")
-var course: Dongtan
+const TestDrive = preload("res://scripts/test_drive.gd")
+const TestRoute = preload("res://scripts/test_route.gd")
+const Course = preload("res://scripts/drive_course.gd")
+var course: Course
 var last_short := 0
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
@@ -292,7 +295,10 @@ func load_stage(index: int) -> void:
 	elapsed = 0
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
-	course=Dongtan.new() if stage==Route.INDEX else null
+	match stage:
+		Route.INDEX: course=Dongtan.new()
+		TestRoute.INDEX: course=TestDrive.new()
+		_: course=null
 	street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
@@ -346,7 +352,7 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 
 func show_menu(index: int) -> void:
 	state = State.MENU
-	if index!=Route.INDEX: last_short=index
+	if index<STAGE_COUNT: last_short=index
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
@@ -365,6 +371,7 @@ func menu_camera() -> void:
 	var offset := Vector3(-1.86+orbit,1.52+sin(orbit_clock*.16)*.12,6.1)
 	if stage in [1,3,4]: offset.x=-2.45+orbit
 	if course: offset=Vector3(-3.1+orbit,2.35,7.4)
+	if stage==TestRoute.INDEX: offset=Vector3(-2.1+orbit,2.44,7.7)
 	if stage==2: offset.x=-2.0+orbit
 	preview.position=base+offset
 	preview.look_at(base+Vector3(-.86,1.22,-1.7))
@@ -409,7 +416,7 @@ func primary() -> void:
 			begin(stage)
 		State.CLEAR:
 			if course:
-				show_menu(Route.INDEX)
+				show_menu(stage)
 			elif stage + 1 < STAGE_COUNT:
 				begin(stage + 1)
 			else:
@@ -452,6 +459,12 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.DRIVING:
 		toggle_pause()
 
+func browse_step(step: int) -> void:
+	if course:
+		show_menu(TestRoute.INDEX if stage==Route.INDEX else Route.INDEX)
+	else:
+		show_menu(posmod(stage+step,STAGE_COUNT))
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and state==State.DRIVING:
 		mouse_drag=event.pressed
@@ -470,7 +483,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				JOY_BUTTON_DPAD_RIGHT: replay_command("ahead")
 			return
 		if state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_UP]:
-			show_menu(posmod(stage+(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1),STAGE_COUNT))
+			browse_step(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1)
 		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			show_menu(last_short if course else Route.INDEX)
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
@@ -483,7 +496,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if state==State.DRIVING: toggle_hazards()
 			else: primary()
 		elif event.button_index==JOY_BUTTON_Y: change_view(preferred_view+1)
-		elif event.button_index==JOY_BUTTON_B and state==State.MENU: show_menu((stage+1)%STAGE_COUNT)
+		elif event.button_index==JOY_BUTTON_B and state==State.MENU: browse_step(1)
 		elif event.button_index==JOY_BUTTON_BACK and state==State.DRIVING: begin(stage)
 
 func _input(event: InputEvent) -> void:
@@ -520,9 +533,11 @@ func _input(event: InputEvent) -> void:
 	elif key==KEY_T and state==State.CRASHED: rewind()
 	elif state==State.MENU:
 		match key:
-			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: show_menu(key-KEY_1)
-			KEY_UP,KEY_LEFT: show_menu(posmod(stage-1,5))
-			KEY_DOWN,KEY_RIGHT: show_menu((stage+1)%5)
+			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
+				if not course: show_menu(key-KEY_1)
+				elif key in [KEY_1,KEY_2]: show_menu(Route.INDEX if key==KEY_1 else TestRoute.INDEX)
+			KEY_UP,KEY_LEFT: browse_step(-1)
+			KEY_DOWN,KEY_RIGHT: browse_step(1)
 			KEY_N: show_menu(last_short if course else Route.INDEX)
 			KEY_O: hud.show_settings()
 	elif state==State.DRIVING:
@@ -1623,7 +1638,10 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 			vehicle.odometer+=vehicle.speed*dt
 			if vehicle.position.distance_squared_to(driver.position)<1024: Street.Art.animate_wheels(vehicle,vehicle.odometer)
 	var hit := driver.drive(dt, gas, service_brake, brake, turn, hold_speed)
-	if stage == 2:
+	if stage == TestRoute.INDEX:
+		var s:=course.route.curve.get_closest_offset(driver.position)
+		driver.apply_ground(course.route.at(s).y,asin(course.route.forward(s).y))
+	elif stage == 2:
 		driver.apply_ground(street.height_at(driver.position), street.slope_pitch_at(driver.position, driver.rotation.y))
 	driver.update_camera(dt, glance)
 	recorder.measure(self,dt)

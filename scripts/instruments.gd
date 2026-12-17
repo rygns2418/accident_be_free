@@ -12,7 +12,7 @@ var brake_on := false
 var lit := false
 var blink_side := 0
 var wheel := 0.0
-const Route=preload("res://scripts/dongtan_route.gd")
+const Route=preload("res://scripts/drive_route.gd")
 var route: Route
 var progress:=0.0
 var car_pos:=Vector3.ZERO
@@ -172,7 +172,7 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var origin:=Vector2(1054,657)
 	var axis:=facing.cross(Vector3.UP)
 	for i in range(-16,70):
-		var delta:=route.at(progress+i*1.25)-car_pos
+		var delta:=route.guidance(progress+i*1.25)-car_pos
 		var p:=origin+Vector2(axis.dot(delta),-facing.dot(delta))*1.88
 		if i>0 and not Rect2(982,532,144,165).has_point(p): break
 		if Rect2(982,532,144,165).has_point(p): points.append(p)
@@ -183,8 +183,9 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([origin+Vector2(0,-10),origin+Vector2(9,9),origin+Vector2(0,5),origin+Vector2(-9,9)]),ice)
 	draw_line(Vector2(1133,531),Vector2(1133,696),Color("#34454a"),1.6)
 	var i:=route.next(progress)
-	var symbol: String=["←","→","→","→","↗","↗","←","P"][i]
+	var symbol: String=route.symbols[i]
+	var parking:=route.stop_required and i==route.marks.size()-1
 	txt(symbol,1194,575,38,accent,true,true)
-	txt(Route.DIRECTIONS[i] if i<7 else "정차",1194,615,20,ice,true,true)
-	txt("다음 안내" if i<7 else "병점역 앞",1194,641,15,mid,false,true)
+	txt("정차" if parking else route.directions[i],1194,615,16 if str(route.directions[i]).length()>4 else 20,ice,true,true)
+	txt("병점역 앞" if parking else "다음 안내",1194,641,15,mid,false,true)
 	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

@@ -29,6 +29,9 @@ func setup(at: Vector3, heading: Vector3, pace: float, paint: Color, lane_id: St
 	hit.shape = shape
 	hit.position.y = 0.72
 	add_child(hit)
+	build_body(paint)
+
+func build_body(paint: Color) -> void:
 	lamps = Art.car(self, paint)
 
 # clearance is the free distance to a stop point or the preceding vehicle's buffer.
