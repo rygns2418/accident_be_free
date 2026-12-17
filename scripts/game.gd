@@ -922,7 +922,7 @@ func update_stage4_encounter() -> void:
 			if fwd_speed > 0.25 and last_dist <= fallback_desired and last_dist >= 2.5:
 				s4_launch_granny(last_gz, fwd_speed, last_dist, &"fallback")
 		return
-	if s4_brake_started_at < 0.0 and (driver.braking or driver.speed <= s4_granny_trigger_speed - 1.8 or (driver.speed < 3.5 and bumper_z > s4_granny_z)):
+	if s4_brake_started_at < 0.0 and (driver.braking or driver.speed <= s4_granny_trigger_speed - 1.8 or (absf(driver.speed) < 3.5 and bumper_z > s4_granny_z)):
 		s4_brake_started_at = elapsed
 	if s4_brake_started_at >= 0.0 and not s4_tail_attacking and not s4_hazard_warned:
 		var fresh_hazard := driver.hazards_on and (hazard_enabled_at >= s4_granny_trigger_at - 1.5 or hazard_enabled_at >= s4_brake_started_at - 3.0)
@@ -931,7 +931,7 @@ func update_stage4_encounter() -> void:
 		elif elapsed - s4_brake_started_at >= S4_HAZARD_WINDOW:
 			s4_tail_attacking = true
 			s4_stale_hazard_fail = driver.hazards_on
-	if not s4_yielded and bumper_z > s4_granny_z + 0.25 and driver.speed < 1.1:
+	if not s4_yielded and bumper_z > s4_granny_z + 0.25 and absf(driver.speed) < 1.1:
 		s4_yielded = true
 	if not s4_granny_cleared and s4_granny.position.x <= S4_GRANNY_CLEAR_X:
 		s4_granny_cleared = true
@@ -988,7 +988,7 @@ func advance_stage4_world(dt: float, check_driver: bool) -> bool:
 			finish_crash(s4_tail_car, -tail_hit.get_normal())
 			return true
 	if check_driver and s4_granny_active and not s4_granny_done:
-		var move_speed := maxf(s4_granny_speed, 2.28) if (s4_yielded and driver.speed < 0.8) else s4_granny_speed
+		var move_speed := maxf(s4_granny_speed, 2.28) if (s4_yielded and absf(driver.speed) < 0.8) else s4_granny_speed
 		s4_granny.position.x -= move_speed * dt
 		s4_granny_phase += dt * move_speed * 5.6
 		var swing := sin(s4_granny_phase)
@@ -1168,7 +1168,7 @@ func update_stage5_encounter() -> void:
 		if dist <= trigger_dist and fwd_speed > 0.2 and dist >= 1.5:
 			s5_launch_straggler(fwd_speed, dist)
 	if s5_straggler_active:
-		if not s5_yielded and bumper_z > Street.S5_CROSS_Z + 0.25 and driver.speed < 1.8:
+		if not s5_yielded and bumper_z > Street.S5_CROSS_Z + 0.25 and absf(driver.speed) < 1.8:
 			s5_yielded = true
 		if not s5_straggler_cleared and s5_straggler.position.x <= S5_STRAGGLER_CLEAR_X:
 			s5_straggler_cleared = true
@@ -1418,7 +1418,7 @@ func update_stage3_encounter() -> void:
 		used_right_lane = true
 	var phase := s3_phase()
 	var rem := s3_phase_remaining()
-	if s3_safe_committed and pos.x < 22.0 and phase != &"ped_green" and driver.speed < 0.7:
+	if s3_safe_committed and pos.x < 22.0 and phase != &"ped_green" and absf(driver.speed) < 0.7:
 		s3_safe_committed = false
 	var merging := used_right_lane and pos.x >= 13.8 and pos.x <= 28.5 and (pos.z <= -3.2 or (pos.x >= 15.2 and pos.z <= -1.4))
 	if merging and not s3_hazard_triggered and not s3_safe_committed:

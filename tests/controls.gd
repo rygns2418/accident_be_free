@@ -104,28 +104,60 @@ func run() -> void:
 	for i in 65:
 		g.simulate(DT,true,false,false,0.0,0.0)
 		await physics_frame
-	for control in ["S","G","pad X"]:
-		for i in 100:
-			g.simulate(DT,false,true,false,0,0)
-			await physics_frame
-		check(is_zero_approx(g.driver.speed) and g.driver.gear==1,"holding the brake keeps the car stopped in D1 before %s"%control)
-		var stopped_at:=g.driver.position
-		if control=="G":
-			press_key(KEY_G)
-		elif control=="pad X":
-			var button:=InputEventJoypadButton.new()
-			button.button_index=JOY_BUTTON_X
-			button.pressed=true
-			g._unhandled_input(button)
-		for i in 30:
-			g.simulate(DT,true,false,false,0,0)
-			await physics_frame
-		check(g.driver.speed>0 and g.driver.position.z<stopped_at.z and g.hud.dash.gear=="D1","accelerator moves forward after %s"%control)
+	var front:=g.driver.position.z
+	for i in 45:
+		g.simulate(DT,false,true,false,0,0)
+	check(g.driver.position.z<front and is_zero_approx(g.driver.speed) and g.driver.braking,"a forward brake comes to rest before reversing")
+	var stopped_at:=g.driver.position
+	for i in 48:
+		g.simulate(DT,false,true,false,0,0)
+	check(g.driver.position.z>stopped_at.z and g.driver.reversing and not g.driver.braking,"holding S through the stop starts reversing")
+	check(g.hud.dash.gear=="R" and g.hud.dash.speed>0 and g.driver.reverse_lamps[0].material_override.emission_enabled,"dashboard and white lights indicate reverse")
+	var back_at:=g.driver.position
+	g.simulate(DT,true,false,false,0,0)
+	check(g.driver.braking and g.driver.reversing,"W brakes backward motion first")
+	for i in 60:
+		g.simulate(DT,true,false,false,0,0)
+	check(g.driver.speed>0 and g.driver.position.z<back_at.z and g.hud.dash.gear=="D1","W resumes forward motion in D1")
+	for i in 100:
+		g.simulate(DT,false,false,true,0,0)
+	check(is_zero_approx(g.driver.speed) and not g.driver.reversing and g.driver.hard_braking,"Space always holds at zero")
+	press_key(KEY_G)
+	g._unhandled_input(pad)
+	g.simulate(DT,false,false,false,0,0)
+	check(g.driver.speed==0 and g.driver.gear==1,"no manual gear input is needed")
+	g.simulate(DT,false,true,false,0,0)
+	check(g.driver.speed<0,"a fresh backward input at rest works immediately")
+	for i in 27:
+		g.simulate(DT,false,true,false,1,0)
+	check(g.driver.rotation.y>0 and g.driver.velocity.z>0,"right steering changes yaw in the opposite direction when backing")
+	for i in 60:
+		g.simulate(DT,false,false,false,0,0)
+	check(g.driver.speed==0 and g.hud.dash.gear=="D1" and not g.driver.reverse_lamps[0].material_override.emission_enabled,"releasing reverse rolls to rest and clears the lamps")
 	g.toggle_pause()
 	var stamp:=g.elapsed
 	g._physics_process(DT)
 	check(g.elapsed==stamp,"pause freezes motion")
 	g.toggle_pause()
+	await start(g.TestRoute.INDEX)
+	var origin:=g.driver.position
+	g.change_view(1)
+	g.driver.analog_brake=.55
+	for i in 65:
+		g.simulate(DT,false,true,false,0,0)
+		await physics_frame
+	check(g.driver.speed<0 and g.driver.position.z>origin.z and g.hud.speed_label.text.begins_with("R"),"analog LT reverses in a course with an external camera")
+	for i in 28: g.simulate(DT,true,false,false,0,0)
+	g.recorder.apply(g,.88,true)
+	check(g.driver.reversing and g.driver.reverse_lamps[0].material_override.emission_enabled,"rewind restores reverse speed and lights")
+	await start(0)
+	var obstacle:=g.add_car(g.driver.position+Vector3.BACK*6,Vector3.FORWARD,0.0,2,&"rear")
+	await physics_frame
+	for i in 140:
+		if g.state!=Game.State.DRIVING: break
+		g.simulate(DT,false,true,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.CRASHED and g.driver.position.distance_to(obstacle.position)<4.3,"backing into another vehicle registers a collision")
 	await controls_and_speed_checks()
 	await start(3)
 	for i in 620:

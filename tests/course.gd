@@ -71,16 +71,24 @@ func run() -> void:
 	g.driver.speed=3
 	g.simulate(DT,false,false,false,0,0)
 	check(g.state==Game.State.DRIVING,"rolling into the pickup bay does not finish the course")
-	g.driver.transform=route.frame(route.length+3.5)
+	g.driver.transform=route.frame(route.length+5.2)
 	g.driver.speed=0
-	g.simulate(DT,false,true,false,0,0)
-	check(g.state==Game.State.CRASHED and g.report.title=="도착 구역 통과","overshooting the station never requires reverse gear")
+	g.simulate(DT,false,false,false,0,0)
+	check(g.state==Game.State.CRASHED and g.report.title=="도착 구역 통과","passing the station apron still ends the drive")
 	press_key(KEY_R)
 	await physics_frame
-	g.driver.transform=g.course.route.frame(g.course.route.length-2)
-	g.course.distance=g.course.route.length-2
+	route=g.course.route
+	g.driver.transform=route.frame(route.length+3.5)
+	g.course.distance=route.length
 	g.course.passed=7
-	g.simulate(DT,false,true,false,0,0)
+	for i in 68:
+		g.simulate(DT,false,true,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and g.driver.reversing and (g.driver.position-route.at(route.length)).dot(route.forward(route.length))<2.6,"reverse into the bay without completing while moving")
+	for i in 32:
+		g.simulate(DT,false,false,true,0,0)
+		await physics_frame
+	check(g.state==Game.State.CLEAR,"stopping after reversing into the bay completes the course")
 	var back: Button
 	for item in g.hud.root.find_children("*","Button",true,false):
 		if item.text=="단편 모드": back=item
@@ -123,7 +131,7 @@ func drive() -> void:
 		var accel:=v<goal-.08
 		var brake:=v>goal+.25 or goal<.6
 		if s>r.length-3.9: brake=true
-		g.simulate(DT,accel,brake,false,steer(r.curve),0)
+		g.simulate(DT,accel,brake and v>0,false,steer(r.curve),0)
 		max_error=maxf(max_error,g.driver.position.distance_to(r.at(g.course.distance)))
 		peak=maxf(peak,v)
 		longest=maxi(longest,g.recorder.frames.size())

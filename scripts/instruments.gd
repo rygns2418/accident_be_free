@@ -43,7 +43,7 @@ func read(car, section: int, remaining: float, turned: bool, right_lane: bool, c
 		if meters<=.2: nav_hint="주변 확인"
 	km=roundi(meters)
 	speed=roundi(absf(car.speed)*3.6)
-	gear="D"+str(car.gear)
+	gear="R" if car.reversing else "D"+str(car.gear)
 	rpm=roundi(car.rpm/100.0)
 	gas=snappedf(car.throttle,.1)
 	braking=car.braking

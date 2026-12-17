@@ -1138,7 +1138,7 @@ func check_stage5() -> void:
 		var target_v := 8.8 if not game.s5_lead_active else (5.0 if not game.s5_straggler_cleared else 10.0)
 		var gas := not soft_stop and game.driver.speed < target_v
 		var slow := not soft_stop and game.s5_lead_active and not game.s5_straggler_cleared and game.driver.speed > target_v + 0.4
-		game.simulate(DT, gas, soft_stop or slow, false, 0.0, 0.0)
+		game.simulate(DT, gas, (soft_stop or slow) and game.driver.speed>0, false, 0.0, 0.0)
 		if game.s5_straggler_active and not game.s5_straggler_cleared:
 			min_bumper_gap = minf(min_bumper_gap, (game.driver.position.z - game.Driver.HALF_LENGTH) - game.Street.S5_CROSS_Z)
 			var legs: Array = game.s5_straggler_data["legs"]

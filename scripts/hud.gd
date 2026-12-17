@@ -310,7 +310,7 @@ var start_banner: ColorRect
 # This strip is a sibling of the road HUD, so it stays visible through camera
 # changes, pauses and restarts, independently of the optional driving hints.
 const GUIDE_COLUMNS := [
-	[161, ["W","가속"], ["S","제동"]],
+	[151, ["W","가속"], ["S","제동·후진"]],
 	[276, ["A D","좌우 조향"], ["Z X","방향지시등"]],
 	[440, ["Space","급제동"], ["F","비상등"]],
 	[604, ["Q E","좌우 확인"], ["우클릭","드래그로 보기"]],
@@ -462,7 +462,7 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 	node.offset_bottom = at.y+dims.y
 
 const AREA := ["주간     /     이면도로","주간     /     도심 간선도로","주간     /     경사 교차로","야간     /     왕복 4차로","주간     /     어린이 보호구역"]
-const CONTROLS := "W / S   가속 · 제동        A / D   조향        Space   급제동        방향키   가속 · 제동 · 조향\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
+const CONTROLS := "W / ↑   전진      S / ↓   제동 · 정차 후 후진      A / D · ← / →   조향      Space   급제동 · 정차 유지\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
 
 func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,tint:=MUTED) -> Label:
 	var v:=label(parent,"",at,dims,px,tint)
@@ -605,7 +605,7 @@ func show_drive(stage: int,show_intro:=true) -> void:
 
 func update_drive(speed: float,view_name: String,objective: String,hint: String,remaining_meters: float,hazards_on:=false,hazard_lit:=false) -> void:
 	if not speed_label: return
-	speed_label.text=str(roundi(absf(speed)*3.6))
+	speed_label.text=("R  " if speed<0 else "")+str(roundi(absf(speed)*3.6))
 	camera_button.text="C   "+view_name
 	objective_label.text=objective
 	hint_label.text=hint
@@ -678,7 +678,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	label(card,"PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
 	label(card,heading,Vector2(34,63),Vector2(660,62),40,WHITE,true)
 	label(card,CONTROLS,Vector2(37,133),Vector2(775,121),16,WHITE)
-	label(card,"패드    RT / LT 가속 · 제동      B 급제동      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
+	label(card,"패드    RT / LT 전진 · 제동 및 후진      B 급제동      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
 	button(card,action+"   Esc",Vector2(36,342),Vector2(220,56),primary_pressed.emit,true)
 	button(card,"재시작",Vector2(268,342),Vector2(165,56),retry_pressed.emit)
 	button(card,"설정",Vector2(445,342),Vector2(155,56),show_settings)
@@ -810,6 +810,6 @@ func scrub_input(event: InputEvent) -> void:
 
 func update_replay(rec,view: int,car) -> void:
 	playback_bar.size.x=1144.0*rec.cursor/maxf(rec.span,.001)
-	playback_text.text="REPLAY     /     %s          -%.2f초           %d km/h         %s     %s"%[car.CAMERA_NAMES[view],rec.span-rec.cursor,roundi(absf(car.speed)*3.6),"브레이크" if car.braking else "","비상등" if car.hazards_on else ""]
+	playback_text.text="REPLAY     /     %s          -%.2f초           %d km/h         %s     %s"%[car.CAMERA_NAMES[view],rec.span-rec.cursor,roundi(absf(car.speed)*3.6),("후진 " if car.reversing else "")+("브레이크" if car.braking else ""),"비상등" if car.hazards_on else ""]
 	playback_toggle.text="일시정지" if rec.going else ("다시 보기" if rec.cursor>=rec.span else "재생")
 	playback_rate.text="%.2fx"%rec.rate

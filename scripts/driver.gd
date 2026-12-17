@@ -23,6 +23,11 @@ const WHEELBASE := 2.51
 var short_drive := false
 var throttle := 0.0
 var brake_pressure := 0.0
+# Only a continuous press through a forward stop needs a short neutral interval.
+const REVERSE_DELAY := 0.5
+var reverse_wait := 0.0
+var reversing: bool:
+	get: return speed < 0.0
 var hard_braking := false
 var gear := 1
 var rpm := 820.0
@@ -47,6 +52,7 @@ var exterior := Node3D.new()
 var cockpit := Node3D.new()
 var camera := Camera3D.new()
 var lamps: Array[MeshInstance3D]
+var reverse_lamps: Array[MeshInstance3D]
 var hazard_lamps: Array[MeshInstance3D] = []
 var dash_hazard_lamps: Array[MeshInstance3D] = []
 var hazard_switch_mesh: MeshInstance3D
@@ -73,6 +79,8 @@ func _ready() -> void:
 	add_child(exterior)
 	lamps = Art.car(exterior, PAINT)
 	for side: float in [-1.0, 1.0]:
+		var white := Art.box(exterior, Vector3(side*.68,.48,2.063),Vector3(.19,.048,.025),Color("#b5bdc1"))
+		reverse_lamps.append(white)
 		var beam := SpotLight3D.new()
 		beam.position = Vector3(side * 0.62, 0.80, -2.06)
 		beam.rotation_degrees = Vector3(-4.0, -side * 2.2, 0.0)
@@ -248,17 +256,31 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	update_hazards(dt)
 	var v := speed
 	hard_braking = brake
-	if braking != (brake or service_brake):
-		braking = brake or service_brake
-		apply_brake_lamps()
-	var pedal := gas and not brake and not service_brake
-	throttle = move_toward(throttle,analog_gas if pedal else 0.0,dt*(3.8 if pedal else 7.0))
-	brake_pressure = move_toward(brake_pressure,analog_brake if service_brake else 0.0,dt*4.2)
+	if not service_brake:
+		reverse_wait = 0.0
+	elif v > 0.0 or gas or brake:
+		reverse_wait = REVERSE_DELAY
+	else:
+		reverse_wait = maxf(0.0,reverse_wait-dt)
+	var back := service_brake and not gas and not brake and v <= 0.0 and reverse_wait <= 0.0
+	var pedal := gas and not service_brake and not brake and v >= 0.0
+	var was_braking := braking
+	braking = brake or (service_brake and not back) or (gas and v < 0.0)
+	var power := analog_brake if back else (analog_gas if pedal else 0.0)
+	throttle = move_toward(throttle,power,dt*(3.8 if pedal or back else 7.0))
+	var pressure := analog_brake if service_brake else analog_gas
+	brake_pressure = move_toward(brake_pressure,pressure if braking and not brake else 0.0,dt*4.2)
 	if brake:
 		speed = move_toward(speed,0,BRAKE_DECELERATION*dt)
-	elif service_brake:
+	elif braking:
 		var strength := 8.5 if short_drive else lerpf(1.2,6.8,brake_pressure)
 		speed = move_toward(speed,0,strength*dt)
+	elif back:
+		# Low gearing for positioning. Steering and wheel travel use signed speed.
+		var pull := 2.6*throttle + sin(slope_pitch)*5.0
+		speed = minf(0.0,v-(pull-.085*v*v)*dt)
+	elif v < 0.0:
+		speed = move_toward(v,0,dt*(3.3+.085*v*v))
 	elif pedal:
 		# Keep low-speed maneuvers linear and ease in drag around the first upshift.
 		var resistance := smoothstep(5.0,8.0,v) if short_drive else 1.0
@@ -273,17 +295,20 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 			# Creep only after pulling away, so a parked car will not launch on its own.
 			var creep := 1.05 if v > .04 else 0.0
 			speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5)*dt)
-	if gear < 3 and v > 5.7*gear+1.2: gear += 1
+	if was_braking != braking or (v < 0.0) != reversing:
+		apply_brake_lamps()
+	if reversing: gear = 1
+	elif gear < 3 and v > 5.7*gear+1.2: gear += 1
 	elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
-	rpm = lerpf(rpm,clampf(790+v*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
+	rpm = lerpf(rpm,clampf(790+absf(v)*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
 	var target := clampf(turn,-1,1)
 	var unwind := is_zero_approx(target) or signf(target) != signf(steering)
-	var gain := 3.3 if short_drive else (4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,v)))
+	var gain := 3.3 if short_drive else (4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,absf(v))))
 	if not unwind: gain *= sensitivity
 	steering = move_toward(steering,target,gain*dt)
 	var old_yaw := rotation.y
 	if short_drive:
-		wheel_angle = atan(WHEELBASE*steering*.204/(1+v*.037))
+		wheel_angle = atan(WHEELBASE*steering*.204/(1+absf(v)*.037))
 	else:
 		var lock := deg_to_rad(32.0)/(1.0+0.013*v*v)
 		wheel_angle = lock * lerpf(steering,steering*absf(steering),.38)
@@ -314,6 +339,8 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	return null
 
 func apply_brake_lamps() -> void:
+	for lamp in reverse_lamps:
+		lamp.material_override = Art.emissive(Color("#fffef4"),2.0) if reversing else Art.material(Color("#b5bdc1"))
 	for lamp in lamps:
 		lamp.material_override = Art.emissive(Color("#ff3122"),2.0) if braking else Art.material(Color("#881d20"))
 

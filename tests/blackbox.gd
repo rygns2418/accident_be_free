@@ -93,7 +93,7 @@ func drive() -> void:
 		var lock:=deg_to_rad(32.0)/(1.0+.013*v*v)
 		var ratio:=clampf(atan(2.51*bend)/lock,-1,1)
 		var steering:=signf(ratio)*(sqrt(.62*.62+4*.38*absf(ratio))-.62)/.76
-		g.simulate(DT,v<target-.06,v>target+.24 or target<.5,false,steering,0)
+		g.simulate(DT,v<target-.06,v>target+.24 or (target<.5 and v>0),false,steering,0)
 		peak=maxf(peak,v)
 		max_error=maxf(max_error,p.distance_to(route.guidance(s)))
 		if previous!=g.course.passed or i%3600==0:

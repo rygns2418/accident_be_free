@@ -4,7 +4,7 @@ extends RefCounted
 # current scene is retained for eight seconds and dropped on every scene change.
 const SECONDS := 8.0
 const HZ := 20.0
-const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","gear","rpm","throttle","brake_pressure","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
+const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
 var frames: Array[Dictionary] = []
 var actors: Array[Node3D] = []
