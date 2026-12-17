@@ -129,7 +129,7 @@ func following(speed: float,space: float,other_speed: float) -> float:
 	var room:=space-6.6-speed*.55
 	return minf(sqrt(maxf(0.0,other_speed*other_speed+8.0*room)),maxf(0,other_speed+room*.72))
 
-func move_traffic(game,dt: float) -> bool:
+func move_traffic(game,dt: float) -> void:
 	var player_x: float=(game.driver.position-route.at(distance)).dot(route.right(distance))
 	for i in fleet.size():
 		var car:=fleet[i]
@@ -170,5 +170,4 @@ func move_traffic(game,dt: float) -> bool:
 		offsets[i]=s
 		var target:=route.spot(s,lane_offset(car,s))
 		var ahead:=route.spot(s+sign_dir,lane_offset(car,s+sign_dir))
-		if place_car(game,car,target,target.direction_to(ahead)): return true
-	return false
+		place_car(game,car,target,target.direction_to(ahead),i)

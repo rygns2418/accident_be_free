@@ -1714,9 +1714,7 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 	sound.cue("impact",clampf(relative_velocity.length()*.08,.22,.96))
 	var title := "접촉 사고"
 	var detail := "주변 차량이나 도로 시설물에 닿았습니다.\n같은 구간에서 다시 출발할 수 있어요."
-	if course:
-		detail="주변 차량과 부딪혔습니다. 리플레이로 간격과 신호를 확인하세요." if collider is Traffic else "도로 시설물에 닿았습니다. 차로 안쪽에 여유를 두세요."
-	elif collider == oncoming_car:
+	if collider == oncoming_car:
 		detail = "우회전 중 중앙선을 넘어 반대 차로를 침범했어요.\n진행 차로 안쪽으로 좁게 돌아 진입하세요."
 	elif collider == bay_car:
 		detail = "왼쪽을 보는 사이 오른쪽 차가 합류했어요.\n가속하기 전에 우회전 공간을 다시 보세요."
@@ -1934,6 +1932,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 	report={"title":title,"detail":detail,"action":action,"success":success,
 		"time":elapsed,"speed":driver.velocity.length()*3.6,"points":recorder.grade(stage),"stage":stage}
 	if course:
+		driver.clear_course_shake()
 		report.distance=course.distance
 		report.violations=course.violations
 		report.points=maxi(0,report.points-8*course.violations)

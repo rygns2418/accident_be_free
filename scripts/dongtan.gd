@@ -44,7 +44,7 @@ func populate(game) -> void:
 		crossing.append(game.add_car(Vector3.ZERO,Vector3.RIGHT,11.0,i+2,&"cross"))
 	move_traffic(game,0.0)
 
-func move_traffic(game, dt: float) -> bool:
+func move_traffic(game, dt: float) -> void:
 	for i in vehicles.size():
 		var car:=vehicles[i]
 		var s:=offsets[i]
@@ -89,10 +89,10 @@ func move_traffic(game, dt: float) -> bool:
 					offset=lerpf(2*route.median(d-16),2*route.median(d+16),smoothstep(d-14,d+14,s))
 		var target:=route.spot(s,offset)
 		var heading:=route.forward(s)*sign_dir
-		if place_car(game,car,target,heading): return true
-	return move_crossing(game)
+		place_car(game,car,target,heading,i)
+	move_crossing(game,dt)
 
-func move_crossing(game) -> bool:
+func move_crossing(game,dt: float) -> void:
 	# Only straight intersections have a crossing stream. Keep the final part
 	# of the red phase clear before releasing the waiting lane.
 	for k in crossing.size():
@@ -102,14 +102,19 @@ func move_crossing(game) -> bool:
 			var j:=route.lights[i]
 			if absf(distance-j)>135 or route.marks.has(j): continue
 			var t:=route.cycle(i,game.elapsed)-28.0-k*1.8
-			if absf(t)>4.4: continue
 			var side:=1.0 if k==0 else -1.0
 			var heading:=route.right(j)*side
-			var p:=route.spot(j,route.median(j)+side*t*car.speed)-route.forward(j)*side*2.1
-			if place_car(game,car,p,heading): return true
+			var origin:=route.spot(j,route.median(j))-route.forward(j)*side*2.1
+			var p:=origin+heading*t*car.speed
+			# The signal schedules entry. Once in the intersection a blocked
+			# car continues from its real position until it has cleared the road.
+			if car.visible and car.position.distance_squared_to(origin)<60*60:
+				p=car.position+heading*car.speed*dt
+				if (p-origin).dot(heading)>4.4*car.speed: continue
+			elif absf(t)>4.4: continue
+			place_car(game,car,p,heading)
 			present=true
 			break
 		if not present:
 			car.hide()
 			car.collision_layer=0
-	return false

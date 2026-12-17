@@ -36,11 +36,57 @@ func run() -> void:
 	check(lead.speed>0 and not lead.braking,"SUV releases after green")
 	press_key(KEY_R)
 	await physics_frame
+	var jolts:=0
+	var shaking:=false
+	g.profile.values.auto_replay=true
 	for i in 180:
 		g.simulate(DT,true,false,false,0,0)
+		var moving:=absf(g.driver.camera.v_offset)+absf(g.driver.camera.h_offset)>0
+		if moving and not shaking: jolts+=1
+		shaking=moving
 		await physics_frame
-		if g.state==Game.State.CRASHED: break
-	check(g.state==Game.State.CRASHED and g.recorder.can_resume,"early launch hits the stopped queue")
+	check(g.state==Game.State.DRIVING and g.report.is_empty() and not g.recorder.active and g.driver.active_view==0,"hitting the stopped SUV stays in the cockpit with no report or automatic replay")
+	check(jolts==1 and not shaking and g.driver.impact_pad==-1,"holding against the SUV gives one brief screen shake")
+	check(g.elapsed>2.99 and g.recorder.span>2.9 and g.course.distance>3 and g.course.distance<3.3,"the clock and recorder keep running and the car cannot pass through the SUV")
+	var at_contact:=g.course.distance
+	for i in 60:
+		g.simulate(DT,false,true,false,0,0)
+		await physics_frame
+	check(g.driver.reversing and g.course.distance<at_contact-.5,"the driver can immediately back away from the queue")
+	for i in 100:
+		g.simulate(DT,true,false,false,0,0)
+		if g.driver.shake_left>0: break
+		await physics_frame
+	check(g.driver.shake_left>0 and g.state==Game.State.DRIVING,"a separate second contact produces a new shake")
+	g.elapsed=16.4
+	for i in 120:
+		g.simulate(DT,true,false,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and g.driver.speed>3 and g.course.distance>at_contact+3 and g.traffic[0].position.distance_to(g.driver.position)>4,"the same throttle follows the SUV as soon as it pulls away")
+	press_key(KEY_R)
+	await physics_frame
+	g.change_view(2)
+	var rear=g.traffic[3]
+	rear.release=0
+	rear.track=0
+	rear.speed=11
+	g.course.offsets[3]=-4.35
+	rear.transform=g.course.route.frame(-4.35)
+	var opposite:=g.traffic.find_custom(func(car): return car.visible and car.lane==&"opposite")
+	var start_s:=g.course.offsets[opposite]
+	var rear_shake:=false
+	for i in 60:
+		g.simulate(DT,false,false,true,0,0)
+		if absf(g.driver.camera.v_offset)+absf(g.driver.camera.h_offset)>0: rear_shake=true
+		await physics_frame
+	check(rear_shake and g.state==Game.State.DRIVING and g.driver.active_view==2,"traffic hitting a stopped player only shakes the overhead camera")
+	check(g.course.offsets[3]<-4 and rear.position.distance_to(g.driver.position)>4 and g.course.offsets[opposite]<start_s-13,"blocked traffic remains outside the player while other vehicles advance")
+	g.change_view(0)
+	g.profile.values.auto_replay=false
+	for i in 12: g.simulate(DT,false,false,true,0,0)
+	g.driver.position.x+=8
+	g.simulate(DT,false,false,false,0,0)
+	check(g.state==Game.State.CRASHED and g.recorder.can_resume,"actually leaving the route still supports rewind")
 	if g.state==Game.State.CRASHED:
 		press_key(KEY_P)
 		g.seek_replay(.2)

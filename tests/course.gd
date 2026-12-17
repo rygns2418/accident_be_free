@@ -53,15 +53,42 @@ func run() -> void:
 	check(g.course.violations==1 and g.driver.speed>26 and g.state==Game.State.DRIVING,"a red signal records the crossing without capping acceleration")
 	press_key(KEY_R)
 	await physics_frame
+	var junction:=route.lights[0]-2.1
+	g.driver.transform=route.frame(junction)
+	g.course.distance=junction
+	g.elapsed=28.44
+	var cross_car=g.course.crossing[0]
+	var side_shake:=false
+	for i in 252:
+		g.simulate(DT,false,false,true,0,0)
+		if absf(g.driver.camera.h_offset)>.0001: side_shake=true
+		await physics_frame
+	check(side_shake and g.state==Game.State.DRIVING and cross_car.visible and cross_car.braking and cross_car.position.distance_to(g.driver.position)>2.9,"cross traffic waits at the player's side even after the scheduled crossing interval")
+	var blocked_at: Vector3=cross_car.position
+	for i in 125:
+		g.simulate(DT,true,false,false,0,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and cross_car.visible and not cross_car.braking and cross_car.position.distance_to(blocked_at)>2,"cross traffic continues from the point of contact when the player drives away")
+	press_key(KEY_R)
+	await physics_frame
 	var wall:=route.marks[5]-36
 	g.driver.transform=route.frame(wall)
 	g.course.distance=wall
 	g.driver.speed=6
+	var contact_at:=-1.0
+	g.change_view(1)
 	for i in 60:
 		g.simulate(DT,false,false,false,1,0)
-		if g.state!=Game.State.DRIVING: break
+		if contact_at<0 and absf(g.driver.camera.h_offset)+absf(g.driver.camera.v_offset)>0:
+			contact_at=g.course.distance
 		await physics_frame
-	check(g.state==Game.State.CRASHED and g.report.detail.contains("시설물"),"the retaining wall blocks a turn off the carriageway")
+	check(contact_at>=wall and g.state==Game.State.DRIVING and g.driver.active_view==1 and g.report.is_empty(),"a wall scrape shakes the selected camera without a report")
+	check(g.driver.speed>0 and g.course.distance>contact_at+.8 and (g.driver.position-route.at(g.course.distance)).dot(route.right(g.course.distance))<1.3,"glancing contact slides along the solid retaining wall")
+	for i in 24:
+		g.simulate(DT,true,false,false,-1,0)
+		await physics_frame
+	check(g.state==Game.State.DRIVING and g.course.distance>contact_at+2 and g.driver.camera.h_offset==0 and g.driver.camera.v_offset==0,"steering away continues the drive and the shake settles")
+	g.change_view(0)
 	press_key(KEY_R)
 	await physics_frame
 	route=g.course.route

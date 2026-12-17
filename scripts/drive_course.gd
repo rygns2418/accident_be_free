@@ -48,8 +48,8 @@ func barriers() -> void:
 func populate(_game) -> void:
 	pass
 
-func move_traffic(_game,_dt: float) -> bool:
-	return false
+func move_traffic(_game,_dt: float) -> void:
+	pass
 
 func refresh_lights(t: float) -> void:
 	for i in lamps.size():
@@ -70,19 +70,27 @@ func restore_state(values: Array) -> void:
 	off_route=values[3]
 	offsets.assign(values[4])
 
-func place_car(game,car: Traffic,target: Vector3,heading: Vector3) -> bool:
+func place_car(game,car: Traffic,target: Vector3,heading: Vector3,index:=-1) -> void:
 	car.direction=heading
 	car.rotation.y=atan2(-heading.x,-heading.z)
 	car.rotation.x=asin(heading.y)
-	if car.visible and car.position.distance_squared_to(target)<4 and car.position.distance_squared_to(game.driver.position)<72:
-		var hit:=car.move_and_collide(target-car.position)
-		if hit:
-			game.finish_crash(car,-hit.get_normal())
-			return true
-	else: car.position=target
+	var hit: KinematicCollision3D
+	if car.visible and car.position.distance_squared_to(game.driver.position)<72:
+		hit=car.move_and_collide(target-car.position)
+	else:
+		car.position=target
+	if hit:
+		game.driver.course_contact(-hit.get_normal(),car)
+		if index>=0:
+			# Keep the traffic simulation at the actual bumper, even after
+			# several seconds waiting for the player to move out of the way.
+			var sign_dir: float=-1 if car.lane==&"opposite" else 1
+			offsets[index]-=sign_dir*maxf(0,(target-car.position).dot(heading))
+			car.speed=0
+		car.set_braking(true)
+	elif index<0: car.set_braking(false)
 	car.show()
 	car.collision_layer=2
-	return false
 
 func tick(game,dt: float) -> void:
 	var car=game.driver
@@ -112,7 +120,8 @@ func tick(game,dt: float) -> void:
 		if passed<route.marks.size()-1 and distance>=route.marks[passed]+4:
 			passed+=1
 	refresh_lights(game.elapsed)
-	if move_traffic(game,dt): return
+	move_traffic(game,dt)
+	car.update_course_shake(dt)
 	game.update_hud()
 	game.recorder.capture(game)
 	if passed!=route.marks.size()-1 or wrong_way: return

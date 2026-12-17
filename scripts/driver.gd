@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Traffic = preload("res://scripts/traffic.gd")
 const PAINT := Color("#2b5365")
 const CAMERA_NAMES := ["운전석", "후방 추적", "탑뷰"]
 const HALF_LENGTH := 2.06
@@ -66,6 +67,10 @@ var braking := false
 var mirrors: Array[SubViewport] = []
 var rotation_contact := KinematicCollision3D.new()
 var impact_pad := -1
+const COURSE_SHAKE_TIME := .26
+var contact_hold := 0.0
+var shake_left := 0.0
+var shake_kick := Vector2.ZERO
 
 func _ready() -> void:
 	collision_layer = 4
@@ -328,15 +333,64 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	Art.animate_wheels(exterior,distance,wheel_angle)
 	var flat_forward := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
 	velocity = flat_forward * speed
-	if not is_equal_approx(old_yaw, rotation.y) and test_move(global_transform, Vector3.ZERO, rotation_contact, 0.003, true):
+	var margin := .003 if short_drive else .0001
+	if not is_equal_approx(old_yaw, rotation.y) and test_move(global_transform, Vector3.ZERO, rotation_contact, margin, true):
 		rotation.y = old_yaw
-		speed = 0
-		return rotation_contact
+		if short_drive:
+			speed = 0
+			return rotation_contact
+		course_contact(rotation_contact.get_normal(), rotation_contact.get_collider())
+		velocity = Vector3.FORWARD.rotated(Vector3.UP,old_yaw) * speed
 	var hit := move_and_collide(velocity * dt)
-	if hit:
+	if not hit: return null
+	if short_drive:
 		speed = 0
 		return hit
+	var normal := hit.get_normal()
+	var other := hit.get_collider()
+	course_contact(normal,other)
+	# Keep motion along a rail. Only a path blocked head-on requires stopping
+	# or matching the speed of the vehicle pulling away in front.
+	var direction := velocity.normalized()
+	if direction.dot(normal) < -.8:
+		var pace: float = other.direction.dot(direction) * other.speed if other is Traffic else 0.0
+		var backing := reversing
+		speed = signf(speed)*clampf(pace,0.0,absf(speed))
+		velocity = direction * absf(speed)
+		if backing and not reversing: apply_brake_lamps()
+	else:
+		move_and_collide(hit.get_remainder().slide(normal))
+		velocity = velocity.slide(normal)
 	return null
+
+func course_contact(normal: Vector3, other: Object) -> void:
+	# Re-arm only after losing contact, including between adjacent rail pieces.
+	var fresh := contact_hold <= 0
+	contact_hold = COURSE_SHAKE_TIME
+	if not fresh: return
+	var relative := velocity
+	if other is Traffic: relative -= other.direction * other.speed
+	var strength := lerpf(.24,1.0,clampf(-relative.dot(normal)/FULL_IMPACT_SPEED,0,1))
+	var local := camera.global_basis.inverse()*normal
+	shake_kick = Vector2(local.x,local.y+.75*local.z).limit_length()*strength
+	shake_left = COURSE_SHAKE_TIME
+
+func update_course_shake(dt: float) -> void:
+	contact_hold = maxf(0,contact_hold-dt)
+	if shake_left <= 0: return
+	shake_left = maxf(0,shake_left-dt)
+	var t := 1.0-shake_left/COURSE_SHAKE_TIME
+	var travel: float = [.13,.36,.62][active_view]*comfort
+	var offset := shake_kick*travel*(1.0-t)*(1.0-t)*cos(TAU*2.25*t)
+	# Lens offsets leave the live tracking camera and mouse look in control.
+	camera.h_offset = offset.x
+	camera.v_offset = offset.y
+
+func clear_course_shake() -> void:
+	contact_hold = 0
+	shake_left = 0
+	camera.h_offset = 0
+	camera.v_offset = 0
 
 func apply_brake_lamps() -> void:
 	for lamp in reverse_lamps:
