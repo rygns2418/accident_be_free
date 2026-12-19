@@ -16,6 +16,11 @@ signal rewind_requested
 signal retry_pressed
 signal practice_requested(section: String)
 signal mode_requested(practice: bool)
+signal menu_switch_requested
+const Catalog = preload("res://scripts/course_catalog.gd")
+var menu_tabs: Array[Button]=[]
+var direction_buttons: Array[Button]=[]
+var course_title: Label
 var course_index: int
 var mode_buttons: Array[Button]=[]
 var mode_brief: Label
@@ -138,23 +143,46 @@ class NavMap extends Control:
 		pts.append(to_map(Vector2(goal_pos.x - 5.2, goal_pos.z)))
 		return pts
 
+	# Fit the trace uniformly between the endpoint captions. The in-drive
+	# map retains its own projection so the live vehicle stays on the line.
+	func preview_points() -> PackedVector2Array:
+		var bounds:=Rect2(route.overview[0],Vector2.ZERO)
+		for p in route.overview: bounds=bounds.expand(p)
+		var room:=size-Vector2(184,32)
+		var factor:=minf(room.x/maxf(bounds.size.x,1),room.y/maxf(bounds.size.y,1))
+		var trace:=PackedVector2Array()
+		for p in route.overview:
+			trace.append((p-bounds.get_center())*factor+size*.5)
+		return trace
+
+	func draw_endpoint(pin: Vector2,start: bool) -> void:
+		var tint:=MINT if start else ACCENT
+		var left:=pin.x<size.x*.5
+		var x:=pin.x-90 if left else pin.x+12
+		var y:=clampf(pin.y,30,size.y-27)
+		var align:=HORIZONTAL_ALIGNMENT_RIGHT if left else HORIZONTAL_ALIGNMENT_LEFT
+		draw_string(label_font,Vector2(x,y-3),"출발" if start else "도착",align,78,13,tint)
+		draw_string(label_font,Vector2(x,y+17),route.start_label if start else route.end_label,align,78,15,WHITE)
+
 	func _draw() -> void:
 		if route:
 			draw_rect(Rect2(Vector2.ZERO,size),Color("#172c35"))
-			for x in range(10,264,20): draw_line(Vector2(x,0),Vector2(x,109),Color("#203944"),.6)
-			for y in range(10,109,20): draw_line(Vector2(0,y),Vector2(264,y),Color("#203944"),.6)
-			draw_polyline(route.overview,Color("#344f59"),8,true)
-			draw_polyline(route.overview,MINT,2.5,true)
+			for x in range(10,int(size.x),20): draw_line(Vector2(x,0),Vector2(x,size.y),Color("#203944"),.6)
+			for y in range(10,int(size.y),20): draw_line(Vector2(0,y),Vector2(size.x,y),Color("#203944"),.6)
+			var path:=preview_points() if overview_only else route.overview
+			draw_polyline(path,Color("#344f59"),8,true)
+			draw_polyline(path,MINT,2.5,true)
 			for i in [0,-1]:
-				draw_circle(route.overview[i],5,INK)
-				draw_circle(route.overview[i],3.6,ACCENT if i==-1 else MINT)
+				draw_circle(path[i],5,INK,true,-1,true)
+				draw_circle(path[i],3.6,ACCENT if i==-1 else MINT,true,-1,true)
+				if overview_only: draw_endpoint(path[i],i==0)
+			if overview_only: return
 			draw_string(label_font,Vector2(10,16) if route.homebound else Vector2(14,98),route.start_label if route.homebound else route.end_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
 			draw_string(label_font,Vector2(132,39) if route.homebound else Vector2(168,18),route.end_label if route.homebound else route.start_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
-			if not overview_only:
-				var p:=route.map_point(player_pos)
-				var v:=(route.map_point(player_pos+player_forward)-p).normalized()
-				draw_circle(p,7.5,INK)
-				draw_colored_polygon(PackedVector2Array([p+v*7,p+v.rotated(2.35)*7,p+v.rotated(-2.35)*7]),WHITE)
+			var p:=route.map_point(player_pos)
+			var v:=(route.map_point(player_pos+player_forward)-p).normalized()
+			draw_circle(p,7.5,INK)
+			draw_colored_polygon(PackedVector2Array([p+v*7,p+v.rotated(2.35)*7,p+v.rotated(-2.35)*7]),WHITE)
 			return
 		var s := map_scale()
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#193034"))
@@ -392,6 +420,9 @@ func _ready() -> void:
 func clear() -> void:
 	guide_hint.text = "키보드 · 마우스"
 	dash=null
+	menu_tabs.clear()
+	direction_buttons.clear()
+	course_title=null
 	mode_buttons.clear()
 	mode_brief=null
 	mode_score=null
@@ -491,7 +522,35 @@ func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,t
 	v.size=dims
 	return v
 
-func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> void:
+# Both destinations keep their position. The active tab is a status,
+# and only the other one carries an action and a shortcut.
+func menu_navigation(in_course: bool) -> void:
+	var strip:=plate(root,Vector2(754,32),Vector2(364,50),Color("#0c1c28f5"))
+	for i in 2:
+		var active:=i==int(in_course)
+		var title: String=["단편 모드","일반 코스"][i]
+		var caption:=title+"    ·    현재" if active else title+"로 이동"
+		var tab:=button(strip,caption,Vector2(4+180*i,4),Vector2(176,42),menu_switch_requested.emit)
+		tab.add_theme_font_size_override("font_size",17)
+		tab.disabled=active
+		if active:
+			tab.add_theme_stylebox_override("disabled",style(MINT))
+			tab.add_theme_color_override("font_disabled_color",INK)
+			tab.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		else:
+			tab.alignment=HORIZONTAL_ALIGNMENT_LEFT
+			for state in ["normal","hover","pressed"]:
+				var box:=style(Color("#203744") if state=="hover" else Color("#0c1c28"))
+				box.content_margin_left=14
+				tab.add_theme_stylebox_override(state,box)
+			var key:=label(tab,"N",Vector2(135,9),Vector2(27,24),14,WHITE,true)
+			key.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			key.add_theme_stylebox_override("normal",key_idle)
+		menu_tabs.append(tab)
+	var opt:=button(root,"설정    O",Vector2(1130,32),Vector2(104,50),show_settings)
+	opt.add_theme_font_size_override("font_size",15)
+
+func show_menu(stage: int, route: Route=null, practice:=false) -> void:
 	clear()
 	var grad:=Gradient.new()
 	grad.offsets=PackedFloat32Array([0.0,.38,.77,1.0])
@@ -510,17 +569,14 @@ func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> vo
 		var mark:=plate(root,Vector2(52+i*9,44),Vector2(5,20),ACCENT if i<2 else MINT)
 		mark.rotation=.32
 	label(root,"ACCIDENT   /   BEFREE",Vector2(88,37),Vector2(340,32),16,WHITE,true)
-	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
-	var browse:=button(root,"단편 모드    N" if route else "일반 코스    N",Vector2(967,38),Vector2(153,42),stage_chosen.emit.bind(previous if route else Route.INDEX),false,true)
-	browse.add_theme_font_size_override("font_size",16)
-	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
-	opt.add_theme_font_size_override("font_size",15)
+	menu_navigation(route!=null)
 	if route:
 		course_index=stage
 		course_menu(route)
 		show_course_mode(practice)
 		return
-	label(root,"단편 모드    /    위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
+	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
+	label(root,"위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,214),Vector2(300,28),15,MUTED,true)
 	var n:=0
 	for i in 5:
@@ -544,35 +600,67 @@ func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> vo
 	label(tag,"0%d     %s"%[stage+1,AREA[stage]],Vector2(19,0),Vector2(280,54),16,WHITE,true)
 
 func course_menu(route: Route) -> void:
-	for i in 2:
-		var selected:=course_index==Route.INDEX+i
-		var tab:=button(root,["1     병점역 방면","2     금호어울림 방면"][i],Vector2(48+i*211,153),Vector2(203,45),stage_chosen.emit.bind(Route.INDEX+i),false,selected)
+	var number:=Catalog.course_for(course_index)
+	var entry: Dictionary=Catalog.COURSES[number]
+	var direction: Dictionary=Catalog.DIRECTIONS[course_index]
+	label(root,"코스 선택",Vector2(46,71),Vector2(282,64),46,WHITE,true)
+	label(root,entry.area,Vector2(298,86),Vector2(200,36),17,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+
+	var card:=plate(root,Vector2(48,146),Vector2(452,355),PANEL)
+	var heading:=plate(card,Vector2.ZERO,Vector2(452,58),Color("#1b3540"))
+	var badge:=label(heading,"%02d"%(number+1),Vector2(16,14),Vector2(38,30),17,INK,true)
+	badge.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_stylebox_override("normal",style(MINT))
+	course_title=label(heading,entry.title,Vector2(67,0),Vector2(368,58),21,WHITE,true)
+	course_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	# No empty selector or locked routes when only one course is installed.
+	if Catalog.COURSES.size()>1:
+		course_title.size.x=290
+		course_title.add_theme_font_size_override("font_size",19)
+		for step in [-1,1]:
+			var target:=Catalog.adjacent_stage(course_index,step)
+			var arrow:=button(heading,"←" if step<0 else "→",Vector2(387+step*22,9),Vector2(40,40),stage_chosen.emit.bind(target))
+			arrow.tooltip_text=Catalog.COURSES[Catalog.course_for(target)].title
+
+	label(card,"주행 방향",Vector2(17,63),Vector2(90,26),14,MUTED,true)
+	var choices: Array=entry.stages
+	var width:=(418.0-8*(choices.size()-1))/choices.size()
+	for i in choices.size():
+		var stage: int=choices[i]
+		var selected:=stage==course_index
+		var caption:="%d    %s"%[i+1,Catalog.DIRECTIONS[stage].label]
+		var tab:=button(card,caption,Vector2(17+i*(width+8),93),Vector2(width,41),stage_chosen.emit.bind(stage))
 		tab.add_theme_font_size_override("font_size",16)
+		tab.disabled=selected
 		if selected:
 			tab.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			plate(tab,Vector2(1,42),Vector2(201,3),MINT)
-	var card:=plate(root,Vector2(48,211),Vector2(414,290),PANEL)
-	label(card,"병점역  →  "+Route.NAME if route.homebound else Route.NAME+"  →  병점역",Vector2(19,12),Vector2(390,40),22,WHITE,true)
-	label(card,"떡전골로  /  10용사로  /  동탄공원로  /  동탄지성로" if route.homebound else "동탄중앙로    /    10용사로    /    떡전골로",Vector2(20,54),Vector2(386,23),15,MUTED)
-	mode_score=label(card,"",Vector2(268,244),Vector2(122,32),15,MUTED,true)
-	mode_score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+			tab.add_theme_stylebox_override("disabled",style(Color("#17423f")))
+			tab.add_theme_color_override("font_disabled_color",MINT)
+			plate(tab,Vector2(1,38),Vector2(width-2,3),MINT)
+		direction_buttons.append(tab)
+
 	var preview:=NavMap.new()
-	preview.position=Vector2(21,95)
-	preview.size=Vector2(264,109)
-	preview.scale=Vector2(1.41,1.24)
+	preview.position=Vector2(17,146)
+	preview.size=Vector2(418,130)
 	preview.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	preview.label_font=bold
 	preview.overview_only=true
 	preview.route=route
 	card.add_child(preview)
-	label(card,"%.2f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(21,244),Vector2(228,32),17,MINT,true)
-	mode_brief=wrapped(root,"",Vector2(50,507),Vector2(464,76),16,WHITE)
+	label(card,direction.via,Vector2(18,282),Vector2(420,26),15,MUTED)
+	label(card,"%.2f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(18,311),Vector2(250,33),18,MINT,true)
+	mode_score=label(card,"",Vector2(298,311),Vector2(136,33),16,WHITE,true)
+	mode_score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	mode_brief=wrapped(root,"",Vector2(50,507),Vector2(460,76),16,WHITE)
 	for i in 2:
-		var item:=button(root,["자유모드","주행연습모드"][i],Vector2(48+106*i,589),Vector2(100+32*i,57),mode_requested.emit.bind(i==1))
+		var item:=button(root,["자유모드","주행연습모드"][i],Vector2(48+116*i,589),Vector2(110+30*i,57),mode_requested.emit.bind(i==1))
 		item.add_theme_font_size_override("font_size",16)
 		mode_buttons.append(item)
-	button(root,"코스 출발   Enter",Vector2(298,589),Vector2(164,57),primary_pressed.emit,true)
-	label(root,"1 · 2   방면 선택      ← →   모드 선택      N   단편 모드",Vector2(50,660),Vector2(436,27),15,MUTED)
+	button(root,"코스 출발   Enter",Vector2(316,589),Vector2(184,57),primary_pressed.emit,true)
+	var shortcuts:="1 · 2    주행 방향       " if choices.size()>1 else ""
+	shortcuts+="← →    자유 / 연습       "
+	shortcuts+="PgUp / PgDn    코스 선택" if Catalog.COURSES.size()>1 else "F1    주행 중 조작법"
+	label(root,shortcuts,Vector2(50,660),Vector2(464,27),15,MUTED)
 
 func show_course_mode(practice: bool) -> void:
 	var score:int=profile.best(course_index,practice)
@@ -587,7 +675,7 @@ func show_course_mode(practice: bool) -> void:
 			box.set_border_width_all(2 if selected else 1)
 			item.add_theme_stylebox_override(state,box)
 		item.add_theme_color_override("font_color",MINT if selected else MUTED)
-	var brief:="역 주차장에서 우회전해 금호어울림 정문 안에 정차하세요." if course_index>Route.INDEX else "정문에서 좌회전해 역 주차장까지 자유롭게 주행하세요."
+	var brief: String=Catalog.DIRECTIONS[course_index].brief
 	mode_brief.text=brief+"\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
 	if practice:
 		mode_brief.text="차로 변경과 회전 전에는 방향지시등을 켜고 옆을 확인하세요.\n왼쪽   Z 깜빡이 · Q 확인         오른쪽   X 깜빡이 · E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
@@ -868,7 +956,7 @@ func report_card(data: Dictionary,rec) -> void:
 		label(card,rows[i][1],Vector2(254,254+36*i),Vector2(245,33),17,tint if i==0 else WHITE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	button(card,data.action,Vector2(32,463),Vector2(234,53),primary_pressed.emit,true)
 	if data.stage>=Route.INDEX and ok:
-		button(card,"단편 모드",Vector2(278,463),Vector2(224,53),short_requested.emit)
+		button(card,"단편 모드로 이동",Vector2(278,463),Vector2(224,53),short_requested.emit)
 	else:
 		button(card,"코스 메뉴" if data.stage>=Route.INDEX else "구간 선택",Vector2(278,463),Vector2(224,53),menu_pressed.emit)
 	if rec.span>.1:

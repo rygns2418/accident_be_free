@@ -3,6 +3,14 @@ extends "res://tests/course.gd"
 const Home = preload("res://scripts/home_route.gd")
 const Lanes = preload("res://scripts/practice_lanes.gd")
 
+func check_directions(home: bool) -> void:
+	var directions:=g.hud.direction_buttons
+	check(g.hud.course_title and g.hud.course_title.text.contains("시범한빛금호어울림 정문 ↔ 병점역")
+		and directions.size()==2 and directions[0].text.contains("금호어울림 → 병점역")
+		and directions[1].text.contains("병점역 → 금호어울림")
+		and directions[0].disabled!=home and directions[1].disabled==home,
+		"both journeys belong to the same course with the current direction marked, home="+str(home))
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
@@ -14,12 +22,14 @@ func run() -> void:
 	press_key(KEY_3)
 	press_key(KEY_N)
 	check(g.stage==5 and g.hud.mode_score.text.contains("72"),"N defaults to the original station drive")
-	for child in g.hud.root.get_children():
-		if child is Button and child.text.contains("금호어울림 방면"):
-			child.pressed.emit()
-			break
+	check_directions(false)
+	if g.hud.direction_buttons.size()==2: g.hud.direction_buttons[1].pressed.emit()
 	check(g.stage==6 and g.hud.mode_score.text=="미완주","click inbound tab ignores the former circuit score")
+	check_directions(true)
 	press_key(KEY_RIGHT)
+	var preview:=g.course
+	press_key(KEY_PAGEDOWN)
+	check(g.course==preview and g.stage==6,"with one registered course, paging keeps the selected direction")
 	press_key(KEY_1)
 	check(g.stage==5 and g.practice_mode and not g.course.route.homebound,"changing direction keeps the selected mode")
 	press_key(KEY_2)
@@ -101,5 +111,20 @@ func run() -> void:
 	check(g.hud.mode_score.text.contains("87"),"return menu displays the practice record")
 	press_key(KEY_N)
 	check(g.stage==2 and g.course==null,"return to previously selected lesson")
+	check_menu(false)
+	press_key(KEY_N)
+	check(g.stage==6 and g.practice_mode and g.hud.mode_score.text.contains("87"),"N restores the last journey and its practice score")
+	g.hud.menu_tabs[0].pressed.emit()
+	check(g.stage==2 and not g.course,"click returns to the last lesson")
+	g.hud.menu_tabs[1].pressed.emit()
+	check(g.stage==6 and g.practice_mode,"click restores the inbound practice drive")
+	await physics_frame
+	pad.button_index=JOY_BUTTON_DPAD_LEFT
+	g._unhandled_input(pad)
+	check(g.stage==2 and not g.course,"gamepad returns to the last lesson")
+	pad.button_index=JOY_BUTTON_DPAD_RIGHT
+	g._unhandled_input(pad)
+	check(g.stage==6 and g.practice_mode and g.hud.mode_score.text.contains("87"),"gamepad restores the inbound practice drive")
+	check_menu(true)
 	g.sound.shutdown()
 	quit(1 if failed else 0)

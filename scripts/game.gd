@@ -52,15 +52,14 @@ const S5_STRAGGLER_START_X := 4.45
 const S5_STRAGGLER_CLEAR_X := 0.10
 const S5_STRAGGLER_STOP_X := -12.5
 const STAGE_COUNT := 5
-const HomeRoute = preload("res://scripts/home_route.gd")
-const HomeCourse = preload("res://scripts/home_course.gd")
-const HOME_INDEX := HomeRoute.HOME_INDEX
-const Dongtan = preload("res://scripts/dongtan.gd")
+const Catalog = preload("res://scripts/course_catalog.gd")
+const HOME_INDEX := Catalog.Home.HOME_INDEX
 const Route = preload("res://scripts/dongtan_route.gd")
 const Course = preload("res://scripts/drive_course.gd")
 var course: Course
 var practice_mode:=false
 var last_short := 0
+var last_course: int=Catalog.COURSES[0].stages[0]
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
 const Profile = preload("res://scripts/profile.gd")
@@ -187,6 +186,7 @@ func _ready() -> void:
 	world_view.add_child(sound)
 	hud.profile = profile
 	hud.short_requested.connect(func(): show_menu(last_short))
+	hud.menu_switch_requested.connect(switch_menu)
 	hud.options_closed.connect(apply_settings)
 	hud.replay_requested.connect(start_replay)
 	hud.rewind_requested.connect(rewind)
@@ -301,8 +301,11 @@ func load_stage(index: int) -> void:
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
 	course=null
-	if stage==Route.INDEX: course=Dongtan.new()
-	elif stage==HOME_INDEX: course=HomeCourse.new()
+	if Catalog.DIRECTIONS.has(stage):
+		last_course=stage
+		course=Catalog.DIRECTIONS[stage].world.new()
+	# Keep the original project name and user:// profile location.
+	get_window().title="일반 코스 · Accident Befree" if course else ProjectSettings.get_setting("application/config/name")
 	street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
@@ -354,8 +357,17 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 	if not recorder.frames.is_empty(): recorder.actors.append(car)
 	return car
 
+func switch_menu() -> void:
+	if state!=State.MENU or hud.settings_open: return
+	show_menu(last_short if course else last_course)
+
+func choose_direction(slot: int) -> void:
+	var choices:=Catalog.directions(stage)
+	if slot>=0 and slot<choices.size() and choices[slot]!=stage:
+		show_menu(choices[slot])
+
 func show_menu(index: int) -> void:
-	if index<0 or index>HOME_INDEX: return
+	if index<0 or (index>=STAGE_COUNT and not Catalog.DIRECTIONS.has(index)): return
 	state = State.MENU
 	if index<STAGE_COUNT: last_short=index
 	load_stage(index)
@@ -368,7 +380,7 @@ func show_menu(index: int) -> void:
 	preview.far=230.0
 	menu_camera()
 	preview.make_current()
-	hud.show_menu(stage,course.route if course else null,last_short,practice_mode)
+	hud.show_menu(stage,course.route if course else null,practice_mode)
 
 func select_course_mode(practice: bool) -> void:
 	if state!=State.MENU or not course or hud.settings_open: return
@@ -400,7 +412,7 @@ func apply_settings() -> void:
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int,run_seed:=-1) -> void:
-	if index<0 or index>HOME_INDEX: return
+	if index<0 or (index>=STAGE_COUNT and not Catalog.DIRECTIONS.has(index)): return
 	load_stage(index)
 	state = State.DRIVING
 	if course:
@@ -502,9 +514,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if course: select_course_mode(not practice_mode)
 			else: browse_step(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1)
 		elif state==State.MENU and course and event.button_index in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
-			show_menu(HOME_INDEX if stage==Route.INDEX else Route.INDEX)
+			var choices:=Catalog.directions(stage)
+			var step:=-1 if event.button_index==JOY_BUTTON_LEFT_SHOULDER else 1
+			choose_direction(posmod(choices.find(stage)+step,choices.size()))
 		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
-			show_menu(last_short if course else Route.INDEX)
+			switch_menu()
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			driver.signal_turn(1 if event.button_index==JOY_BUTTON_DPAD_RIGHT else -1)
 		elif state==State.PAUSED and event.button_index==JOY_BUTTON_B: show_menu(stage)
@@ -558,16 +572,18 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
 				if not course: show_menu(key-KEY_1)
-				elif key in [KEY_1,KEY_2]:
-					var target:=HOME_INDEX if key==KEY_2 else Route.INDEX
-					if stage!=target: show_menu(target)
+				else: choose_direction(key-KEY_1)
 			KEY_UP,KEY_LEFT:
 				if course: select_course_mode(not practice_mode)
 				else: browse_step(-1)
 			KEY_DOWN,KEY_RIGHT:
 				if course: select_course_mode(not practice_mode)
 				else: browse_step(1)
-			KEY_N: show_menu(last_short if course else Route.INDEX)
+			KEY_PAGEUP,KEY_PAGEDOWN:
+				if course:
+					var target:=Catalog.adjacent_stage(stage,-1 if key==KEY_PAGEUP else 1)
+					if target!=stage: show_menu(target)
+			KEY_N: switch_menu()
 			KEY_O: hud.show_settings()
 	elif state==State.DRIVING:
 		match key:

@@ -1,15 +1,31 @@
 extends "res://tests/controls.gd"
 
+func check_menu(course: bool) -> void:
+	var tabs:=g.hud.menu_tabs
+	var current:=int(course)
+	var name:="일반 코스" if course else "단편 모드"
+	var target:="단편 모드로 이동" if course else "일반 코스로 이동"
+	check(tabs.size()==2 and tabs[current].disabled and tabs[current].text.contains("현재")
+		and tabs[current].text.contains(name) and not tabs[1-current].disabled
+		and tabs[1-current].text.contains(target),"current section and destination are distinct in "+name)
+	var headings:=""
+	for item in g.hud.root.find_children("*","Label",true,false):
+		if item.is_visible_in_tree(): headings+=item.text+"\n"
+	check(headings.contains("사각지대")!=course and headings.contains("코스 선택")==course,
+		"section-specific heading in "+name)
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
 	root.add_child(g)
 	g.set_physics_process(false)
 	press_key(KEY_2)
+	check_menu(false)
 	press_key(KEY_N)
 	check(g.course!=null and not g.driver.short_drive,"N enters the continuous course")
+	check_menu(true)
 	var station:=g.course
-	for key in [KEY_1,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+	for key in [KEY_1,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN]:
 		press_key(key)
 	check(g.course==station and g.stage==g.Route.INDEX,"changing the drive mode keeps the same course preview")
 	var pad:=InputEventJoypadButton.new()
@@ -201,7 +217,7 @@ func run() -> void:
 	check(g.state==Game.State.CLEAR,"stopping after reversing into the bay completes the course")
 	var back: Button
 	for item in g.hud.root.find_children("*","Button",true,false):
-		if item.text=="단편 모드": back=item
+		if item.text=="단편 모드로 이동": back=item
 	check(back!=null,"course result offers a direct return to short drives")
 	if back:
 		back.pressed.emit()
