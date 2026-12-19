@@ -8,8 +8,16 @@ class Survey extends District:
 	var stripes: Array[Transform3D]=[]
 	var bars: Array[Transform3D]=[]
 	var road_marks: Array[Transform3D]=[]
+	var arrows: Array[Transform3D]=[]
 	var defects: Array[String]=[]
 	var laying_walk:=false
+	var bus_blocks: Dictionary={}
+	var checking_fleet:=false
+
+	func bus_fleet() -> void:
+		checking_fleet=true
+		super.bus_fleet()
+		checking_fleet=false
 
 	func zebra(w: City.Walk) -> void:
 		laying_walk=true
@@ -18,11 +26,27 @@ class Survey extends District:
 
 	func block(p: Vector3,size: Vector3,tint: Color,yaw:=0.0,rounded:=false) -> void:
 		super.block(p,size,tint,yaw,rounded)
+		if checking_fleet:
+			var world_pos:=mount*p
+			# Check the occupied lane from the car body, not just its route key.
+			if is_equal_approx(size.x,BUS_WIDTH) and size.z>7:
+				var s:=route.curve.get_closest_offset(world_pos)
+				bus_blocks[roundi(s)]=[world_pos,mount.basis.z]
 		if size.y>.04 or rounded or (tint!=LINE and tint!=YELLOW and tint!=Color("#f6be4d")): return
 		var tr:=mount*Transform3D(Basis(Vector3.UP,yaw).scaled_local(size),p)
 		if size.x>2 and is_equal_approx(size.z,.42): bars.append(tr)
 		elif laying_walk: stripes.append(tr)
 		elif minf(size.x,size.z)<.4: road_marks.append(tr)
+
+	func lane_arrow(x: float,turn: int) -> void:
+		var axis:=mount.translated_local(Vector3(x,0,0))
+		for nearby in arrows:
+			if nearby.origin.distance_squared_to(axis.origin)>22: continue
+			var delta:=nearby.affine_inverse()*axis.origin
+			if absf(delta.x)<1.7 and absf(delta.z)<4.45:
+				defects.append("Duplicate arrow near %.1f m"%route.curve.get_closest_offset(axis.origin))
+		arrows.append(axis)
+		super.lane_arrow(x,turn)
 
 	func quad(surface: SurfaceTool,s: float,e: float,x1: float,x2: float,x3: float,x4: float,y: float,tint: Color) -> void:
 		super.quad(surface,s,e,x1,x2,x3,x4,y,tint)
@@ -80,6 +104,44 @@ class Survey extends District:
 			if index in [2,3] and not boundary:
 				defects.append("Missing outside lane boundary at %.1f m"%j)
 
+	func inspect_walkers() -> void:
+		# Both pedestrians must traverse the entire side road. Measure actual
+		# feet relative to the pavement, independent of animation phase.
+		for d in [544.5,4315.0]:
+			var minimum: float=7.5 if d<600 else 5.5
+			var people:=walkers.filter(func(info): return info[2]==d)
+			if people.size()!=2: defects.append("No pedestrians at %.1f m"%d)
+			for person in people:
+				var left_pavement:=false
+				var right_pavement:=false
+				var on_stripes:=false
+				for step in 100:
+					animate(step*.5,d)
+					var p: Vector3=person[0].position
+					var s:=route.curve.get_closest_offset(p)
+					var y:=p.y-route.at(s).y
+					if s<d-minimum-.3 and y>.1: left_pavement=true
+					if s>d+minimum+.3 and y>.1: right_pavement=true
+					if absf(s-d)<1.0 and absf(y-.036)<.02: on_stripes=true
+				if not (left_pavement and right_pavement and on_stripes):
+					defects.append("Incomplete side street crossing at %.1f m"%d)
+
+	func inspect_buses() -> void:
+		for spec: Vector4 in BUSES.values():
+			if not bus_blocks.has(int(spec.x)):
+				defects.append("Missing bus body at %d"%spec.x)
+				continue
+			var body: Array=bus_blocks[int(spec.x)]
+			var x: float=(body[0]-route.at(spec.x)).dot(route.right(spec.x))
+			var incoming:=spec.y<0
+			if incoming:
+				if x+BUS_WIDTH*.5>route.median(spec.x)-.12 or x-BUS_WIDTH*.5<city.bus_edge_x(spec.x,-1)+.92:
+					defects.append("Oncoming bus overlaps the platform or centre at %d"%spec.x)
+			elif x-BUS_WIDTH*.5<1.92 or x+BUS_WIDTH*.5>route.outer(spec.x):
+				defects.append("Parked coach outside its right lane at %d"%spec.x)
+			if body[1].dot(route.forward(spec.x))*(1 if incoming else -1)<.99:
+				defects.append("Bus facing the wrong way at %d"%spec.x)
+
 	func flush() -> void:
 		for cell in groups:
 			for datum in groups[cell]:
@@ -117,18 +179,23 @@ func sample_lane(s: float,x: float) -> void:
 	var p:=route.spot(s,x,.91)
 	test_points.get_or_add(Vector2i(floori(p.x/10),floori(p.z/10)),[]).append([p,s,x])
 
+func beside_parked_coach(s: float) -> bool:
+	for spec: Vector4 in District.BUSES.values():
+		if spec.y>0 and absf(s-spec.x)<spec.z*.5+1.65: return true
+	return false
+
 func _initialize() -> void:
 	for i in range(0,int(route.length*2)):
 		var s:=i*.5
 		sample_lane(s,0)
-		var bus:=route.bus_lane(s) or (s>1021 and s<1136)
+		var bus:=route.bus_lane(s)
 		var left:=route.median(s)+(3.6 if bus else 0.0)
 		for lane in [-3,-2,-1,1]:
 			var x: float=lane*Route.LANE
 			if x-left<1.56 or route.outer(s)-x<1.56: continue
 			# The far right lane is intentionally occupied at the works
 			# and the sheltered stop. Sweep both shoulders beyond them.
-			if lane==1 and (absf(s-323)<13 or absf(s-518)<13 or absf(s-2602)<8): continue
+			if lane==1 and (absf(s-323)<13 or absf(s-518)<13 or absf(s-2602)<8 or beside_parked_coach(s)): continue
 			if lane<0 and s>=route.marks[5]-13 and s<=route.marks[5]+28: continue
 			sample_lane(s,x)
 		var split:=route.split_at(s)
@@ -140,7 +207,9 @@ func _initialize() -> void:
 	scene.visitor=scan
 	scene.build(g,route)
 	scene.inspect_paint()
-	if scene.defects.is_empty(): print("PASS crossing footprints, stop line spacing and turn guides")
+	scene.inspect_buses()
+	scene.inspect_walkers()
+	if scene.defects.is_empty(): print("PASS crossing footprints, stop line spacing, turn guides, unique arrows, pedestrians and bus orientations")
 	else:
 		for defect in scene.defects.slice(0,16): push_error(defect)
 	for part in g.find_children("*","MeshInstance3D",true,false):

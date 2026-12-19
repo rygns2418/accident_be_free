@@ -68,11 +68,9 @@ func signal_mount(j: float) -> Transform3D:
 		return route.approach(j).translated_local(Vector3(1.48,0,6.4))
 	if j==route.school: return route.frame(j+11).translated_local(Vector3(3.6,0,0))
 	if j==route.school+91: return route.frame(j+10).translated_local(Vector3(3.6,0,0))
-	if j==route.fork or j==route.bridge-62:
-		return route.frame(j+3).translated_local(Vector3(route.driving_edge(j+3)-2.11,0,0))
-	var tr:=super.signal_mount(j)
-	tr.origin+=route.right(j-16)*(route.outer(j-16)-2.14)
-	return tr
+	# Keep masts on the far sidewalk, outside the transverse roadway.
+	var s:=j+(5.0 if route.crossing_only(j) else 11.0)
+	return route.frame(s).translated_local(Vector3(route.driving_edge(s)-2.14,0,0))
 
 func refresh_lights(t: float) -> void:
 	super.refresh_lights(t)
@@ -116,6 +114,11 @@ func barriers() -> void:
 	for x in [-5.7,3.1]:
 		Art.solid(self,route.spot(10,x,2.36),Vector3(1.2,4.72,1.56))
 	for s in range(2584,2640,6): barrier_segment(s,-5.46,-5.46,3)
+	for spec: Vector4 in Scenery.BUSES.values():
+		var pose:=Scenery.bus_frame(route,spec)
+		var size:=Vector3(Scenery.BUS_WIDTH,spec.w,spec.z)
+		var coach:=Art.solid(self,pose*(Vector3.UP*.5*spec.w),size)
+		coach.basis=pose.basis
 	var parked_bus:=Art.solid(self,route.spot(2602,3.83,1.46),Vector3(2.46,2.92,10.15))
 	parked_bus.basis=route.frame(2602).basis
 	for j in [route.fork,route.bridge-20]:
@@ -129,10 +132,16 @@ func barriers() -> void:
 		if not route.rail_clear(s,3.01): continue
 		if route.school_street(s):
 			barrier_segment(s,route.inner(s)-.31,route.inner(s)-.31,3)
-			barrier_segment(s,route.outer(s)+.31,route.outer(s)+.31,3)
-		if route.bus_lane(s):
-			for x in [-3.6,3.6]: barrier_segment(s,route.median(s-3)+x,route.median(s+3)+x,3)
-		if route.center_rail(s): barrier_segment(s,route.median(s-3),route.median(s+3),3)
+			if not route.curb_open(s): barrier_segment(s,route.outer(s)+.31,route.outer(s)+.31,3)
+	for s in range(2640,int(route.length),3):
+		if route.center_rail(s) and not route.center_posts(s) and route.rail_clear(s,1.56):
+			barrier_segment(s,route.median(s-1.5),route.median(s+1.5),1.5)
+	# A painted line, soft post or low separator is not a continuous wall.
+	# Match the geometry of the metal rail, crash cushion and raised islands.
+	for piece: Route.BusFixture in route.bus_fixtures:
+		if piece.kind in [Route.BusEdge.POST, Route.BusEdge.KERB]: continue
+		var body:=Art.solid(self,piece.axis*Vector3(0,piece.size.y*.5,0),piece.size)
+		body.basis=piece.axis.basis
 
 func barrier_segment(s: float,x1: float,x2: float,half: float) -> void:
 	var a:=route.spot(s-half,x1,.55)
@@ -160,16 +169,32 @@ func populate(game) -> void:
 	# The black sedan in the roadworks, then the white SUVs on the school
 	# approaches. Release each group beyond the bend or well up the road.
 	add_vehicle(game,&"district",&"sedan",181,0,DARK,9.8,88)
-	for s in [656,1118,1807]:
+	for s in [656,1807]:
 		add_vehicle(game,&"local",&"suv",s,0,WHITE,11.6 if s<1400 else 13.4,s-155)
+	# Beyond the second right the white SUV is the tail of a line of cars.
+	# Feed them in together, while the bend still hides the approach. The
+	# signal and the ordinary following gaps determine where each one stops.
+	for i in 6:
+		var paint: Color=[WHITE,DARK,Color("#c0c4c3"),DARK,WHITE,WHITE][i]
+		add_vehicle(game,&"local",&"suv" if i in [2,5] else &"sedan",1118-18*i,0,paint,11.6,963)
 	add_vehicle(game,&"slip",&"suv",2406,0,WHITE,13.4,2248)
 	for s in Route.WORK:
 		add_vehicle(game,&"parked",&"flatbed",s,3.6,BLUE if s==323 else WHITE,0)
-	add_vehicle(game,&"shuttle",&"shuttle",1314,3.6,Color("#f3b821"),7.1,1160)
+	# The school shuttle stays by the fence as the camera passes it.
+	add_vehicle(game,&"shuttle",&"shuttle",1354,4.18,Color("#f6c232"),0)
+	# At the second school approach the right lane continues to fill while
+	# the white SUV waits. The last sedan moves left before the parked bus.
+	add_vehicle(game,&"school_turn",&"sedan",1068,3.6,Color("#c4c8c7"),12.3,1102)
+	add_vehicle(game,&"school_turn",&"suv",1048,3.6,WHITE,12.1,1102)
+	add_vehicle(game,&"school_turn",&"suv",1028,3.6,Color("#b32532"),11.7,1102)
+	add_vehicle(game,&"passing",&"sedan",1008,3.6,DARK,11.6,1102)
 	add_vehicle(game,&"exit",&"suv",route.bridge-108,0,Color("#999d9e"),9.6,route.bridge-236)
 	add_vehicle(game,&"kerb",&"sedan",route.school-101,3.6,WHITE,9.3,route.school-245)
 	add_vehicle(game,&"local",&"flatbed",route.school+167,3.6,BLUE,8.7,route.school+51)
 	add_vehicle(game,&"local",&"suv",route.length-184,0,WHITE,5.8,route.length-334)
+	# The delivery truck is unloading on the right beyond the crossing.
+	# Keep it separate from the moving flatbed that leaves at the next drive.
+	add_vehicle(game,&"delivery",&"box",4139,3.95,Color("#0869a6"),0)
 	# The adjacent stream follows the first right and goes straight at the
 	# second, before the bus-only lane starts. These actors can come up
 	# behind the player at a light instead of waiting for a distance trigger.
@@ -177,8 +202,14 @@ func populate(game) -> void:
 		var s: float=[70,89,139,157,181,206,223,268,285][i]
 		var paint: Color=[WHITE,DARK,Color("#9da5a7"),WHITE,Color("#394553")][i%5]
 		add_vehicle(game,&"adjacent",&"suv" if i%3==0 else &"sedan",s,-3.6,paint,12.8+i%4*.8,71)
-	for s in [1288,1337,1410]:
-		add_vehicle(game,&"left",&"sedan",s,-3.6,DARK if s%4 else WHITE,12.5,s-172)
+	# Two short left pockets are separated by the bus lane. The observed
+	# queue is in the second one, abreast of the parked coaches.
+	for s in [1538,1520,1502]:
+		var paint:=DARK if s==1538 else (WHITE if s==1520 else Color("#a3a7a9"))
+		add_vehicle(game,&"left",&"sedan",s,-3.6,paint,8.5,1366)
+	# A second queue beside the bus road continues straight at Geumgok.
+	for s in [175,203,238,274,301]:
+		add_vehicle(game,&"inner",&"suv" if s==203 else &"sedan",s,-7.2,WHITE if s%2 else DARK,12.4+s%3,71)
 	for s in [1830,1850,2020,2110,2270,2530,2850]:
 		add_vehicle(game,&"surface",&"sedan" if s%3 else &"suv",s,-3.6,DARK if s%4 else WHITE,12.8+s%3,s-(132 if s<1900 else 185))
 	for i in 8:
@@ -205,7 +236,10 @@ func indicator(car: Vehicle,s: float) -> int:
 	if car.lane==&"parked": return 2
 	if car.lane==&"district" and s>304: return 1
 	if car.lane==&"slip" and s>route.fork-92: return 1
-	if car.lane==&"shuttle" and s>1720: return 1
+	if car.lane==&"school_turn" and s>1164: return 1
+	if car.lane==&"passing":
+		if s>1356: return 1
+		if s>1240 and s<1321: return -1
 	if car.lane==&"left" and s>1504: return -1
 	if car.lane==&"exit" and s>route.bridge-111: return 1
 	if car.lane==&"kerb" and s>3950 and s<4030: return -1
@@ -219,14 +253,34 @@ func indicator(car: Vehicle,s: float) -> int:
 			if s>route.marks[k]-51 and s<route.marks[k]+6: return 1
 	return 0
 
+# A turning car travels metres along the arc, then along the side
+# street. Increasing the lateral offset alone made it accelerate sideways.
+const TURN_RADIUS:=11.0
+func turn_start(lane: StringName) -> float:
+	match lane:
+		&"district": return 368-12
+		&"school_turn": return 1215-12
+		&"passing": return 1400-12
+		&"left": return 1564-9
+	return INF
+
+func turn_x(s: float,lane: StringName) -> float:
+	var run:=maxf(0,s-turn_start(lane))
+	var arc:=minf(run,TURN_RADIUS*PI*.5)
+	return TURN_RADIUS*(1.0-cos(arc/TURN_RADIUS))+(run-arc)
+
 func track(car: Vehicle,s: float) -> float:
 	if car.lane==&"district":
-		return 3.6*smoothstep(328,350,s)+.058*pow(maxf(0,s-357),2)
+		return 3.6*smoothstep(338,356,s)+turn_x(s,car.lane)
+	if car.lane==&"school_turn": return 3.6*route.right_bay(s)+turn_x(s,car.lane)
+	if car.lane==&"passing":
+		# Return to the outside lane after clearing the bus, before turning.
+		var outside:=1.0-smoothstep(1260,1321,s)+smoothstep(1362,1382,s)
+		return 3.6*route.right_bay(s)*outside+turn_x(s,car.lane)
 	if car.lane==&"slip": return route.exit_offset(s,route.fork)
 	if car.lane==&"exit": return route.exit_offset(s,route.bridge-20)
 	if car.lane==&"surface" and s>route.marks[5]-14: return route.ramp_offset(s)
-	if car.lane==&"shuttle": return 3.6+.058*pow(maxf(0,s-1765),2)
-	if car.lane==&"left": return -3.6-.058*pow(maxf(0,s-1553),2)
+	if car.lane==&"left": return -3.6-turn_x(s,car.lane)
 	if car.lane==&"kerb":
 		return 3.6*(1.0-smoothstep(3972,4030,s))
 	if car.lane==&"opposite":
@@ -237,7 +291,7 @@ func track(car: Vehicle,s: float) -> float:
 		var center:=route.median(s)
 		for j in [route.marks[2],route.marks[3]]:
 			if absf(s-j)<17: center=lerpf(route.median(j-18),route.median(j+18),smoothstep(j-17,j+17,s))
-		return center-1.93-3.6*(smoothstep(1100,1136,s)-smoothstep(1800,1836,s)+1.0-smoothstep(783,806,s))
+		return center-1.93-3.6*(smoothstep(990,1024,s)-smoothstep(2250,2290,s)+1.0-smoothstep(783,806,s))-1.95*route.bus_widen(s,-1)
 	if car.lane==&"local" and car.kind==&"flatbed":
 		var turn:=clampf((s-4185.0)/14,0,1.1)
 		return car.track*(1.0-smoothstep(route.school+240,route.school+296,s))+14*turn*turn
@@ -245,6 +299,10 @@ func track(car: Vehicle,s: float) -> float:
 
 func traffic_point(car: Vehicle,s: float) -> Vector3:
 	var x:=track(car,s)
+	var start:=turn_start(car.lane)
+	if s>start:
+		var angle:=minf(PI*.5,(s-start)/TURN_RADIUS)
+		return route.spot(start+TURN_RADIUS*sin(angle),x)
 	# At either end traffic continues along the street, not through the
 	# apartment gate or into the station car park.
 	if s<route.marks[1]+18:
@@ -253,6 +311,8 @@ func traffic_point(car: Vehicle,s: float) -> Vector3:
 		return route.approach(route.marks[6])*Vector3(x,0,route.marks[6]-s)
 	if car.lane==&"adjacent" and s>route.marks[3]-18:
 		return route.approach(route.marks[3])*Vector3(x,0,route.marks[3]-s)
+	if car.lane==&"inner" and s>route.marks[2]-18:
+		return route.approach(route.marks[2])*Vector3(x,0,route.marks[2]-s)
 	if car.lane==&"surface" and s>route.marks[5]+9:
 		return route.spot(s,x,route.ramp_height(s))
 	if car.lane==&"opposite" and car.cruise>0 and route.service_road(s):
@@ -281,7 +341,11 @@ func turn_clearance(car: Vehicle,s: float) -> float:
 	var incoming: StringName
 	var line: float
 	var target: float
-	if car.lane==&"opposite" and s>=route.marks[3]+10 and s<route.marks[3]+27:
+	if car.lane==&"opposite" and s>=route.marks[2]+10 and s<route.marks[2]+27:
+		incoming=&"inner"
+		line=s-route.marks[2]-10
+		target=route.marks[2]+6
+	elif car.lane==&"opposite" and s>=route.marks[3]+10 and s<route.marks[3]+27:
 		incoming=&"adjacent"
 		line=s-route.marks[3]-10
 		target=route.marks[3]+6
@@ -330,22 +394,31 @@ func move_traffic(game,dt: float) -> void:
 			s=stream_tail(car.lane,dir)
 			offsets[i]=s
 			car.speed=car.cruise
-		if car.entry>0 and not car.visible and car.speed==0 and not release_clear(car,s): continue
+		if car.entry>0 and not car.visible and car.speed==0:
+			if not opposite and s>=distance+252: continue
+			if not release_clear(car,s): continue
 		var active:=s>route.marks[1]-58 and s<route.marks[6]+57 and absf(s-distance)<252
 		if opposite and s>3466 and s<route.school-3: active=false
 		if opposite and car.entry>0 and s<route.fork-176: active=false
-		if car.lane==&"district" and s>=381: active=false
+		if car.lane==&"district" and s>=404: active=false
+		if car.lane==&"school_turn" and s>=1251: active=false
+		if car.lane==&"passing" and s>=1436: active=false
+		if car.lane==&"inner" and s>route.marks[2]+63: active=false
 		if car.lane==&"slip" and s>=route.fork+12: active=false
 		if car.lane==&"exit" and s>=route.bridge-8: active=false
 		if car.lane==&"surface" and s>route.marks[5]+68: active=false
-		if car.lane==&"left" and s>1579: active=false
-		if car.lane==&"shuttle" and s>1789: active=false
+		if car.lane==&"left" and s>=1600: active=false
 		if car.lane==&"local" and car.kind==&"flatbed" and s>4199: active=false
 		if car.lane==&"adjacent" and s>route.marks[3]+63: active=false
 		if not active:
+			# A long wait can leave several cars parked at the same visibility
+			# boundary. Require a fresh gap before each one re-enters the flow.
+			if car.visible and not opposite and s>=distance+252: car.speed=0
 			car.hide()
 			car.collision_layer=0
-			if opposite or car.lane==&"adjacent" or s>=route.marks[6]-18:
+			# Newly recycled cars still have to approach the gate. A car
+			# dropped behind the view must not catch up through a red queue.
+			if opposite or (car.lane==&"adjacent" and s<=route.marks[1]-58) or s>=route.marks[6]-18:
 				offsets[i]+=dt*car.cruise*dir
 			continue
 		var x:=track(car,s)
@@ -357,7 +430,8 @@ func move_traffic(game,dt: float) -> void:
 		if car.lane==&"kerb" and s>route.school: pace=9.0
 		if car.lane==&"slip" and s>route.fork-54: pace=6.8
 		if car.lane==&"district" and s>328: pace=5.3
-		if (car.lane==&"shuttle" and s>1741) or (car.lane==&"left" and s>1525): pace=4.4
+		if car.lane==&"left" and s>1525: pace=4.4
+		if (car.lane==&"school_turn" and s>1182) or (car.lane==&"passing" and s>1367): pace=5.4
 		for bend in [2,3]:
 			if absf(s-route.marks[bend])<31: pace=minf(pace,6.0 if car.lane==&"adjacent" else 5.0)
 		var clearance:=turn_clearance(car,s)
@@ -373,7 +447,7 @@ func move_traffic(game,dt: float) -> void:
 					clearance=minf(clearance,maxf(0,gap))
 					pace=minf(pace,sqrt(6.0*clearance))
 		var truck:=car.kind==&"flatbed" and car.lane==&"local"
-		var merging: bool=(truck and s>route.school+216 and s<route.school+296) or (car.lane==&"kerb" and s>3950 and s<4030)
+		var merging: bool=(truck and s>route.school+216 and s<route.school+296) or (car.lane==&"kerb" and s>3950 and s<4030) or (car.lane==&"passing" and s>1240 and s<1321)
 		for k in vehicles.size():
 			if i==k or not vehicles[k].visible or (vehicles[k].lane==&"opposite")!=opposite: continue
 			var space: float=(offsets[k]-s)*dir

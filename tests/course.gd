@@ -32,7 +32,7 @@ func run() -> void:
 	print("Route ",route.length," m, junctions ",route.marks)
 	check(route.length>4390 and route.length<4440,"4.4 km from the apartment gate to the station")
 	check(g.sound.station_course and route.lights.has(route.marks[0]) and route.stop_line(route.marks[0])>7,"gate left signal has a reachable stop line")
-	check(route.lights.size()==20 and route.lights.has(route.fork) and route.lights.has(route.school),"street footage junctions include the slip road and the school")
+	check(route.lights.size()==21 and route.lights.has(route.fork) and route.lights.has(route.school) and route.lights.has(2076.0),"signals include the pedestrian crossing before the bus platform, the slip road and school")
 	var previous:=-1.0
 	var valid:=true
 	for cue in route.prompts:
@@ -50,6 +50,7 @@ func run() -> void:
 			if words.contains(word): hints_clean=false
 	check(hints_clean and not g.sound.GUIDANCE.has("work") and not g.sound.GUIDANCE.has("merging"),"navigation cannot reveal road events")
 	check(not city.lights.has(city.marks[4]) and city.lights.has(3908.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled ramp")
+	check(city.instruction(city.bridge-70)[2]=="↑" and city.lane_hint(city.bridge-70)=="우측 차로에서 직진" and city.lane_hint(city.bridge-5)=="파란색 유도선","keep the through lane before following the blue line under the flyover")
 	check(city.split_at(city.bridge-62)<0 and city.island(city.bridge-20)>city.bridge-25 and city.lanes(3100)==2,"two lanes stay open to the flyover crossing before the right fork")
 	check(city.marks[4]==city.SURFACE and city.instruction(2550)[3]==city.SURFACE and city.instruction(2586)[3]==city.fork and city.prompts[6][0]==city.SURFACE-182,"the spoken cue, HUD and divided roadway use the same decision point")
 	check(city.lanes(3435)==1 and city.lanes(3515)==2 and city.lanes(3928)==3 and city.lanes(4012)==2,"station branch, school approach and car park pocket lane counts")

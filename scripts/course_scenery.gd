@@ -13,7 +13,7 @@ const GLASS := Color("#395a68")
 const City = preload("res://scripts/dongtan_route.gd")
 var city: City
 var boom: Node3D
-var speed_display: Label3D
+var speed_displays: Dictionary={}
 var walkers: Array=[]
 var route: Route
 var world: Node3D
@@ -157,6 +157,8 @@ func bridge_ribbons(lane: SurfaceTool,s: float,e: float) -> void:
 	if mid<start-14 or mid>turn+104: return
 	if mid>start-6 and mid<start+23: return
 	if mid>turn+26 and mid<turn+46: return
+	if mid>=start-11 and mid<=turn+7:
+		quad(lane,s,e,-3.83,-3.37,-3.83,-3.37,.021,Color("#809c90"))
 	for side in [-1,1]:
 		if side<0 and (mid>turn+7 or mid<start-11): continue
 		var x1:=guide_offset(s,turn,side)
@@ -182,13 +184,18 @@ func guide_arrows() -> void:
 
 func road() -> void:
 	var cuts:=city.cut_points.duplicate()
+	for k in [154,675,710,765,1010,2250]: cuts.append(float(k))
+	for k in range(1638,1681,3): cuts.append(float(k))
+	for nose in City.BUS_ISLANDS+City.BUS_TAILS:
+		cuts.append(float(nose[0]))
+		cuts.append(float(nose[1]))
 	for k in [-38,-26,-20.2,-8,8,14.2]: cuts.append(city.school+k)
-	for k in [-14,-11,-6,23,53,72,92,150]: cuts.append(city.bridge+k)
+	for k in [-99,-81,-14,-11,-6,23,53,72,92,150]: cuts.append(city.bridge+k)
 	for j in [city.fork,city.bridge-20]:
 		cuts.append(city.split_start(j))
 		cuts.append(city.island(j))
 		cuts.append(j+12)
-	for k in [293,352,537,552,596,618,812,965,1141,1192,1312,1382,City.SURFACE,3756,3808,3960,3972]:
+	for k in [60,72,293,352,879,893,2401,2414,4309.5,4320.5,537,552,596,618,812,965,1167,1192,1312,1382,City.SURFACE,3756,3808,3960,3972,4121,4129]:
 		cuts.append(float(k))
 	for k in range(81,289):
 		var band:=k*13.5
@@ -248,13 +255,23 @@ func road() -> void:
 				var b:=maxf(2.0,x2-1.82)
 				quad(lane,s,e,a,a+.15,b,b+.15,.024,border)
 				strip(s,e,2.0,2.14,.024,border)
-		if clear: bridge_ribbons(lane,s,e)
-		if clear and mid>1021 and mid<1137:
-			strip(s,e,-1.88,-1.72,.021,Color("#399dcc"))
+		if clear:
+			bridge_ribbons(lane,s,e)
+			# Worn paired mint ribbons lead towards the station. The
+			# separate pink ribbon stays under the inner through lane.
+			if mid>2296 and mid<2499:
+				for x in [-7.2,-3.6,0]:
+					if x<route.median(mid)+1.52: continue
+					var tint:=Color("#8e636a") if x==-7.2 else Color("#688e83")
+					quad(lane,s,e,x-.24,x+.24,x-.24,x+.24,.014,tint)
 		if city.red_surface(mid) or city.rumble_strip(mid):
-			var bus:=3.6 if city.bus_lane(mid) else 0.0
-			var left:=route.median(s)+bus+.16
-			var end:=route.median(e)+bus+.16
+			var edge:=1 if city.bus_lane(mid) else 0
+			var left:=city.bus_edge_x(s,edge)+.16
+			var end:=city.bus_edge_x(e,edge)+.16
+			# The short patch at the footbridge only marks the curb lane.
+			if mid>=city.bridge-99 and mid<city.bridge-81:
+				left=-1.8
+				end=-1.8
 			var curb:=minf(1.8,a_right-.14) if mid<355 else a_right-.14
 			var far:=minf(1.8,b_right-.14) if mid<355 else b_right-.14
 			quad(lane,s,e,left,curb,end,far,.005,Color("#834d46"))
@@ -283,12 +300,8 @@ func road() -> void:
 			if clear and not open and mid>route.marks[0] and not city.service_road(mid):
 				for off in [-.12,.12]:
 					quad(lane,s,e,start+off-.058,start+off+.058,end+off-.058,end+off+.058,.015,YELLOW)
-			if not open and city.bus_lane(mid):
-				if mid<635: quad(lane,s,e,start-3.54,start+3.54,end-3.54,end+3.54,.006,Color("#944740"))
-				if clear:
-					for off in [-3.6,3.6]:
-						quad(lane,s,e,start+off-.09,start+off+.09,end+off-.09,end+off+.09,.018,Color("#4b99d8"))
-
+			if clear and not open and city.bus_lane(mid):
+				bus_paint(lane,s,e)
 		s=e
 	finish_surface()
 	for d in range(8,int(route.length),8):
@@ -299,40 +312,260 @@ func road() -> void:
 		for j in range(-4,1):
 			var x:=1.8+3.6*j
 			if city.zigzag(d,x,1.9): continue
-			if d>1020 and d<1138 and j==-1: continue
 			if d>2568 and x< -5.4: continue
 			if d>city.school-33 and d<city.school and j==0: continue
-			var divide:=3.6 if city.bus_lane(d) else 0.0
+			var boundary:=city.bus_edge_x(d,1) if city.bus_lane(d) else route.median(d)
 			if (d>=2576 and d<=2637 and j==0) or (d>=3361 and d<=3411 and j==-1): continue
-			var gap:=minf(x-route.median(d)-divide,route.outer(d)-x)
+			var gap:=minf(x-boundary,route.outer(d)-x)
+			# A wider bus bay moves its island left. The original divider
+			# stays suppressed all the way along the platform and the gore.
+			if city.bus_lane(d) and x-boundary<1.18: continue
 			if gap>.88: paint(d,x,.135,3.75,LINE)
 		if not city.service_road(d):
 			for j in range(1,route.lanes(d)):
-				paint(d,route.median(d)-j*Route.LANE,.126,3.75,LINE)
+				if j==1 and city.bus_lane(d): continue
+				paint(d,route.median(d)-j*Route.LANE-2*city.bus_widen(d,-1),.126,3.75,LINE)
 	for d in range(0,int(route.length),3):
 		var rails:=city.rail_clear(d,1.56)
 		if not rails and not city.has_wall(d): continue
 		mount=route.frame(d)
 		if city.school_street(d):
 			bollard(-1.8)
-			for edge in [route.inner(d)-.31,route.outer(d)+.31]: fence(edge,YELLOW,true)
-		if city.bus_lane(d):
-			for edge in [route.median(d)-3.6,route.median(d)+3.6]:
-				if d>260 and d<569 or d>1088 and d<1405: bollard(edge)
-				else: fence(edge,INK,false)
-		if (d>145 and d<city.school) or d>route.length-108:
+			fence(route.inner(d)-.31,YELLOW,true)
+			if not city.curb_open(d): fence(route.outer(d)+.31,YELLOW,true)
+		if (d>129 and d<city.school) or d>route.length-108:
 			if d<route.length-39 and city.split_at(d)<0 and not city.curb_open(d) and not city.has_wall(d) and not city.school_exit(d):
-				fence(route.outer(d)+.38,INK,d>712 and d<1000)
+				if d<765: boulevard_rail(d)
+				elif d>=3200 and d<=city.bridge-116: flyover_rail(d)
+				elif d>=1090 and d<1390:
+					fence(route.outer(d)+.38,Color("#685548"),true)
+				else: fence(route.outer(d)+.38,INK,d<1000)
 		if d>city.school and d<city.school+95: fence(route.outer(d)+.38,YELLOW,true)
 		if city.center_rail(d) and rails:
-			if (d>3908 and d<route.length-344) or (d>city.bridge+21 and d<3470) or (d>city.fork-90 and d<city.fork-18): bollard(route.median(d))
-			else: fence(route.median(d),INK,false)
+			if d>3470 and d<city.school-14:
+				steel_guard(route.median(d),true)
+			elif (d>3030 and d<3109) or (d>3166 and d<city.bridge-83):
+				steel_guard(route.median(d),false)
+			elif city.center_posts(d):
+				bollard(route.median(d))
+			else:
+				fence(route.median(d),INK,false)
+				if d>city.school and d<3908:
+					for h in [.48,1.02]: block(Vector3(route.median(d),h,1.5),Vector3(.127,.126,.129),YELLOW)
+		if city.has_wall(d) and d<city.bridge-20:
+			# The hard edge is at x=2.21. A narrow sidewalk separates its
+			# pedestrian rail from the recessed retaining wall behind it.
+			flyover_rail(d)
+			mount=mount.translated_local(Vector3(2.55,0,0))
 		if city.has_wall(d):
 			block(Vector3(2.6,2.45,0),Vector3(.86,4.9,3.07),Color("#998f81"))
 			for k in 6: block(Vector3(2.16,k*.8+.1,0),Vector3(.1,.06,3.06),Color("#696764"))
 			for k in 6:
 				block(Vector3(2.15,k*.8+.48,k%2*.84),Vector3(.09,.76,.051),Color("#726e68"))
 			block(Vector3(2.65,4.94,0),Vector3(1.1,.18,3.08),Color("#b5b4a7"))
+
+func flyover_rail(d: float) -> void:
+	var x:=route.outer(d)+.07
+	var dark:=Color("#2a2e30")
+	if not city.rail_clear(d,1.56):
+		# Reflective bollards leave a break in the railing at the crossing.
+		for z in [-.75,.75]:
+			block(Vector3(x,.59,z),Vector3(.105,.93,.105),dark)
+			block(Vector3(x,.92,z),Vector3(.116,.112,.116),YELLOW)
+		return
+	for y in [.38,1.35]: block(Vector3(x,y,0),Vector3(.072,.065,3.035),dark)
+	for i in 10: block(Vector3(x,.86,1.5-.3*i),Vector3(.043,1,.045),dark)
+	block(Vector3(x,.76,1.5),Vector3(.079,1.21,.079),dark)
+
+func boulevard_rail(s: float) -> void:
+	# Use both kerb samples so adjoining panels follow a widening lay-by.
+	if (s>300 and s<317) or (s>443 and s<467): return
+	var a:=route.spot(s-1.5,route.outer(s-1.5)+.39)
+	var b:=route.spot(s+1.5,route.outer(s+1.5)+.39)
+	var length:=a.distance_to(b)
+	var previous:=mount
+	mount=Transform3D(Basis.looking_at(a.direction_to(b)),(a+b)*.5)
+	if s<170:
+		var white:=Color("#dce1df")
+		block(Vector3(0,.56,length*.5),Vector3(.16,.96,.16),white)
+		for y in [.4,.88]:
+			block(Vector3(-.08,y,0),Vector3(.15,.19,length+.02),white)
+			block(Vector3(-.16,y,0),Vector3(.026,.032,length+.02),Color("#a5b4bc"))
+		# A short transparent wind screen sits behind the lower steel rail.
+		for y in [.35,1.58]: block(Vector3(.66,y,0),Vector3(.065,.078,length+.02),white)
+		for z in [0,length*.5]: block(Vector3(.66,.98,z),Vector3(.09,1.28,.077),white)
+	else:
+		var metal:=Color("#292f31")
+		block(Vector3(0,.77,length*.5),Vector3(.093,1.26,.096),metal)
+		for y in [.41,1.34]: block(Vector3(0,y,0),Vector3(.063,.069,length+.02),metal)
+		if s<350:
+			for k in 12:
+				block(Vector3(0,.88,length*(k/12.0-.5)),Vector3(.048,.9,.046),metal)
+			block(Vector3(-.02,1.19,0),Vector3(.067,.05,length+.02),metal)
+		else:
+			block(Vector3(0,.89,0),Vector3(.076,.167,length+.02),metal)
+			block(Vector3(0,.89,0),Vector3(.084,.108,1.23),Color("#717b7b"))
+			block(Vector3(0,.86,0),Vector3(.065,.9,.057),metal)
+			block(Vector3(-.056,.89,length*.5),Vector3(.023,.68,.036),Color("#d47542"))
+	mount=previous
+
+func boulevard_stops() -> void:
+	# The outbound footage shows a bus shelter by the first works truck,
+	# then three individually boxed taxi stands before the next works crew.
+	for s in [301,315]:
+		paint(s,3.71,3.05,.135,LINE)
+	for z in [302,306,310]:
+		paint(z+1,2.2,.137,2.25,LINE)
+	surface_text(307,3.69,"버스",.85)
+	for i in 3:
+		var s:=446.0+i*6.3
+		var e:=s+6.3
+		var a:=route.outer(s)-.2
+		var b:=route.outer(e)-.2
+		mount=Transform3D.IDENTITY
+		span(route.spot(s,a-2.51,.031),route.spot(e,b-2.51,.031),.134,.012,LINE)
+		span(route.spot(s,a-2.51,.031),route.spot(s,a,.031),.134,.012,LINE)
+		if i==2: span(route.spot(e,b-2.51,.031),route.spot(e,b,.031),.134,.012,LINE)
+		surface_text(s+4.45,route.outer(s+4.45)-1.46,"택",.98)
+		surface_text(s+1.81,route.outer(s+1.81)-1.46,"시",.98)
+	mount=route.frame(465).translated_local(Vector3(route.outer(465)+.47,0,0))
+	block(Vector3(0,1.74,0),Vector3(.082,3.46,.082),STEEL)
+	block(Vector3(0,3.02,0),Vector3(.92,1.14,.11),LINE)
+	block(Vector3(0,3.29,.06),Vector3(.87,.45,.05),Color("#317360"))
+	text("TAXI",Vector3(0,3.29,.09),.213)
+	text("택시",Vector3(0,2.79,.07),.281,INK)
+
+func steel_guard(x: float,screen: bool) -> void:
+	block(Vector3(x,.44,1.49),Vector3(.13,.88,.14),INK)
+	block(Vector3(x,.64,0),Vector3(.154,.33,3.05),STEEL)
+	for y in [.51,.76]: block(Vector3(x+.078,y,0),Vector3(.113,.073,3.05),Color("#b2b7b9"))
+	if screen:
+		for y in [.85,1.81]: block(Vector3(x,y,0),Vector3(.083,.077,3.03),STEEL)
+		for i in 15:
+			block(Vector3(x,1.33,i*.2-1.5),Vector3(.043,.94,.033),STEEL)
+
+func bus_paint(lane: SurfaceTool,s: float,e: float) -> void:
+	var mid:=(s+e)*.5
+	for side in [-1,1]:
+		var a:=city.bus_edge_x(s,side)
+		var b:=city.bus_edge_x(e,side)
+		if city.bus_red(mid,side):
+			var c: float=route.median(s)+side*.15
+			var d: float=route.median(e)+side*.15
+			quad(lane,s,e,minf(a,c),maxf(a,c),minf(b,d),maxf(b,d),.006,Color("#944740"))
+		if city.bus_blue(mid,side):
+			quad(lane,s,e,a-.092,a+.092,b-.092,b+.092,.018,Color("#399ed5"))
+	# White taper outlines belong to the island, not the full bus lane.
+	for nose in City.BUS_ISLANDS:
+		if mid<nose[0] or mid>=nose[1]: continue
+		for side in [-1,1]:
+			var a: float=city.bus_edge_x(s,1)+side*city.bus_taper(s,nose[0],nose[1])
+			var b: float=city.bus_edge_x(e,1)+side*city.bus_taper(e,nose[0],nose[1])
+			quad(lane,s,e,a-.077,a+.077,b-.077,b+.077,.028,LINE)
+
+func bus_details() -> void:
+	boulevard_stops()
+	for fixture in city.bus_fixtures:
+		mount=fixture.axis
+		var size:=fixture.size
+		match fixture.kind:
+			City.BusEdge.KERB:
+				block(Vector3(0,size.y*.5,0),size,Color("#d59b36"))
+				for z in [-1,1]:
+					block(Vector3(0,.087,(size.z*.5-.12)*z),Vector3(.28,.014,.096),LINE)
+			City.BusEdge.POST:
+				# Flexible delineators on the median and the two lips of the gore.
+				block(Vector3(0,.052,0),Vector3(.18,.104,.18),Color("#b44d28"))
+				block(Vector3(0,.411,0),size,Color("#f66b27"))
+				for y in [.51,.63,.735]:
+					block(Vector3(0,y,0),Vector3(.085,.052,.085),LINE)
+			City.BusEdge.DRUM:
+				for i in 4:
+					block(Vector3(0,.46,0),Vector3(.78,.89,.32),Color("#f76920"),i*PI/4)
+					for y in [.69,.89]:
+						block(Vector3(0,y,0),Vector3(.81,.055,.33),LINE if y<.8 else INK,i*PI/4)
+			City.BusEdge.GUARD:
+				bus_cushion(size)
+			City.BusEdge.LOW_RAIL,City.BusEdge.RAIL:
+				var low:=fixture.kind==City.BusEdge.LOW_RAIL
+				var h:=size.y
+				var metal:=Color("#243033")
+				block(Vector3(0,h*.5,size.z*.5),Vector3(.11,h,.11),metal)
+				block(Vector3(0,h-.14,size.z*.5),Vector3(.116,.082,.116),LINE)
+				for y in [.44,.93]:
+					block(Vector3(0,y*h,0),Vector3(.065,.066,size.z+.02),metal)
+				if low:
+					block(Vector3(0,.052,0),Vector3(.28,.104,size.z),Color("#d8a343"))
+				else:
+					block(Vector3(0,.82,0),Vector3(.068,.11,.64),Color("#b9bdb9"))
+					for z in [-1,1]:
+						block(Vector3(0,.82,z*size.z*.31),Vector3(.055,.62,.061),metal)
+			City.BusEdge.PLATFORM:
+				block(Vector3(0,.155,0),size,Color("#aea99e"))
+				block(Vector3(-fixture.side*.66,.322,0),Vector3(.215,.022,size.z-.08),YELLOW)
+				# The two opposing Dongtan stops have a flat roof. Only the
+				# outbound stops by the works and at 2161 m have paired arches.
+				var d:=route.curve.get_closest_offset(mount.origin)
+				var arches:=1
+				if fixture.side<0 and d<675: arches=0
+				elif fixture.side>0 and (absf(d-520)<5 or absf(d-2161)<5): arches=2
+				canopy(Vector3(0,1.74,0),City.PLATFORM_RADIUS,size.z,Color("#265d61"),arches)
+				var seat_x: float=-fixture.side*.32
+				block(Vector3(seat_x,.78,0),Vector3(.43,.135,8.9),Color("#806e56"))
+				for z in [-4,0,4]: block(Vector3(seat_x,.54,z),Vector3(.32,.48,.12),STEEL)
+				block(Vector3(0,1.24,6.51),Vector3(.09,2.3,.09),INK)
+				block(Vector3(0,2.2,6.51),Vector3(1.68,.51,.09),Color("#266667"))
+				text("버스 승강장",Vector3(0,2.2,6.57),.226)
+	mount=Transform3D.IDENTITY
+	for tail in City.BUS_TAILS:
+		var start:=float(tail[0])
+		var end:=float(tail[1])
+		for d in range(tail[0],tail[1]):
+			var w:=.48*inverse_lerp(end,start,d)
+			var v:=.48*inverse_lerp(end,start,d+1)
+			for side in [-1,1]:
+				var a:=route.spot(d,city.bus_edge_x(d,1)+side*w,.032)
+				var b:=route.spot(d+1,city.bus_edge_x(d+1,1)+side*v,.032)
+				span(a,b,.125,.011,LINE)
+			if (d-tail[0])%2==0:
+				span(route.spot(d,city.bus_edge_x(d,1)-w,.033),route.spot(d+1,city.bus_edge_x(d+1,1)+v,.033),.118,.01,LINE)
+	for nose in City.BUS_ISLANDS:
+		for d in range(nose[0]+3,nose[1]-1,2):
+			var a:=city.bus_edge_x(d,1)-city.bus_taper(d,nose[0],nose[1])
+			var b:=city.bus_edge_x(d+1,1)+city.bus_taper(d+1,nose[0],nose[1])
+			span(route.spot(d,a,.03),route.spot(d+1,b,.03),.15,.011,LINE)
+	for d in [259,417,627,1021,1076,1260,1444,1610,1930,2026]:
+		var x:=route.median(d)+1.8
+		surface_text(d,x,"전용",.86)
+		surface_text(d+3,x,"버스",.86)
+
+func bus_cushion(size: Vector3) -> void:
+	# Ribbed steel crash cushion, chevron face and split sign on the same island.
+	var face:=size.z*.5
+	block(Vector3(0,.41,0),size,Color("#6b6d6a"))
+	for side in [-1,1]:
+		for y in [.29,.51,.73]:
+			block(Vector3(side*.49,y,0),Vector3(.077,.096,size.z),Color("#b0b2aa"))
+		for z in [-1.6,-.54,.54,1.6]:
+			block(Vector3(side*.53,.456,z),Vector3(.054,.7,.076),STEEL)
+	block(Vector3(0,.425,face),Vector3(.99,.83,.07),YELLOW)
+	for side in [-1,1]:
+		for h in [.4,.735]:
+			span(Vector3(0,h,face+.049),Vector3(side*.46,h-.32,face+.049),.018,.16,INK)
+	block(Vector3(0,2.85,-1.48),Vector3(.16,5.7,.16),STEEL)
+	block(Vector3(0,5.62,-1.48),Vector3(7.39,.15,.14),STEEL)
+	block(Vector3(-2.0,5.01,-1.36),Vector3(3.4,1.54,.16),LINE)
+	block(Vector3(-2.89,5.01,-1.24),Vector3(1.59,1.44,.103),BLUE)
+	text("버스\n전용",Vector3(-2.89,5.01,-1.18),.381)
+	text("24시간\n전일제",Vector3(-1.21,5.0,-1.26),.36,INK)
+	block(Vector3(2.0,5.01,-1.36),Vector3(3.49,1.54,.16),BLUE)
+	text("일반승용차로",Vector3(2,4.69,-1.26),.415)
+	block(Vector3(2,5.18,-1.25),Vector3(1.71,.246,.035),LINE)
+	block(Vector3(2,5.37,-1.25),Vector3(1.01,.225,.035),LINE)
+	for x in [1.42,2.58]:
+		block(Vector3(x,5.07,-1.22),Vector3(.226,.226,.065),INK,0,true)
+	block(Vector3(0,2.48,-1.36),Vector3(.77,.77,.11),BLUE,0,true)
+	text("↙↘",Vector3(0,2.48,-1.28),.311)
 
 func bollard(x: float) -> void:
 	block(Vector3(x,.38,0),Vector3(.11,.76,.12),Color("#eb662e"))
@@ -345,9 +578,9 @@ func fence(x: float,tint: Color,school: bool) -> void:
 		for i in 6: block(Vector3(x,.59,i*.5-1.5),Vector3(.056,.93,.052),tint)
 	else: block(Vector3(x,.85,1.5),Vector3(.117,.112,.117),LINE)
 
-func surface_text(s: float,x: float,words: String,size:=.76) -> void:
+func surface_text(s: float,x: float,words: String,size:=.76,tint:=LINE) -> void:
 	if not city.paint_clear(s,size*1.55): return
-	var mark:=Art.sign_text(world,words,route.spot(s,x,.055),size,LINE)
+	var mark:=Art.sign_text(world,words,route.spot(s,x,.055),size,tint)
 	mark.basis=route.frame(s).basis*Basis(Vector3.RIGHT,-PI/2).scaled_local(Vector3(1,2.68,1))
 	mark.visibility_range_end=65
 	mark.double_sided=false
@@ -399,13 +632,89 @@ func zigzag(s: float,x: float,teeth: int) -> void:
 		span(route.spot(y,x+.09,.031),tip,.135,.012,LINE)
 		span(tip,route.spot(y+2,x+.09,.031),.135,.012,LINE)
 
+func zone_plate(s: float,x: float,words: String,reverse:=false) -> void:
+	mount=route.frame(s).translated_local(Vector3(x,0,0))
+	if reverse: mount=mount.rotated_local(Vector3.UP,PI)
+	block(Vector3(0,.029,0),Vector3(2.63,.012,3.56),YELLOW)
+	block(Vector3(0,.041,0),Vector3(2.34,.009,3.27),Color("#363638"))
+	var mark:=Art.sign_text(world,words,mount*Vector3(0,.059,0),.91,LINE)
+	mark.basis=mount.basis*Basis(Vector3.RIGHT,-PI/2).scaled_local(Vector3(1,2.44,1))
+	mark.visibility_range_end=55
+
+func approach_signs() -> void:
+	# The approach to Byeongjeomjungang-ro has a yield sign, followed
+	# by the warning for the raised crossing on the branch.
+	for s in [city.fork-76,city.fork-52]:
+		mount=route.frame(s).translated_local(Vector3(route.driving_edge(s)+.9,3.16,0))
+		block(Vector3(0,-1.52,0),Vector3(.118,3.07,.11),STEEL)
+		var inverted: bool=s<city.fork-60
+		var y: float=-1 if inverted else 1
+		for i in 12:
+			var width: float=1.16-i*.094
+			block(Vector3(0,(i*.085-.47)*y,.049),Vector3(width,.087,.052),LINE if inverted else YELLOW)
+		for x in [-1,1]:
+			span(Vector3(x*.609,-.5*y,.079),Vector3(0,.551*y,.079),.072,.092,BRICK)
+		block(Vector3(0,-.5*y,.079),Vector3(1.25,.101,.061),BRICK)
+		if inverted: text("양보",Vector3(0,.188,.123),.24,INK)
+		else:
+			block(Vector3(0,-.227,.109),Vector3(.61,.22,.041),INK,0,true)
+			block(Vector3(0,-.321,.144),Vector3(.77,.071,.028),INK)
+	mount=route.frame(city.fork-78).translated_local(Vector3(route.median(city.fork-78),0,0))
+	block(Vector3(0,1.72,0),Vector3(.098,3.44,.122),STEEL)
+	block(Vector3(0,3.2,0),Vector3(1.14,1.14,.095),BLUE,0,true)
+	text("↶",Vector3(0,3.2,.077),.88,LINE)
+
+func district_markings() -> void:
+	approach_signs()
+	zone_plate(90,0,"종점")
+	zone_plate(90,-3.6,"시점",true)
+	zone_plate(3506,0,"기점")
+	zone_plate(3506,3.6,"기점")
+	arrow(682,-10.8)
+	arrow(747,-10.8)
+	for x in [-10.8,-7.2,-3.6,0]:
+		diamond(710,x)
+	for x in [-7.2,-3.6,0]:
+		diamond(878,x)
+		diamond(925,x)
+	for s in [2410,2481]:
+		for x in [-3.6,0]:
+			surface_text(s,x,"병점역",.89)
+			arrow(s+5,x)
+		arrow(s+5,3.6,1)
+	for x in [-7.2,-3.6,0,3.6]:
+		diamond(2420,x)
+		diamond(2460,x)
+		arrow(2454,x,1 if x==3.6 else 0)
+	for d in [3189,3210,3980]:
+		for x in [0,3.6] if d==3980 else [-3.6,0]:
+			diamond(d,x)
+	# On the flyover approach the right lane is shared with the slip.
+	fork_arrow(3204,0,1)
+	arrow(3204,-3.6)
+	speed_board(city.bridge-87,30)
+	mount=route.frame(city.bridge-84.8)
+	var drum_x:=route.median(city.bridge-84.8)
+	block(Vector3(drum_x,.48,0),Vector3(.74,.96,.75),Color("#de7027"))
+	for y in [.24,.65]: block(Vector3(drum_x,y,0),Vector3(.77,.082,.78),YELLOW)
+	for at in [Vector2(city.school+67,0),Vector2(city.school+67,3.6),Vector2(4126,3.6)]:
+		var x: float=at.y
+		mount=route.frame(at.x)
+		for side in [-1,1]: span(Vector3(x,.039,1.5),Vector3(x+side*.79,.039,-1.25),.132,.012,LINE)
+		block(Vector3(x,.039,-1.25),Vector3(1.66,.012,.136),LINE)
+	for x in [-3.6,-.76]:
+		for k in 4: surface_text(city.bridge+12-k*2.8,x,"서부우회"[k],.82)
+
 func markings() -> void:
-	for s in [37,822,940,1050,1156,1327,3668,3781]:
+	district_markings()
+	for s in [37,822,895,940,1050,1166,1327,3668,3781]:
 		for x in [-7.2,-3.6,0,3.6]:
-			var divider:=route.median(s)+(3.6 if city.bus_lane(s) or s==1050 else 0.0)
+			var divider:=city.bus_edge_x(s,1) if city.bus_lane(s) else route.median(s)
 			if x-1.32<divider or x+1.32>route.outer(s): continue
-			surface_text(s,x,"30",1.08)
 			mount=route.frame(s)
+			if s==37:
+				block(Vector3(x,.023,0),Vector3(2.42,.024,4.29),LINE,0,true)
+			surface_text(s,x,"30",1.08,INK if s==37 else LINE)
 			for k in 32:
 				var a:=TAU*k/32
 				var b:=TAU*(k+1)/32
@@ -413,42 +722,57 @@ func markings() -> void:
 			surface_text(s+6,x,"보호구역",.68)
 			surface_text(s+9,x,"어린이",.73)
 		if s in [822,1050,1327,3668,3781]: speed_board(s+16,30)
-	for s in [210,296,420,594,1633,1740,2037,2221,2485]:
+	for s in [210,395,577,1633,1740,2037,2221]:
 		var value:=60 if s<600 else 50
 		for x in [-7.2,-3.6,0,3.6]:
-			if x<route.median(s)+1.56+(3.6 if city.bus_lane(s) else 0.0) or x>route.outer(s)-1.56: continue
+			var divider:=city.bus_edge_x(s,1) if city.bus_lane(s) else route.median(s)
+			if x<divider+1.56 or x>route.outer(s)-1.56 or (s<675 and x>0): continue
 			surface_text(s,x,str(value),1.22)
-		if s in [210,594,1740,2221]: speed_board(s+11,value)
+		if s in [210,577,1740,2221]: speed_board(s+11,value)
 	arrow(97,0,1)
-	for s in [312,340,682,747,917,962]:
+	for s in [312,340,682,747,857,917,962]:
 		for x in [-7.2,-3.6,0]:
 			if x==0:
 				if s<350: fork_arrow(s,x,1)
 				else: arrow(s,x,1)
 			elif x==-3.6 and s>350:
-				if s<800: arrow(s,x,1)
-				else: fork_arrow(s,x,1)
+				arrow(s,x,1)
 			else: arrow(s,x)
 	for s in [805,1029]:
-		arrow(s,-3.6)
+		arrow(s,-3.6,1 if s==805 else 0)
 		if s==805: arrow(s,-7.2)
 		arrow(s,0,1 if s==805 else 0)
-	for s in [239,288,452,564,1094,1240,1290,1369,1504,1532,1707,1840,1868,2016,2135,2392,2532,2573,2700,2870,3120,3708,3883,3928,3950,4037,4120]:
-		arrow(s,0)
-		var bus_width:=3.6 if city.bus_lane(s) else 0.0
-		if route.median(s)+bus_width<=-5.25:
-			if s in [3928,3950]: arrow(s,-3.6,-1)
+	for s in [239,288,452,564,1094,1240,1290,1369,1504,1532,1707,1840,1868,2016,2135,2392,2532,2573,2700,2870,3120,3698,3883,3928,3950,4037]:
+		if s==1868: fork_arrow(s,0,1)
+		else: arrow(s,0)
+		var boundary:=city.bus_edge_x(s,1) if city.bus_lane(s) else route.median(s)
+		if s<675: arrow(s,-7.2)
+		if boundary<=-5.25:
+			if s in [1369,1504,1532,3928,3950]: arrow(s,-3.6,-1)
 			else: arrow(s,-3.6)
-		if route.outer(s)>5.2:
-			arrow(s,3.6,1 if s in [3928,3950] else 0)
-	for s in [2550,2570]:
-		for x in [-10.8,-7.2]: surface_text(s,x,"지하차도",.65)
-		surface_text(s,0,"병점고",.75)
-	for s in [3560,3583]: surface_text(s,0,"병점역",.72)
-	for s in [954,3988]:
+		if route.outer(s)>5.2 and s>675 and s not in [1504,1532,2573]:
+			if s in [1290,1369,2135]: fork_arrow(s,3.6,1)
+			else: arrow(s,3.6,1 if s in [2392,3928,3950] else 0)
+	# Three lanes including the bus lane carry the same bare speed numeral.
+	# A fourth diamond appears only once the next left pocket has opened.
+	arrow(1290,-3.6)
+	arrow(1452,-3.6)
+	arrow(1452,0)
+	fork_arrow(1452,3.6,1)
+	for x in [-3.6,0,3.6]:
+		surface_text(1460,x,"50",1.22)
+		diamond(1298,x)
+	for x in [-7.2,-3.6,0,3.6]:
+		diamond(1360,x)
+		diamond(1489,x)
+	# The painted arrow before the open van guides the kerb lane left.
+	mount=route.frame(4120).translated_local(Vector3(3.6,0,0)).rotated_local(Vector3.UP,.34)
+	lane_arrow(0,0)
+	for s in [954,3113,3197,3543,3841,3988]:
 		if not city.paint_clear(s,1.65): continue
 		mount=route.frame(s)
-		var lanes: Array=[-7.2,-3.6,0] if s==954 else [0,3.6]
+		var lanes: Array=[-3.6,0] if s in [3113,3197] else [0,3.6]
+		if s==954: lanes=[-7.2,-3.6,0]
 		for x in lanes:
 			for i in range(-4,5):
 				block(Vector3(x+i*.377,.042,0),Vector3(.377,.018,2.06),LINE if i%2 else YELLOW,.25)
@@ -633,7 +957,7 @@ func crossings() -> void:
 
 	signboard(2460,"↑ 수원 · 오산     ↑ 병점고등학교","지하차도                    구봉초등학교  ·  우측차로",9.3)
 	signboard(2878,"↑ 병점역     병점중앙로 →","Byeongjeomjungang-ro",8.5)
-	signboard(city.bridge-123,"↖ 병점역    고가 아래","Byeongjeom Station",6.5)
+	signboard(city.bridge-123,"↑ 병점역    고가 아래","Byeongjeom Station",6.5)
 	signboard(city.school-74,"↑ 병점역       수원 →","Byeongjeom Station         Suwon",7.8)
 
 
@@ -691,10 +1015,17 @@ func junction_blocks(axis: Transform3D, turn: int) -> void:
 	# Side streets have their own frontage, pavements and distant skyline.
 	mount=axis
 	if turn==0:
-		block(Vector3(0,.06,-8.5),Vector3(117,.18,6.5),Color("#b4afa3"))
+		# The school street builds its own pavement beyond the left turn.
+		# Stop this apron at the corner so the 66 m drive stays open.
+		block(Vector3(24,.06,-8.5),Vector3(69,.18,6.5),Color("#b4afa3"))
 		for i in range(-7,9):
-			mount=axis.translated_local(Vector3(i*7,0,-8))
 			if i in [0,1]: continue
+			if i< -1:
+				# Keep the planting behind the wall, clear of the driveway.
+				mount=axis.translated_local(Vector3(i*5,0,-19))
+				tree_detail(0,random.randf_range(4.8,7.4))
+				continue
+			mount=axis.translated_local(Vector3(i*7,0,-8))
 			tree_detail(0,random.randf_range(4.8,7.4))
 			block(Vector3(0,.66,-1),Vector3(7.1,1.35,1.45),Color("#486138"))
 			block(Vector3(0,.64,2.4),Vector3(.1,1.28,.1),YELLOW)
@@ -717,10 +1048,10 @@ func junction_blocks(axis: Transform3D, turn: int) -> void:
 		for x in range(-49,80,9):
 			mount=axis.translated_local(Vector3(x,0,-25))
 			tree_detail(0,6.6)
-		mount=route.frame(route.marks[1]+18).translated_local(Vector3(-12.6,0,18))
+		# Both shelters sit on the same island beside the bus lane.
+		mount=route.frame(route.marks[1]+18).translated_local(Vector3(city.bus_edge_x(138,1),0,18))
 		block(Vector3(0,.14,2),Vector3(1.8,.28,15.3),Color("#b5b1ab"))
-		canopy(Vector3(0,1.78,2),City.PLATFORM_RADIUS,12,Color("#246867"))
-		for z in range(-4,9,3): block(Vector3(0,1.43,z),Vector3(.14,2.84,.14),STEEL)
+		canopy(Vector3(0,1.78,2),City.PLATFORM_RADIUS,12,Color("#265d61"),1)
 		return
 	if turn<0 or turn==6: return
 	for sign_x in [-1,1]:
@@ -771,8 +1102,9 @@ func surface_entry() -> void:
 		mount=route.frame(s)
 		if x>2.34: span(Vector3(1.88,.031,0),Vector3(x,.031,1),.14,.012,LINE)
 	# Separate the bay from the second through lane with an early merge cue.
-	mount=route.frame(2561).translated_local(Vector3(3.0,0,0)).rotated_local(Vector3.UP,.43)
-	lane_arrow(0,0)
+	for s in [2565,2573]:
+		mount=route.frame(s).translated_local(Vector3(3.51,0,0)).rotated_local(Vector3.UP,.34)
+		lane_arrow(0,0)
 
 func ramp() -> void:
 	# The left lane climbs away. Its edge follows the car's branch, while
@@ -839,10 +1171,10 @@ func exit_lane() -> void:
 			block(Vector3(edge+8,-.32,0),Vector3(16.4,.3,4.3),Color("#686e4b"))
 			block(Vector3(edge-20,-.32,0),Vector3(6.5,.3,4.3),Color("#686e4b"))
 			block(Vector3(edge-16.86,h*.5,0),Vector3(.92,absf(h)+.64,4.27),Color("#a09f95"))
-	for s in range(2640,2740,3):
-		if not city.rail_clear(s,.1): continue
-		mount=route.frame(s)
-		bollard(-5.28)
+	# The painted mouth closes off along the back of the site entrance.
+	for d in range(2533,2551,2):
+		mount=route.frame(d)
+		bollard(1.89+.06*(d-2533))
 	for s in range(2536,2576,6):
 		mount=route.frame(s)
 		var x:=route.outer(s)+1.38
@@ -853,7 +1185,7 @@ func exit_lane() -> void:
 		block(Vector3(30,20,0),Vector3(1.45,40,1.35),Color("#a64f3b"))
 		block(Vector3(21,39,0),Vector3(55,1.66,1.2),YELLOW)
 		block(Vector3(12,32,0),Vector3(.1,14,.11),INK)
-	for d in [309,2596,3157,3980]:
+	for d in [309,2596,3157,4025]:
 		mount=route.frame(d).translated_local(Vector3(route.outer(d)+2.4,0,0))
 		for z in [-3,0,3]: block(Vector3(.95,1.44,z),Vector3(.14,2.88,.15),INK)
 		block(Vector3(.95,1.72,0),Vector3(.09,1.8,5.91),GLASS)
@@ -867,7 +1199,7 @@ func neighbourhood() -> void:
 	for s in range(21,int(route.length)-44,12):
 		if absf(route.signed_distance(s))<22: continue
 		for side in [-1,1]:
-			if side>0 and (city.split_at(s)>0 or city.has_wall(s) or city.school_exit(s) or city.curb_open(s) or absf(s-4193)<22): continue
+			if side>0 and (city.split_at(s)>0 or city.has_wall(s) or city.school_exit(s) or city.curb_open(s) or absf(s-4193)<22 or absf(s-4315)<12 or absf(s-886)<18): continue
 			var edge:=route.outer(s) if side>0 else route.inner(s)
 			mount=route.frame(s).translated_local(Vector3(edge,0,0))
 			if s%36==9 and not (city.service_road(s) and side<0):
@@ -892,12 +1224,6 @@ func neighbourhood() -> void:
 			if s%24==9 and absf(route.signed_distance(s))>32:
 				if (s>880 and s<1280 and (side<0 or s<1070)) or (s>1950 and s<2700 and side<0) or (s>3956 and side>0) or (s>400 and s<720 and side<0):
 					shopfront(side,random.randi()%101)
-
-	for s in [205,591]:
-		mount=route.frame(s)
-		var center:=route.median(s)
-		block(Vector3(center,.16,0),Vector3(1.8,.32,17),Color("#b2ad9e"))
-		canopy(Vector3(center,1.82,0),City.PLATFORM_RADIUS,14.6,Color("#278288"))
 
 func entrance() -> void:
 	mount=route.frame(10)
@@ -931,11 +1257,16 @@ func entrance() -> void:
 		block(Vector3(-1.67,4.89,0),Vector3(1.26,1.26,.16),BRICK,0,true)
 		block(Vector3(-1.67,4.89,.1),Vector3(1.09,1.09,.14),LINE,0,true)
 		text("30",Vector3(-1.67,4.89,.19),.65,INK)
+		if s==92:
+			span(Vector3(-2.09,4.46,.207),Vector3(-1.25,5.32,.207),.068,.08,INK)
+			block(Vector3(.29,4.89,0),Vector3(1.2,1.2,.13),BLUE)
+			text("횡단보도",Vector3(.29,4.68,.09),.238)
+			for k in 4: block(Vector3(.02+k*.18,4.99,.077),Vector3(.1,.29,.018),LINE)
 	mount=route.frame(46).translated_local(Vector3(-4,0,0))
 	shopfront(-1,2)
 	mount=route.frame(80)
 	tower(Vector3(-24,0,0),24,27,69,Color("#deded8"))
-	for s in [37,54,72]:
+	for s in [37,54,76]:
 		mount=route.frame(s)
 		tree_detail(10,5.3)
 		tree_detail(15,6.7)
@@ -946,13 +1277,29 @@ func span(a: Vector3,b: Vector3,w: float,h: float,tint: Color) -> void:
 	block(Vector3.ZERO,Vector3(w,h,a.distance_to(b)+.015),tint)
 	mount=parent
 
-func canopy(center: Vector3,radius: float,length: float,paint_color: Color) -> void:
-	# On the central platforms a sequence of arches faces the road.
+func canopy(center: Vector3,radius: float,length: float,paint_color: Color,arches:=2) -> void:
+	if arches==0:
+		var dark:=Color("#273135")
+		block(center+Vector3(0,1.48,0),Vector3(radius*2,.19,length-.16),dark)
+		block(center+Vector3(0,1.59,0),Vector3(radius*1.89,.054,length-.28),Color("#696767"))
+		for j in range(-3,4):
+			var z:=j*length*.155
+			block(center+Vector3(-.66,-.04,z),Vector3(.084,2.84,.093),dark)
+			if j%2==0: block(center+Vector3(.69,-.04,z),Vector3(.089,2.84,.091),dark)
+			if abs(j)==2:
+				block(center+Vector3(-.66,.06,z),Vector3(.082,1.79,1.84),GLASS)
+				block(center+Vector3(-.6,.15,z),Vector3(.037,1.31,.92),LINE)
+				for k in 6: block(center+Vector3(-.57,.55-k*.16,z),Vector3(.02,.036,.78),STEEL)
+		for y in [.14,.97]:
+			block(center+Vector3(-.66,y,0),Vector3(.077,.061,length*.93),dark)
+		return
+	# Standalone arches have a wider span. At paired stops the roofs are
+	# separated by an open section of platform, as on the station approach.
 	if center.y<2.0:
 		var parent:=mount
-		for side in [-1,1]:
-			mount=parent.translated_local(center+Vector3(0,-.29,side*length*.246)).rotated_local(Vector3.UP,PI*.5)
-			var r:=length*.227
+		for side in [0] if arches==1 else [-1,1]:
+			mount=parent.translated_local(center+Vector3(0,-.29,side*length*.295)).rotated_local(Vector3.UP,PI*.5)
+			var r:=length*(.312 if arches==1 else .19)
 			for i in 18:
 				var a:=PI*i/18.0
 				var b:=PI*(i+1)/18.0
@@ -966,7 +1313,7 @@ func canopy(center: Vector3,radius: float,length: float,paint_color: Color) -> v
 				for z in [-radius,radius]: block(Vector3(x,-.71,z),Vector3(.14,1.48,.14),STEEL)
 			for x in [-1,0,1]:
 				block(Vector3(x*r*.55,.53,0),Vector3(.12,2.84,.11),INK)
-			block(Vector3(0,.23,0),Vector3(r*1.77,2.21,.08),Color("#255e61"))
+			block(Vector3(0,.23,0),Vector3(r*1.08,2.21,.08),Color("#255e61"))
 		mount=parent
 		return
 	for k in 12:
@@ -994,7 +1341,6 @@ func bridges() -> void:
 		block(Vector3(x,3.01,0),Vector3(1.46,6,2.48),STEEL)
 		span(Vector3(x,6.36,1),Vector3(x,.31,18),2.65,.57,Color("#a2a6a6"))
 	mount=route.frame(city.bridge)
-	var origin:=mount
 	mount.basis=mount.basis*Basis(Vector3.UP,-.34)
 	for z in [-6,8]:
 		block(Vector3(-6,6.79,z),Vector3(75,.59,11),Color("#aeaca2"))
@@ -1007,15 +1353,117 @@ func bridges() -> void:
 			for x in range(-40,31,3):
 				block(Vector3(x,7.86,z+side*5.26),Vector3(.09,1.55,.11),INK)
 			for y in [7.46,8.55]: block(Vector3(-6,y,z+side*5.26),Vector3(75,.1,.15),STEEL)
-	block(Vector3(-1,5.93,12.36),Vector3(6.4,1.14,.089),BLUE)
-	text("←   병점역 방면   ↗",Vector3(-1,5.96,12.42),.53)
-	mount=origin.translated_local(Vector3(0,0,20))
-	block(Vector3(-6,7.52,0),Vector3(48,.63,3.21),STEEL)
-	for x in [-14,3.41]: block(Vector3(x,3.62,0),Vector3(.82,7.24,1.52),STEEL)
-	for k in range(-27,19,2):
-		block(Vector3(k,8.95,1.5),Vector3(.11,2.52,.13),INK)
-		block(Vector3(k+1,8.56,1.48),Vector3(1.98,1.37,.1),Color("#9a8774"))
-	block(Vector3(-6,10.19,0),Vector3(48,.16,3.55),Color("#6f8585"))
+	underpass_signs()
+	covered_footbridge()
+
+func underpass_signs() -> void:
+	# The two plates face the approaching lanes on the skewed bridge.
+	# The station branches off the through arrow, beyond the immediate exit.
+	mount=mount.translated_local(Vector3(4.84,5.8,13.64))
+	var navy:=Color("#174766")
+	for x in [-1.84,1.84]:
+		for dx in [-1.26,1.26]:
+			block(Vector3(x+dx,0,-.72),Vector3(.116,.13,1.51),STEEL)
+		block(Vector3(x,0,0),Vector3(3.65,1.98,.14),navy)
+		block(Vector3(x,0,.088),Vector3(3.56,1.89,.045),LINE)
+		block(Vector3(x,0,.129),Vector3(3.49,1.82,.046),navy)
+	text("서부우회도로",Vector3(-1.84,.57,.18),.455)
+	text("병점역",Vector3(-1.13,-.37,.18),.51)
+	block(Vector3(-2.96,-.28,.176),Vector3(.119,1,.024),LINE)
+	span(Vector3(-2.96,-.67,.176),Vector3(-2.53,-.37,.176),.024,.115,LINE)
+	block(Vector3(-2.32,-.37,.176),Vector3(.45,.114,.024),LINE)
+	for side in [-1,1]:
+		span(Vector3(-2.96,.25,.176),Vector3(-2.96+side*.19,.016,.176),.024,.111,LINE)
+		span(Vector3(-2.03,-.37,.176),Vector3(-2.27,-.37+side*.17,.176),.024,.102,LINE)
+	# National Route 1 is the separate right turn towards Suwon.
+	block(Vector3(1.84,.55,.176),Vector3(2.62,.56,.03),LINE)
+	block(Vector3(1.84,.55,.212),Vector3(2.56,.5,.05),Color("#176849"))
+	text("수원",Vector3(1.23,.56,.26),.438)
+	text("Suwon",Vector3(2.41,.54,.26),.314)
+	text("병점구청",Vector3(1.84,-.029,.182),.51)
+	block(Vector3(1.84,-.576,.177),Vector3(2.16,.108,.029),LINE)
+	for side in [-1,1]:
+		span(Vector3(2.91,-.576,.178),Vector3(2.64,-.576+side*.18,.178),.024,.109,LINE)
+	block(Vector3(1.73,-.576,.216),Vector3(.86,.551,.055),LINE,0,true)
+	block(Vector3(1.73,-.576,.267),Vector3(.786,.489,.059),Color("#163669"),0,true)
+	text("1",Vector3(1.73,-.568,.315),.39)
+	# Clearance disc hangs to the right, clear of the truck-height opening.
+	block(Vector3(4.96,.33,-.125),Vector3(.114,1.59,.128),STEEL)
+	block(Vector3(4.96,-.15,0),Vector3(1.48,1.48,.194),Color("#ba3432"),0,true)
+	block(Vector3(4.96,-.15,.103),Vector3(1.175,1.175,.165),LINE,0,true)
+	text("4.5m",Vector3(4.96,-.16,.217),.393,INK)
+	for side in [-1,1]:
+		span(Vector3(4.96,-.15+side*.27,.212),Vector3(4.86,-.15+side*.48,.212),.025,.071,INK)
+		span(Vector3(4.96,-.15+side*.27,.212),Vector3(5.06,-.15+side*.48,.212),.025,.071,INK)
+
+func footbridge_height(x: float) -> float:
+	# A shallow crown where the two covered walks meet over the road.
+	return 7.98-absf(x+2.0)*.039
+
+func covered_footbridge() -> void:
+	mount=route.frame(city.bridge-20)
+	var concrete:=Color("#8c8882")
+	var bronze:=Color("#75513b")
+	var wood:=Color("#a37c59")
+	var steel:=Color("#6a6f6e")
+	for x in [-24,3.41,16]:
+		var h:=footbridge_height(x)
+		block(Vector3(x,h*.5,0),Vector3(.84,h,1.54),concrete)
+		block(Vector3(x,h-.5,0),Vector3(1.18,.51,2.7),steel)
+	for x in range(-30,18,2):
+		var a:=Vector3(x,footbridge_height(x),0)
+		var b:=Vector3(x+2,footbridge_height(x+2),0)
+		span(a,b,3.28,.59,concrete)
+		span(a+Vector3.UP*2.68,b+Vector3.UP*2.68,3.57,.16,bronze)
+		for side in [-1,1]:
+			var dz:=Vector3(0,0,1.56*side)
+			block(a+dz+Vector3.UP*1.45,Vector3(.095,2.56,.096),steel)
+			for h in [.37,1.21,2.54]:
+				var rail: Vector3=dz+Vector3.UP*h
+				span(a+rail,b+rail,.092,.097,steel)
+			for h in [1.51,1.79,2.07,2.35]:
+				var slat: Vector3=dz+Vector3.UP*h
+				span(a+slat,b+slat,.089,.18,wood)
+			for j in range(1,5):
+				block(a.lerp(b,j*.2)+dz+Vector3.UP*.83,Vector3(.046,.85,.052),steel)
+	# Elevator and stair landing stand on the refuge between carriageways.
+	block(Vector3(-8.95,.097,8.32),Vector3(5.96,.27,20.1),concrete)
+	var landing:=footbridge_height(-8.53)
+	block(Vector3(-8.53,landing,4.7),Vector3(2.73,.57,6.48),concrete)
+	for i in 4:
+		for side in [-1,1]:
+			block(Vector3(-8.53+side*1.31,landing+.91,1.69+i*1.98),Vector3(.086,1.38,.081),steel)
+	for side in [-1,1]:
+		for y in [.68,1.12,1.55]:
+			block(Vector3(-8.53+side*1.31,landing+y,4.7),Vector3(.073,.074,6.44),steel)
+	# Individually stepped treads beside the lift, up to the landing.
+	for i in 32:
+		var y:=.22+(landing+.05)*i/31
+		block(Vector3(-10.96,y,15.55-i*.453),Vector3(1.83,.24,.47),concrete)
+		if i%3==0:
+			for side in [-1,1]:
+				block(Vector3(-10.96+side*.87,y+.59,15.55-i*.453),Vector3(.068,1.21,.07),steel)
+	for side in [-1,1]:
+		var x: float=-10.96+side*.87
+		span(Vector3(x,.07,15.55),Vector3(x,landing+.06,1.48),.21,.47,concrete)
+		span(Vector3(x,1.38,15.55),Vector3(x,landing+1.46,1.48),.076,.095,steel)
+	mount=mount.translated_local(Vector3(-8.53,0,9.29))
+	var frame:=Color("#9ba5a1")
+	var glass:=Color("#435c5b")
+	block(Vector3(0,5.62,0),Vector3(2.84,11.15,2.94),glass)
+	for y in [.39,2.66,4.43,6.2,7.97,9.74,11.19]:
+		block(Vector3(0,y,0),Vector3(2.98,.079,3.05),frame)
+	for x in [-1.46,0,1.46]:
+		block(Vector3(x,5.66,1.51),Vector3(.089,11.11,.097),frame)
+		for y in [8.41,8.96,9.51]:
+			block(Vector3(x*.48,y,1.478),Vector3(1.29,.31,.045),Color("#9baca5"))
+	for side in [-1,1]:
+		for z in [-1.49,0,1.49]:
+			block(Vector3(side*1.46,5.66,z),Vector3(.093,11.11,.094),frame)
+		span(Vector3(0,12.08,0),Vector3(side*1.76,11.25,0),3.46,.145,INK)
+		span(Vector3(0,11.74,0),Vector3(side*1.47,11.1,0),2.9,.55,glass)
+		block(Vector3(side*.48,1.47,1.57),Vector3(.91,2.42,.094),steel)
+		block(Vector3(side*.48,1.76,1.63),Vector3(.76,1.33,.055),Color("#243d40"))
 
 func roadside_vehicle(pos: Vector3,yaw: float,tint: Color,bus:=false) -> void:
 	var parent:=mount
@@ -1046,12 +1494,6 @@ func roadside_vehicle(pos: Vector3,yaw: float,tint: Color,bus:=false) -> void:
 func district() -> void:
 	mount=route.frame(3431)
 	roadside_vehicle(Vector3(route.median(3431)-5.4,0,0),PI,Color("#52959d"),true)
-	for s in [195,592,1513]:
-		mount=route.frame(s)
-		roadside_vehicle(Vector3(route.median(s)+City.BUS_OFFSET,0,0),0,Color("#208f91"),true)
-	for s in [1572,1585,2324]:
-		mount=route.frame(s)
-		roadside_vehicle(Vector3(route.outer(s)+5.9,0,0),0,Color("#e2af39"),true)
 	# Carry the overhead wires across the side street, with poles on the kerb.
 	var poles:=range(3668,4350,31)
 	poles[poles.find(4195)]=4210
@@ -1142,7 +1584,7 @@ func station() -> void:
 	text("정차",Vector3(0,1.25,-5.3),.54,MINT)
 
 func pedestrians() -> void:
-	for s in [15,38,252,543,1191,1538,2884,3716,3982,4190,4246,4278,4304,4312,4335,4353,4366,4375]:
+	for s in [15,38,252,544.5,1191,1538,2884,3716,3982,4179,4246,4278,4300,4315,4335,4353,4366,4375]:
 		for i in 2:
 			var person:=Node3D.new()
 			world.add_child(person)
@@ -1173,10 +1615,13 @@ func animate(t: float,s: float) -> void:
 		if not p.visible: continue
 		var i: int=info[3]
 		var time:=t+i*.87+d*.31
-		var along:=d+sin(time*.21)*5.1
+		# Reach both pavements before turning back at each side-street crossing.
+		var reach:=9.5 if d==544.5 else (7.5 if d==4315 else 5.1)
+		var phase:=time*(1.35/reach if reach>6 else .21)
+		var along:=d+sin(phase)*reach
 		var x:=route.outer(along)+1.42+i*.68
-		var height:=.16
-		var yaw:=0.0 if cos(time*.21)>0 else PI
+		var height:=.036 if city.curb_open(along) else .16
+		var yaw:=0.0 if cos(phase)>0 else PI
 		if d==15:
 			along=city.walks[0].center
 			x=.5+t*1.33+i*.65
@@ -1190,7 +1635,9 @@ func animate(t: float,s: float) -> void:
 			yaw=-PI*.5
 		var path:=city.walks[0].axis if d==15 else route.frame(along)
 		p.transform=path.translated_local(Vector3(x,height,0)).rotated_local(Vector3.UP,yaw).scaled_local(Vector3.ONE*info[4])
-		var stride:=sin(time*5.7)*.39 if d!=4375 or x<6 and x> -6 else 0.0
+		var stride:=sin(time*5.7)*.39
+		if d==4375 and absf(x)>=6: stride=0
+		elif d!=15 and d!=4375: stride*=minf(1.0,absf(cos(phase))*1.35)
 		info[1][0].rotation.x=stride
 		info[1][1].rotation.x=-stride
 
@@ -1206,7 +1653,9 @@ func streetscape() -> void:
 			if surface or absf(route.signed_distance(s))<53 or s>4050:
 				var x: float=side*(76+random.randi_range(0,21))
 				var h:=random.randf_range(35,64) if s<3500 else random.randf_range(11,30)
-				tower(Vector3(x,-3,0),24,27,h,Color("#b8bec1") if s%4==1 else Color("#d5d1c7"))
+				# Around the right turn this tower faced the 866 m speed display.
+				var setback:=10.0 if s==769 and side>0 else 0.0
+				tower(Vector3(x,-3,setback),24,27,h,Color("#b8bec1") if s%4==1 else Color("#d5d1c7"))
 	for s in range(2558,3620,12):
 		mount=route.frame(s)
 		var x:=-29.0 if s<3000 else -25.0
@@ -1229,14 +1678,28 @@ func streetscape() -> void:
 	# Shopfronts at the exit and a fenced railway yard along the station.
 	for s in range(4115,4320,6):
 		mount=route.frame(s)
-		block(Vector3(-8.15,1.1,0),Vector3(.15,2.2,.15),Color("#606e67"))
-		for y in [.29,.71,1.13,1.55,2.02]: block(Vector3(-8.15,y,0),Vector3(.05,.057,6.11),STEEL)
+		var mesh_green:=Color("#3f7458")
+		block(Vector3(-8.15,1.29,0),Vector3(.15,2.58,.15),mesh_green)
+		for y in [.29,.71,1.13,1.55,2.02,2.49]: block(Vector3(-8.15,y,0),Vector3(.05,.057,6.12),mesh_green)
+		for k in 15:
+			block(Vector3(-8.15,1.34,k*.4-3),Vector3(.04,2.35,.042),mesh_green)
+		# Silver latticework above the green wire mesh beside the railway.
+		if s<4160:
+			for y in [2.49,4.75]: block(Vector3(-8.15,y,0),Vector3(.075,.083,6.12),STEEL)
+			for k in 4:
+				var z: float=k*1.5-3
+				for sign_dir in [-1,1]:
+					span(Vector3(-8.15,2.47,z+.75-.75*sign_dir),Vector3(-8.15,4.78,z+.75+.75*sign_dir),.096,.11,Color("#bac3c2"))
 		for x in [-15,-16.44,-21,-22.44]:
 			block(Vector3(x,.18,0),Vector3(.122,.17,6.25),STEEL)
 		for i in 5: block(Vector3(-18.6,.055,i*1.2-2.4),Vector3(9.5,.125,.25),Color("#715946"))
 		if s%30==5:
 			block(Vector3(-10.5,4.38,0),Vector3(.24,8.76,.24),INK)
-			block(Vector3(-18.8,8.63,0),Vector3(16.7,.17,.17),INK)
+			for h in [7.98,8.63]: block(Vector3(-18.8,h,0),Vector3(16.7,.14,.14),INK)
+			for k in 16:
+				var x: float=-10.5-k*1.04
+				var rise: float=.325 if k%2 else -.325
+				span(Vector3(x,8.3+rise,0),Vector3(x-1.04,8.3-rise,0),.113,.103,INK)
 		for x in [-15.7,-21.7]:
 			block(Vector3(x,7.75,0),Vector3(.046,.054,6.23),INK)
 	for s in [762,964,1141,1369,1748,2450,3622,3712]:
@@ -1246,7 +1709,7 @@ func streetscape() -> void:
 		block(Vector3(x-2,6.32,0),Vector3(4.1,.16,.16),YELLOW)
 		block(Vector3(x-3.76,6.02,0),Vector3(.61,.47,.82),Color("#d7c591"))
 		block(Vector3(x-3.76,6.02,.44),Vector3(.32,.29,.094),INK)
-	for s in [748,875,1210,1370,3678]:
+	for s in [748,872,1180,1370,3678]:
 		mount=route.frame(s)
 		var x:=route.outer(s)+.44
 		block(Vector3(x,1.92,0),Vector3(.128,3.84,.128),STEEL)
@@ -1255,10 +1718,12 @@ func streetscape() -> void:
 
 
 func show_speed(s: float,v: float) -> void:
-	if not speed_display or absf(s-722)>92: return
 	var speed:=absi(roundi(v*3.6))
-	speed_display.text=str(speed)
-	speed_display.modulate=Color("#ff572b") if speed>30 else Color("#fbe833")
+	for d in speed_displays:
+		if absf(s-d)>92: continue
+		var panel: Label3D=speed_displays[d]
+		panel.text=str(speed)
+		panel.modulate=Color("#ff572b") if speed>30 else Color("#56ff99")
 
 
 func road_details() -> void:
@@ -1311,27 +1776,18 @@ func road_details() -> void:
 		surface_text(city.bridge+11-k*3,.62,"병점역"[k],.94)
 		surface_text(route.marks[5]+37-k*3,0,"병점역"[k],.94)
 	# Lane splits beside the exclusive bus road, chevrons around the first bend.
-	for d in [1143,1714]:
-		mount=route.frame(d)
-		var x:=route.median(d)+3.56
-		block(Vector3(x,2.58,0),Vector3(.13,5.16,.13),STEEL)
-		block(Vector3(x,5,0),Vector3(7.03,.12,.14),STEEL)
-		for k in [-1,1]:
-			block(Vector3(x+k*2,4.38,.09),Vector3(3.73,1.34,.17),BLUE)
-			text("전용  ↑" if k<0 else "↑  일반승용차로",Vector3(x+k*2,4.39,.19),.414)
-		for i in 6:
-			mount=route.frame(d-i*1.57)
-			bollard(x)
-	for d in range(1028,1140,14):
+	bus_details()
+	for d in range(1028,1190,14):
 		mount=route.frame(d).translated_local(Vector3(route.outer(d)-2.14,0,0))
 		block(Vector3(2.87,1.47,0),Vector3(.12,2.95,.12),INK)
 		block(Vector3(2.87,2.47,0),Vector3(.85,1.24,.13),YELLOW)
 		for side in [-1,1]:
 			span(Vector3(2.58,2.47,.085),Vector3(3.11,2.47+.5*side,.085),.04,.21,INK)
-	for d in [55,76,504,740,1179,1520,1732,1851,2853,3239,3596,3684,3828,4273]:
+	for d in [55,76,504,740,1158,1184,1520,1732,1851,2853,3239,3596,3684,3828,4273]:
 		diamond(d,0)
 		if d in [504,740,1520,1851,2853,3239]: diamond(d,-3.6)
-		if d in [1179,1520,1732,3596,3684,3828]: diamond(d,3.6)
+		if d in [1158,1184,1732,3596,3684,3828]: diamond(d,3.6)
+		if d==504: diamond(d,-7.2)
 	for x in [-7.2,-3.6,0]:
 		diamond(133.0,x)
 		diamond(302,x)
@@ -1347,12 +1803,22 @@ func road_details() -> void:
 		if d%2:
 			for r in [.76,.665,.608]:
 				block(Vector3(-1.2,.018+r*-.009,3),Vector3(r,.036,r),STEEL if r==.665 else Color("#343537"),0,true)
-	mount=route.frame(722)
-	block(Vector3(3.25,2,0),Vector3(.129,4,.14),YELLOW)
-	block(Vector3(3.25,3.75,0),Vector3(1.78,2.08,.22),YELLOW)
-	block(Vector3(3.25,3.75,.13),Vector3(1.62,1.92,.1),Color("#16191a"))
-	text("당신의 속도",Vector3(3.25,4.39,.201),.246,YELLOW)
-	text("km/h",Vector3(3.25,3.09,.201),.251,LINE)
-	speed_display=Art.sign_text(world,"0",mount*Vector3(3.25,3.75,.204),.84,YELLOW)
-	speed_display.basis=mount.basis
-	speed_display.visibility_range_end=90
+	for s in [722,866,3697]:
+		mount=route.frame(s).translated_local(Vector3(route.outer(s)+1.1,0,0))
+		block(Vector3(0,2,0),Vector3(.129,4,.14),YELLOW)
+		block(Vector3(0,3.75,0),Vector3(1.46,2.48,.22),YELLOW)
+		block(Vector3(0,3.22,.13),Vector3(1.21,.95,.1),Color("#141b1c"))
+		if s==722:
+			block(Vector3(0,4.34,.18),Vector3(.94,.99,.077),BLUE)
+			text("횡단보도",Vector3(0,4.19,.23),.2)
+			for i in 4: block(Vector3(i*.163-.25,4.54,.23),Vector3(.084,.26,.019),LINE)
+		else:
+			block(Vector3(0,4.33,.155),Vector3(.97,.97,.113),BRICK,0,true)
+			block(Vector3(0,4.33,.206),Vector3(.8,.8,.094),LINE,0,true)
+			text("30",Vector3(0,4.33,.265),.45,INK)
+		block(Vector3(0,5.48,0),Vector3(1.52,.62,.11),Color("#273446"))
+		for k in 6: block(Vector3(-.723+k*.29,5.48,.07),Vector3(.027,.62,.022),STEEL)
+		var panel:=Art.sign_text(world,"0",mount*Vector3(0,3.22,.204),.74,YELLOW)
+		panel.basis=mount.basis
+		panel.visibility_range_end=90
+		speed_displays[s]=panel

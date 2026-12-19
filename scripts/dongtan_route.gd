@@ -26,8 +26,42 @@ const TURNS := [1,2,7,8,19,26,35,36]
 const WORK := [323,518]
 const SURFACE:=2581.0
 const PLATFORM_RADIUS:=.89
-const BUS_OFFSET:=2.27
 const WALKWAY := 640.0
+# Side is relative to our direction of travel: -1 beyond the oncoming
+# bus lane, 0 down the centre line, +1 on the edge of our bus lane.
+enum BusEdge {NONE, POST, RAIL, GUARD, KERB, LOW_RAIL, PLATFORM, DRUM}
+# [shelter centre, side, start of flare, full width from/to, end of flare]
+const BUS_BAYS := [
+	[138, 1, 117,130,145,168], [205,-1,158,189,229,265],
+	[520, 1, 445,489,532,565], [591,-1,540,574,615,650],
+	[1187,1,1117,1167,1194,1223], [1248,-1,1200,1232,1266,1300],
+	[1736,1,1675,1708,1754,1776], [1806,-1,1756,1792,1822,1856],
+	[2161,1,2111,2140,2170,2198], [2223,-1,2174,2207,2240,2268]
+]
+# Each painted island opens into two rows of flexible posts, a single
+# crash cushion, then the passenger railing. No mirrored row in traffic.
+const BUS_ISLANDS := [[450,491],[1125,1170],[1680,1710],[2116,2142]]
+# The short white fans on the exit side are paint only.
+const BUS_TAILS := [[154,170],[539,548],[1234,1247],[1795,1811]]
+const BUS_DRUM := 2168.8
+# Independent runs visible on the centre line. No station at 1513 m.
+const BUS_MEDIAN := [
+	[154,278,BusEdge.POST], [278,347,BusEdge.LOW_RAIL],
+	[382,531,BusEdge.LOW_RAIL], [539,677,BusEdge.LOW_RAIL],
+	[803,875,BusEdge.POST], [1010,1194,BusEdge.POST], [1229,1339,BusEdge.POST],
+	[1339,1379,BusEdge.KERB], [1414,1513,BusEdge.POST],
+	[1513,1543,BusEdge.LOW_RAIL], [1578,1755,BusEdge.POST],
+	[1790,1874,BusEdge.POST], [1909,2051,BusEdge.POST],
+	[2070,2167,BusEdge.POST], [2205,2256,BusEdge.POST],
+	[2256,2499,BusEdge.LOW_RAIL], [2534,2573,BusEdge.POST]
+]
+class BusFixture:
+	var kind: int
+	var side: int
+	var axis: Transform3D
+	var size: Vector3
+var bus_fixtures: Array[BusFixture]=[]
+
 var bridge: float
 var school: float
 var fork: float
@@ -52,11 +86,12 @@ func _init() -> void:
 	marks[4]=SURFACE
 	lights=[166.0,368.0,552.0,marks[2],marks[3],1215.0,1400.0,1564.0,1776.0,1895.0,
 		2191.0,2520.0,3908.0,fork,bridge-62,3160.0,school,school+91,
-		length-343,marks[0]]
+		length-343,2076.0,marks[0]]
 	junctions=lights.duplicate()
 	junctions.append_array([marks[1],marks[6]])
 	junctions.sort()
 	plan_markings()
+	plan_bus_edges()
 	overview_points()
 	practice_points=[[153.0,"동탄중앙로"],[456.0,"연속 우회전"],[2380.0,"지상 차로"],
 		[bridge-155,"고가 아래"],[length-360,"역 주차장"]]
@@ -76,7 +111,7 @@ func cue_distance(index: int,speed: float) -> float:
 	return cue[0]
 
 func crossing_only(j: float) -> bool:
-	return j in [166.0,552.0,3160.0,bridge-62,school+91]
+	return j in [166.0,552.0,2076.0,3160.0,bridge-62,school+91]
 
 func split_at(s: float) -> float:
 	for j in [fork,bridge-20]:
@@ -127,14 +162,20 @@ func main_height(s: float) -> float:
 	return ramp-fall+3.35*smoothstep(3385,3468,s)+2.45*smoothstep(3468,3600,s)
 
 func curb_open(s: float) -> bool:
-	return (s>=537 and s<=552) or (s>=596 and s<=618) or (s>=3960 and s<=3972) or absf(s-4195)<7.5
+	return ((s>=60 and s<=72) or (s>=537 and s<=552) or (s>=596 and s<=618)
+		or (s>=879 and s<=893) or (s>=2401 and s<=2414)
+		or (s>=3960 and s<=3972) or absf(s-4125)<4 or absf(s-4195)<7.5 or absf(s-4315)<5.5)
 
 func has_wall(s: float) -> bool:
 	return s>bridge-116 and s<marks[5]+55 and split_at(s)<0
 
 func center_rail(s: float) -> bool:
 	if s>marks[5]-16 and s<marks[5]+24: return false
-	return (service_road(s) and s>2640.0) or (s>school and s<length-42 and (s<length-345 or s>length-141))
+	return (service_road(s) and s>2640 and s<stop_line(school)) or (s>school and s<length-42 and (s<length-345 or s>length-141))
+
+func center_posts(s: float) -> bool:
+	return ((s>3908 and s<length-344) or (s>bridge+21 and s<3470)
+		or (s>fork-90 and s<fork-18) or (s>=3109 and s<3166))
 
 func map_point(p: Vector3) -> Vector2:
 	return Vector2(230,23)-Vector2(p.x,p.z).rotated(.18)*.068
@@ -164,7 +205,7 @@ var school_branch: Transform3D
 var side_walks: Array[Walk]=[]
 var clear_zones: Array[Vector2]=[]
 var cut_points: Array[float]=[]
-const STATION_WALKS:=[4131.0,4254.0,4324.0,4358.0]
+const STATION_WALKS:=[4254.0,4324.0,4358.0]
 
 
 func stop_line(j: float) -> float:
@@ -216,6 +257,9 @@ func plan_markings() -> void:
 					add_walk(s,frame(s),true)
 				else:
 					add_walk(j-16,frame(j-16),false,stop_line(j))
+					# A second zebra on the far side has no second stop line.
+					if j in [368.0,1215.0,1564.0,1776.0,2191.0,fork,length-343]:
+						add_walk(j+16,frame(j+16),false)
 	# The small right exit has its own distance axis. Its crossing and
 	# stop line must not cut a gap in the through lanes.
 	school_branch=frame(school).translated_local(Vector3(3.6,0,36)).rotated_local(Vector3.UP,-.49)
@@ -269,30 +313,122 @@ func zigzag(s: float,x: float,margin:=0.0) -> bool:
 	return absf(x-1.8)<.1 and ((s>school+20-margin and s<school+43+margin) or (s>school+67-margin and s<school+82+margin))
 
 func red_surface(s: float) -> bool:
-	return ((s>=293 and s<352) or (s>=812 and s<=965) or (s>=1141 and s<1192)
+	return ((s>=293 and s<352) or (s>=710 and s<765) or (s>=812 and s<=965) or (s>=1167 and s<1192)
 		or (s>=1312 and s<1382) or (s>=bridge-99 and s<bridge-81)
 		or (s>=school-53 and s<stop_line(school))
 		or (s>school+14.2 and s<stop_line(school+91))
 		or (s>=3756 and s<3808))
 
 func rumble_strip(s: float) -> bool:
-	return ((s>=1090 and s<1141) or (s>=1260 and s<1312) or (s>=3504 and s<school-53)
+	return ((s>=1090 and s<1167) or (s>=1260 and s<1312) or (s>=3504 and s<school-53)
 		or (s>=3808 and s<3888)) and fposmod(s,13.5)<2.6
 
 func bus_lane(s: float) -> bool:
-	return (s>marks[1] and s<marks[2]) or (s>1136 and s<1800)
+	return (s>marks[1] and s<675) or (s>=1010 and s<2250)
+
+func bus_widen(s: float,side: int) -> float:
+	if s<117 or s>2268: return 0.0
+	for bay in BUS_BAYS:
+		if s<bay[2]: break
+		if side==bay[1] and s<bay[5]:
+			return smoothstep(bay[2],bay[3],s)-smoothstep(bay[4],bay[5],s)
+	return 0.0
+
+func bus_edge_x(s: float,side: int) -> float:
+	if side==0: return median(s)
+	return median(s)+side*(LANE+bus_widen(s,side))
+
+func bus_edge(s: float,side: int) -> int:
+	if not rail_clear(s,0): return BusEdge.NONE
+	if side==0:
+		if absf(s-BUS_DRUM)<.4: return BusEdge.DRUM
+		for run in BUS_MEDIAN:
+			if s>=run[0] and s<run[1]: return run[2]
+		return BusEdge.NONE
+	if side>0:
+		for nose in BUS_ISLANDS:
+			if s>=nose[0] and s<nose[1]: return BusEdge.POST
+			if s>=nose[1] and s<nose[1]+4: return BusEdge.GUARD
+	for bay in BUS_BAYS:
+		if side==bay[1] and s>=bay[3] and s<bay[4]: return BusEdge.RAIL
+	return BusEdge.NONE
+
+func bus_blue(s: float,side: int) -> bool:
+	if side==0 or not bus_lane(s) or not rail_clear(s,0): return false
+	if bus_edge(s,side)!=BusEdge.NONE: return false
+	if side==1:
+		for tail in BUS_TAILS:
+			if s>=tail[0] and s<tail[1]: return false
+		if s>=1638 and s<1680: return fposmod(s,6.0)<3
+	return true
+
+func bus_red(s: float,side: int) -> bool:
+	return side!=0 and s>=154 and s<675 and rail_clear(s,0)
+
+func bus_taper(s: float,start: float,tip: float) -> float:
+	return .08+.74*smoothstep(start,tip,s)
+
+func bus_piece(kind: int,side: int,s: float,e: float,width: float,height: float,offset:=0.0) -> void:
+	var a:=spot(s,bus_edge_x(s,side)+offset)
+	var b:=spot(e,bus_edge_x(e,side)+offset)
+	var piece:=BusFixture.new()
+	piece.kind=kind
+	piece.side=side
+	piece.axis=Transform3D(Basis.looking_at(a.direction_to(b)),(a+b)*.5)
+	piece.size=Vector3(width,height,a.distance_to(b))
+	bus_fixtures.append(piece)
+
+func plan_bus_edges() -> void:
+	# Generate each physical footprint once. Both the scenery and the static
+	# bodies use this exact transform, including the flare and road gradient.
+	for run in BUS_MEDIAN:
+		var d:=float(run[0])
+		while d<run[1]:
+			var e:=minf(d+3,run[1])
+			var s:=(d+e)*.5
+			if rail_clear(s,(e-d)*.5) and e-d>.45:
+				match bus_edge(s,0):
+					BusEdge.POST,BusEdge.KERB:
+						bus_piece(BusEdge.KERB,0,d+.08,e-.08,.35,.086)
+						if run[2]==BusEdge.POST: bus_piece(BusEdge.POST,0,s-.04,s+.04,.08,.79)
+					BusEdge.LOW_RAIL:
+						bus_piece(BusEdge.LOW_RAIL,0,d,e,.18,.78)
+			d=e
+	bus_piece(BusEdge.DRUM,0,BUS_DRUM-.4,BUS_DRUM+.4,.8,.91)
+	for nose in BUS_ISLANDS:
+		var d:=float(nose[0])+1.45
+		while d<nose[1]-.2:
+			for side in [-1,1]:
+				bus_piece(BusEdge.POST,1,d-.04,d+.04,.08,.79,side*bus_taper(d,nose[0],nose[1]))
+			d+=2.44
+		bus_piece(BusEdge.GUARD,1,nose[1],nose[1]+4,.98,.81)
+	for bay in BUS_BAYS:
+		var side:=int(bay[1])
+		var center:=float(bay[0])
+		bus_piece(BusEdge.PLATFORM,side,center-7.35,center+7.35,1.8,.31)
+		var d:=float(bay[3])
+		if side>0:
+			for nose in BUS_ISLANDS:
+				if nose[1]>=d and nose[1]<center: d=nose[1]+4.0
+		while d<bay[4]:
+			var e:=minf(d+2.52,bay[4])
+			if bus_edge((d+e)*.5,side)==BusEdge.RAIL and rail_clear((d+e)*.5,(e-d)*.5):
+				bus_piece(BusEdge.RAIL,side,d,e,.14,1.21,side*.85)
+			d=e
 
 func service_road(s: float) -> bool:
 	return s>=SURFACE and s<school-14
 
 func right_bay(s: float) -> float:
 	if s<marks[3]:
-		return smoothstep(174,217,s)-smoothstep(552,594,s)
+		return (smoothstep(242,280,s)-smoothstep(351,383,s)
+			+smoothstep(418,457,s)-smoothstep(554,595,s))
 	if s<2640:
 		return (smoothstep(1009,1048,s)-smoothstep(1785,1840,s)
-			+smoothstep(1980,2038,s)-smoothstep(2130,2230,s)
-			+smoothstep(2528,2574,s)-smoothstep(2612,2640,s))
-	return smoothstep(3472,3508,s)-smoothstep(length-345,length-251,s)
+			+smoothstep(2078,2135,s)-smoothstep(2191,2230,s)
+			+smoothstep(2250,2294,s)-smoothstep(2506,2534,s)
+			+smoothstep(2534,2574,s)-smoothstep(2612,2640,s))
+	return smoothstep(3472,3508,s)-smoothstep(4147,4180,s)
 
 func driving_edge(s: float) -> float:
 	var j:=split_at(s)
@@ -305,21 +441,24 @@ func outer(s: float) -> float:
 
 func median(s: float) -> float:
 	if s<marks[1] or s>=marks[6]: return -1.8
-	if s<marks[2]: return -12.6
+	if s<marks[2]: return -12.6-2.0*bus_widen(s,1)
 	if s<marks[3]: return -9.0
 	if s<SURFACE:
-		return -5.4-LANE*(smoothstep(1216,1240,s)-smoothstep(1574,1640,s)
-			+smoothstep(1778,1834,s)+smoothstep(2280,2395,s))
+		# At each left turn a short pocket opens between the blue line and
+		# the through lane. After the crossing the blue line returns to it.
+		var pocket:=smoothstep(1294,1322,s)-smoothstep(1386,1414,s)
+		pocket+=smoothstep(1462,1487,s)-smoothstep(1574,1640,s)
+		return -5.4-2.0*bus_widen(s,1)-LANE*(pocket+smoothstep(1776,1797,s)+smoothstep(2280,2395,s))
 	if s<school: return -5.4+LANE*smoothstep(marks[5]+4,marks[5]+28,s)
 	# The extra left pocket by the public car park ends in a painted taper.
 	return -1.8-LANE*(smoothstep(3900,3917,s)-smoothstep(3957,4003,s))
 
 func lanes(s: float) -> int:
-	return maxi(1,roundi((outer(s)-median(s)-.34)/LANE))
+	return maxi(1,roundi((outer(s)-median(s)-2.0*bus_widen(s,1)-.34)/LANE))
 
 func inner(s: float) -> float:
 	if service_road(s): return median(s)-.65
-	return super.inner(s)
+	return super.inner(s)+2.0*(bus_widen(s,1)-bus_widen(s,-1))
 
 func instruction(s: float) -> Array:
 	var step:=next(s)
@@ -327,7 +466,7 @@ func instruction(s: float) -> Array:
 	if step==4: return ["병점고 방면","우측 지상 차로","↗",marks[4]]
 	if step==5:
 		if s<fork+6: return ["병점중앙로","직진","↑",fork]
-		if s<bridge-16: return ["병점역 방면","고가 아래","↖",bridge-20]
+		if s<bridge-16: return ["병점역 방면","고가 아래","↑",bridge-20]
 		return ["병점역 방면","우측 길","↗",marks[5]]
 	if step==6 and s<school+5: return ["병점역 방면","직진","↑",school]
 	return super.instruction(s)
@@ -335,7 +474,7 @@ func instruction(s: float) -> Array:
 func lane_hint(s: float) -> String:
 	if s>=marks[2]-175 and s<marks[2]: return "동탄중앙로  ·  우측 차로"
 	if s>=marks[4]-245 and s<marks[4]: return "10용사로  ·  병점고 방면"
-	if s>=bridge-145 and s<bridge-16: return "10용사로  ·  좌측 길"
+	if s>=bridge-145 and s<bridge-16: return "우측 차로에서 직진"
 	if s>=bridge-16 and s<marks[5]: return "파란색 유도선"
 	if s>=school-128 and s<school-12: return "병점역 방면  ·  좌측 차로"
 	return roads[next(s)]
