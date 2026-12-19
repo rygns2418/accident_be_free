@@ -52,6 +52,10 @@ const BUS_BAYS := [
 const BUS_ISLANDS := [[450,491],[1125,1170],[1680,1710],[2116,2142]]
 # The short white fans on the exit side are paint only.
 const BUS_TAILS := [[154,170],[539,548],[1234,1247],[1795,1811]]
+const BUS_LINE_HALF_WIDTH := .092
+const FIRST_BUS_END := 675.0
+const SECOND_BUS_RUN := Vector2(1010,2250)
+const JUNCTION_HALF_LENGTH := 13.5
 const BUS_DRUM := 2168.8
 # Independent runs visible on the centre line. No stop by the coaches.
 const BUS_MEDIAN := [
@@ -70,6 +74,7 @@ class BusFixture:
 	var axis: Transform3D
 	var size: Vector3
 var bus_fixtures: Array[BusFixture]=[]
+var bus_line_ends: Array[Vector3]=[]
 
 var bridge: float
 var flyover_signal: float
@@ -348,9 +353,11 @@ func paint_clear(s: float,half_length:=0.0) -> bool:
 	return true
 
 func rail_clear(s: float,half_length: float) -> bool:
-	if not paint_clear(s,half_length): return false
+	return paint_clear(s,half_length) and clear_of_junction(s,half_length)
+
+func clear_of_junction(s: float,half_length: float) -> bool:
 	var offset:=signed_distance(s)
-	return absf(offset)>13.5+half_length or crossing_only(s-offset)
+	return absf(offset)>JUNCTION_HALF_LENGTH+half_length or crossing_only(s-offset)
 
 func school_exit(s: float) -> bool:
 	return s>school-38 and s<school+8
@@ -381,7 +388,7 @@ func rumble_strip(s: float) -> bool:
 		or (s>=SCHOOL_TABLE+7 and s<GARAGE_SIGNAL-13)) and fposmod(s,13.5)<2.6
 
 func bus_lane(s: float) -> bool:
-	return (s>marks[1] and s<675) or (s>=1010 and s<2250)
+	return (s>marks[1] and s<FIRST_BUS_END) or (s>=SECOND_BUS_RUN.x and s<SECOND_BUS_RUN.y)
 
 func bus_widen(s: float,side: int) -> float:
 	if s<117 or s>2268: return 0.0
@@ -419,6 +426,35 @@ func bus_blue(s: float,side: int) -> bool:
 		if s>=1638 and s<1680: return fposmod(s,6.0)<3
 	return true
 
+func invades_bus_lane(s: float,side: float,pose: Transform3D,half: Vector2) -> bool:
+	# The closest possible blue line borders the reference through lane.
+	# Skip curve projections when even the leftmost corner is well clear.
+	if not (bus_lane(s) or bus_lane(s-LANE) or bus_lane(s+LANE)): return false
+	var axis:=right(s)
+	var span:=absf(axis.dot(pose.basis.x))*half.x+absf(axis.dot(pose.basis.z))*half.y
+	if side-span>=-LANE*.5+BUS_LINE_HALF_WIDTH: return false
+	# A nearly sideways car can straddle both edges of the entire lane.
+	if bus_lane(s) and clear_of_junction(s,0) and side>median(s) and side<bus_edge_x(s,1)-BUS_LINE_HALF_WIDTH:
+		return true
+	# Project each corner separately. A turning pocket can open or close
+	# by several tenths of a metre between the front and rear bumpers.
+	for x in [-half.x,half.x]:
+		for z in [-half.y,half.y]:
+			var corner:=pose*Vector3(x,0,z)
+			var d:=curve.get_closest_offset(corner)
+			# The lane continues through dashes, exit fans and pedestrian
+			# crossings. Only an actual cross street interrupts it.
+			if not bus_lane(d) or not clear_of_junction(d,0): continue
+			var lateral:=(corner-at(d)).dot(right(d))
+			if lateral>median(d) and lateral<bus_edge_x(d,1)-BUS_LINE_HALF_WIDTH:
+				return true
+	# At the mouth of a junction, the line can end under a door while
+	# the leading bumper is already inside the junction and the rear is clear.
+	for tip in bus_line_ends:
+		var local:=tip*pose
+		if absf(local.x)<half.x and absf(local.z)<half.y: return true
+	return false
+
 func bus_red(s: float,side: int) -> bool:
 	return side!=0 and s>=154 and s<675 and rail_clear(s,0)
 
@@ -436,6 +472,14 @@ func bus_piece(kind: int,side: int,s: float,e: float,width: float,height: float,
 	bus_fixtures.append(piece)
 
 func plan_bus_edges() -> void:
+	var ends: Array[float]=[FIRST_BUS_END,SECOND_BUS_RUN.x,SECOND_BUS_RUN.y]
+	for j in junctions:
+		if crossing_only(j): continue
+		for d: float in [j-JUNCTION_HALF_LENGTH,j+JUNCTION_HALF_LENGTH]:
+			if bus_lane(d): ends.append(d)
+	for d in ends:
+		bus_line_ends.append(spot(d,bus_edge_x(d,1)-BUS_LINE_HALF_WIDTH))
+
 	# Generate each physical footprint once. Both the scenery and the static
 	# bodies use this exact transform, including the flare and road gradient.
 	for run in BUS_MEDIAN:

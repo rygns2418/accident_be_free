@@ -9,6 +9,9 @@ const DOOR_SIZE:=Vector3(.074,2.34,.91)
 var kind: StringName
 var track: float
 var entry: float
+# Fixed for the actor's lifetime, including replay and practice restores.
+var right_at:=INF
+var queued_start:=false
 var indicators: Array[MeshInstance3D]=[]
 
 func setup(at: Vector3,heading: Vector3,pace: float,paint: Color,lane_id: StringName) -> void:

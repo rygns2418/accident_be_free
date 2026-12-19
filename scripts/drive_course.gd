@@ -99,6 +99,9 @@ func tick(game,dt: float) -> void:
 	distance=route.curve.get_closest_offset(car.position)
 	var delta: Vector3=car.position-route.at(distance)
 	var side:=delta.dot(route.right(distance))
+	if route.invades_bus_lane(distance,side,car.transform,Vector2(car.HALF_WIDTH,car.HALF_LENGTH)):
+		game.end_route("FAIL  버스전용차로 침범","차체가 파란 경계선을 넘어 버스전용차로에 들어갔습니다. 경계선 오른쪽의 일반 차로로 주행하세요.",false)
+		return
 	var ahead:=route.forward(distance)
 	var near_turn:=absf(route.signed_distance(distance))<15
 	var outside:=side<route.inner(distance)+.64 or side>route.driving_edge(distance)-.64

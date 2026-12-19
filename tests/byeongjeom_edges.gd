@@ -68,6 +68,59 @@ func check_station(r: City) -> void:
 	query.shape=ball
 	check(hits.is_empty(),"two clear return paths for a full-size bus %s"%[hits.slice(0,4)])
 
+func in_bus_lane(r: City,s: float,x: float,yaw:=0.0) -> bool:
+	var tr:=r.frame(s).translated_local(Vector3(x,0,0)).rotated_local(Vector3.UP,deg_to_rad(yaw))
+	return r.invades_bus_lane(s,x,tr,Vector2(Game.Driver.HALF_WIDTH,Game.Driver.HALF_LENGTH))
+
+func check_bus_intrusion(r: City) -> void:
+	for s in [165,258,544,1100,1240,1654,1802,2096]:
+		check(in_bus_lane(r,s,r.median(s)+1.8) and not in_bus_lane(r,s,r.median(s)-1.8),
+			"outbound bus lane detection excludes oncoming traffic at %d m"%s)
+	for s in [125,368,680,849,1007,1215,1400,1620,2191,2253,2602,3310,4335]:
+		check(not in_bus_lane(r,s,r.median(s)+1.8),"no bus penalty in junctions or other roads at %d m"%s)
+	check(in_bus_lane(r,1009,-3.6) and in_bus_lane(r,2251,-7.2),
+		"the first bumper across a bus lane boundary counts in either direction")
+	check(not in_bus_lane(r,1100,-.90) and in_bus_lane(r,1100,-.98),
+		"touching the blue paint is allowed until the body crosses its inner edge")
+	for s in [1308,1655]:
+		check(in_bus_lane(r,s,r.bus_edge_x(s,1)+1.09),"a taper crosses just one bumper at %d m"%s)
+	for s in [2176,2206]:
+		check(in_bus_lane(r,s,r.bus_edge_x(s,1)+1.2,16 if s==2176 else -16),
+			"door overlaps the end of the bus lane at %d m"%s)
+
+	g.profile.values.auto_replay=true
+	g.elapsed=1.5
+	g.course.distance=1100
+	g.driver.transform=r.frame(1100).translated_local(Vector3(-.90,0,0))
+	g.simulate(DT,false,false,true,0,0)
+	check(g.state==Game.State.DRIVING,"stopping on blue paint keeps the drive active")
+	g.driver.position=r.spot(1100,-.98)
+	g.simulate(DT,false,false,true,0,0)
+	check(g.state==Game.State.CRASHED and not g.report.success and g.report.title=="FAIL  버스전용차로 침범"
+		and not g.recorder.active and g.recorder.can_resume and g.report.violations==0,
+		"immediate bus lane failure even when stopped with automatic replay enabled")
+	var visible_title:=false
+	for label in g.hud.root.find_children("*","Label",true,false):
+		if label.text=="FAIL  버스전용차로 침범":
+			visible_title=label.is_visible_in_tree() and label.get_minimum_size().x<=486
+	check(visible_title,"the full failure title fits the report card immediately")
+	press_key(KEY_P)
+	check(g.recorder.active,"manual replay remains available after a bus lane failure")
+	press_key(KEY_T)
+	g.simulate(DT,false,false,true,0,0)
+	check(g.state==Game.State.DRIVING and g.report.is_empty() and g.course.distance<1,"resume before the intrusion")
+	g.driver.transform=r.frame(156).translated_local(Vector3(-11,0,0))
+	g.driver.speed=-2
+	g.simulate(DT,false,true,false,0,0)
+	check(g.state==Game.State.CRASHED and g.driver.reversing,"reversing into the lane fails on the first tick")
+	press_key(KEY_R)
+	check(g.state==Game.State.DRIVING and g.report.is_empty() and g.course.distance==0,"restart clears bus lane failure")
+	g.driver.transform=r.frame(156).translated_local(Vector3(-11,0,0))
+	g.driver.speed=4
+	g.simulate(DT,false,false,false,0,0)
+	check(g.state==Game.State.CRASHED and g.recorder.practice_frames.is_empty(),
+		"first entering a practice section inside the bus lane cannot save a failing checkpoint")
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
@@ -162,5 +215,6 @@ func run() -> void:
 	check(r.walks.any(func(w): return absf(w.center-(r.bridge-52))<.1 and w.stop<w.center-4)
 		and r.split_start(r.bridge-20)>r.bridge-48,"flyover zebra is about 50 m before the span, clear of the slip lane")
 	check_station(r)
+	check_bus_intrusion(r)
 	g.sound.shutdown()
 	quit(1 if failed else 0)

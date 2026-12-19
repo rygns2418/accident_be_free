@@ -111,7 +111,7 @@ func capture(g,force:=false) -> void:
 	frames.append(f)
 	# Keep a single frame per visited approach, independently of the rolling
 	# replay buffer. Restoring one also restores vehicles, clock and prompts.
-	if g.course and g.course.off_route==0 and g.driver.shake_left<=0 and not g.driver.reversing:
+	if g.course and g.state==g.State.DRIVING and g.course.off_route==0 and g.driver.shake_left<=0 and not g.driver.reversing:
 		for point in g.course.route.practice_points:
 			if practice_frames.has(point[1]): continue
 			var past: float=g.course.distance-point[0]

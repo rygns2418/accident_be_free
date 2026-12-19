@@ -1922,10 +1922,10 @@ func retire_passer(car: Traffic) -> void:
 	retire.tween_interval(Recorder.SECONDS+.15)
 	retire.tween_callback(car.queue_free)
 
-func end_route(title: String,detail: String) -> void:
+func end_route(title: String,detail: String,allow_auto_replay:=true) -> void:
 	state=State.CRASHED
 	record_result(title,detail,"다시 주행",false)
-	display_result()
+	display_result(allow_auto_replay)
 
 func record_result(title: String,detail: String,action: String,success: bool) -> void:
 	sound.activate(false)
@@ -1955,9 +1955,9 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		if recorder.discomfort>.1: tips.append("감속을 조금 더 일찍 시작해 보세요.")
 		report.detail="모든 평가 항목을 충족했습니다." if tips.is_empty() else " ".join(tips.slice(0,2))
 
-func display_result() -> void:
+func display_result(allow_auto_replay:=true) -> void:
 	if report.is_empty() or recorder.active: return
-	if profile.values.auto_replay and not report.success and recorder.span>.5:
+	if allow_auto_replay and profile.values.auto_replay and not report.success and recorder.span>.5:
 		start_replay()
 	else: hud.report_card(report,recorder)
 

@@ -489,7 +489,8 @@ func bus_paint(lane: SurfaceTool,s: float,e: float) -> void:
 			var d: float=route.median(e)+side*.15
 			quad(lane,s,e,minf(a,c),maxf(a,c),minf(b,d),maxf(b,d),.006,Color("#944740"))
 		if city.bus_blue(mid,side):
-			quad(lane,s,e,a-.092,a+.092,b-.092,b+.092,.018,Color("#399ed5"))
+			var w:=City.BUS_LINE_HALF_WIDTH
+			quad(lane,s,e,a-w,a+w,b-w,b+w,.018,Color("#399ed5"))
 	# White taper outlines belong to the island, not the full bus lane.
 	for nose in City.BUS_ISLANDS:
 		if mid<nose[0] or mid>=nose[1]: continue

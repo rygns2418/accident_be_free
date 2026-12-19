@@ -81,6 +81,9 @@ func outer(_s: float) -> float:
 func driving_edge(s: float) -> float:
 	return outer(s)
 
+func invades_bus_lane(_s: float,_side: float,_pose: Transform3D,_half: Vector2) -> bool:
+	return false
+
 func inner(s: float) -> float:
 	return 2.0*median(s)-outer(s)
 
