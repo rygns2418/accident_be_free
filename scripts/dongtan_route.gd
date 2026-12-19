@@ -52,6 +52,7 @@ func _init() -> void:
 	junctions=lights.duplicate()
 	junctions.append_array([marks[1],marks[6]])
 	junctions.sort()
+	plan_markings()
 	overview_points()
 	practice_points=[[153.0,"동탄중앙로"],[456.0,"연속 우회전"],[2380.0,"지상 차로"],
 		[bridge-155,"고가 아래"],[length-360,"역 주차장"]]
@@ -102,8 +103,117 @@ func at(s: float) -> Vector3:
 	p.y+=4.7*smoothstep(fork+27,bridge-170,s)-4.7*smoothstep(bridge-166,bridge-54,s)
 	return p
 
+# The curve follows a car. A crosswalk belongs to the straight road that
+# the car approaches or leaves, even if the steering curve starts earlier.
+class Walk:
+	var center: float
+	var depth: float
+	var left: float
+	var right: float
+	var axis: Transform3D
+	var yellow: bool
+	var stop: float
+
+var walks: Array[Walk]=[]
+var school_branch: Transform3D
+var side_walks: Array[Walk]=[]
+var clear_zones: Array[Vector2]=[]
+var cut_points: Array[float]=[]
+const STATION_WALKS:=[3892.0,4131.0,4254.0,4324.0,4358.0]
+const NOSE:=12.0
+
 func stop_line(j: float) -> float:
-	return j-(7.0 if j==marks[0] else 19.0)
+	if j==marks[0]: return j-7.9
+	if j==marks[5]+7: return j-19.0
+	# 3.6 m stripes, a clear interval, then the 42 cm bar.
+	return j-(14.2 if j==marks[1] else 20.2)
+
+func approach(j: float) -> Transform3D:
+	return frame(j-18).translated_local(Vector3(0,0,-18))
+
+func add_walk(s: float,axis: Transform3D,yellow: bool,stop:=-1.0,depth:=3.6) -> void:
+	var w:=Walk.new()
+	w.center=s
+	w.depth=depth
+	w.left=inner(s)+.17
+	w.right=outer(s)-.17
+	w.axis=axis
+	w.yellow=yellow
+	w.stop=stop
+	walks.append(w)
+	var begin:=s-depth*.5
+	if stop>=0: begin=minf(begin,stop-.24)
+	clear_zones.append(Vector2(begin-.29,s+depth*.5+.29))
+
+func plan_markings() -> void:
+	for j in junctions:
+		var turn:=marks.find(j)
+		match turn:
+			0:
+				# Paver threshold, then yellow stripes between the gate posts.
+				var s:=j-4.15
+				add_walk(s,approach(j).translated_local(Vector3(0,0,j-s)),true,-1,2.65)
+				walks[-1].left=-5.0
+				walks[-1].right=2.41
+			1,2,3,6:
+				var before:=10.0 if turn==1 else (10.8 if turn==6 else 16.0)
+				var school_turn:=turn==2 or turn==3
+				add_walk(j-before,approach(j).translated_local(Vector3(0,0,before)),school_turn,
+					-1.0 if turn==6 else stop_line(j))
+				if school_turn:
+					add_walk(j+16,frame(j+18).translated_local(Vector3(0,0,2)),true)
+			_:
+				if j==school or j==marks[5]+7:
+					# At the school the crossing is on the far side. Only
+					# the stop bar precedes the turn lanes in the recording.
+					clear_zones.append(Vector2(stop_line(j)-.5,stop_line(j)+.5))
+					if j==school: add_walk(j+16,frame(j+16),true)
+				else:
+					add_walk(j-16,frame(j-16),absf(j-school)<100,stop_line(j))
+	# The small right exit has its own distance axis. Its crossing and
+	# stop line must not cut a gap in the through lanes.
+	school_branch=frame(school).translated_local(Vector3(3.6,0,36)).rotated_local(Vector3.UP,-.49)
+	add_side_walk(school_branch.translated_local(Vector3(0,0,-20.9)),4.76,3.4,true)
+	add_side_walk(exit_axis(fork-10.7,fork),2.76,3.1,false)
+	for s in STATION_WALKS: add_walk(s,frame(s),false)
+	for bounds in clear_zones:
+		cut_points.append(bounds.x)
+		cut_points.append(bounds.y)
+	cut_points.sort()
+
+func exit_axis(s: float,j: float) -> Transform3D:
+	var a:=spot(s-.5,exit_offset(s-.5,j))
+	var b:=spot(s+.5,exit_offset(s+.5,j))
+	return Transform3D(Basis.looking_at(a.direction_to(b)),spot(s,exit_offset(s,j)))
+
+func add_side_walk(axis: Transform3D,width: float,depth: float,yellow: bool) -> void:
+	var walk:=Walk.new()
+	# Local measure from the branch stop bar to its own crossing.
+	walk.stop=0.0
+	walk.center=depth*.5+2.4
+	walk.depth=depth
+	walk.left=-width*.5
+	walk.right=width*.5
+	walk.axis=axis
+	walk.yellow=yellow
+	side_walks.append(walk)
+
+# Reserve the entire footprint, including the ends of a dash or a rail.
+func paint_clear(s: float,half_length:=0.0) -> bool:
+	for zone in clear_zones:
+		if s+half_length>zone.x and s-half_length<zone.y: return false
+	return true
+
+func rail_clear(s: float,half_length: float) -> bool:
+	if not paint_clear(s,half_length): return false
+	var offset:=signed_distance(s)
+	return absf(offset)>13.5+half_length or crossing_only(s-offset)
+
+func school_exit(s: float) -> bool:
+	return s>school-38 and s<school+8
+
+func school_street(s: float) -> bool:
+	return s>marks[0]+6.1 and s<marks[1]-7.8
 
 func bus_lane(s: float) -> bool:
 	return (s>marks[1] and s<marks[2]) or (s>1136 and s<1800)
@@ -117,7 +227,7 @@ func right_bay(s: float) -> float:
 
 func driving_edge(s: float) -> float:
 	var j:=split_at(s)
-	if j>0 and s<j-12: return minf(5.77,outer(s)+exit_offset(s,j))
+	if j>0 and s<j-NOSE: return outer(s)+exit_offset(s,j)
 	return outer(s)
 
 func outer(s: float) -> float:

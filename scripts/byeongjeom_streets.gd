@@ -67,10 +67,10 @@ func entrance() -> void:
 		mount=route.frame(d)
 		block(Vector3(2.9,.71,0),Vector3(.11,.64,3.8),Color("#d7a327"))
 		text("어린이 보호구역",Vector3(2.82,.72,0),.38,INK,-PI/2)
-	for d in [134,157,205,591,1513]:
+	for d in [134,164,205,591,1513]:
 		mount=route.frame(d)
 		var x:=route.median(d)
-		if d<160 or d==1513:
+		if d<170 or d==1513:
 			block(Vector3(x,.15,0),Vector3(2.03,.30,15.1),CONCRETE)
 			canopy(Vector3(x,1.74,0),1.26,14.38,Color("#226e72"))
 		for i in [-6,-3,0,3,6]:
@@ -313,7 +313,7 @@ func station_street() -> void:
 	for k in 8:
 		block(Vector3(4,.026,k*1.06-3.7),Vector3(2.71,.027,.48),LINE)
 	for i in 4:
-		roadside_vehicle(Vector3(17+5*i,0,-5),PI*.5,STEEL if i%2 else INK)
+		roadside_vehicle(Vector3(21+5*i,0,-5),PI*.5,STEEL if i%2 else INK)
 	for s in [3996,4030,4058]:
 		arcade(s,-1,25,"공인중개사" if s==4058 else "창고",CHARCOAL,"",3,7.1)
 	for d in range(4120,4362,24):
@@ -336,6 +336,7 @@ func station_street() -> void:
 	# Bus exchange, railing reflectors, the teal covered walk and the stairs
 	# across the last zebra are the last four driver-visible landmarks.
 	for s in range(4277,4357,3):
+		if not city.paint_clear(s,.25): continue
 		mount=route.frame(s)
 		block(Vector3(-1.8,.71,0),Vector3(.14,1.42,.14),INK)
 		for y in [.73,1.25]: block(Vector3(-1.8,y,0),Vector3(.16,.165,.17),YELLOW)
@@ -373,8 +374,10 @@ func station_street() -> void:
 			var hue: Color=[BLUE,BRICK,Color("#335745")][(k+f+3)%3]
 			block(Vector3(0,3.87+3.56*f,8.93),Vector3(17.57,1.11,.43),hue)
 			text(["병점역 상가","노래연습장","식당"][(k+f+3)%3],Vector3(0,3.89+3.56*f,9.19),.76)
+	mount=route.frame(route.marks[6]+16)
+	for k in 9:
+		block(Vector3(-5.49+k*.911,.033,22.68),Vector3(.46,.019,3.32),LINE)
 	mount=square
-	for k in 10: block(Vector3(5.18,.033,-18.51-k*.86),Vector3(3.8,.019,.45),LINE)
 	for x in [-6,13]:
 		block(Vector3(x,5.3,-30),Vector3(.32,10.6,.34),CONCRETE)
 		block(Vector3(x,9.41,-30),Vector3(.22,.16,3.33),INK)

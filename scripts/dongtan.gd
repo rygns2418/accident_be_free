@@ -64,6 +64,9 @@ func build(stage: int) -> void:
 
 func signal_mount(j: float) -> Transform3D:
 	if j==route.marks[0]: return route.frame(5).translated_local(Vector3(-.56,-.36,-21.5))
+	if j==route.marks[2] or j==route.marks[3]:
+		return route.approach(j).translated_local(Vector3(1.48,0,6.4))
+	if j==route.school: return route.frame(j+11).translated_local(Vector3(3.6,0,0))
 	if j==route.marks[5]+7:
 		return route.frame(j+4).translated_local(Vector3(-.23,0,0))
 	if j==route.fork or j==route.bridge-62:
@@ -115,19 +118,26 @@ func barriers() -> void:
 		Art.solid(self,route.spot(10,x,2.36),Vector3(1.2,4.72,1.56))
 	var parked_bus:=Art.solid(self,route.spot(2602,3.83,1.46),Vector3(2.46,2.92,10.15))
 	parked_bus.basis=route.frame(2602).basis
+	for j in [route.fork,route.bridge-20]:
+		var nose:=Art.solid(self,route.spot(j-Route.NOSE,3.75,.45),Vector3(3.28,.89,2.8))
+		nose.basis=route.frame(j-Route.NOSE).basis
+		for k in range(-9,12,6):
+			barrier_segment(j+k,2.16,2.16,3)
 	for s in range(0,int(route.length),6):
-		if absf(route.signed_distance(s))<21 and absf(s-route.bridge)>15 and not route.has_wall(s): continue
-		var edges: Array[float]=[]
-		if s>route.marks[0] and s<route.marks[1]:
-			edges=[route.inner(s)-.31,route.outer(s)+.31]
-		if route.bus_lane(s): edges=[route.median(s)-3.6,route.median(s)+3.6]
-		if route.center_rail(s): edges.append(route.median(s))
-		if route.has_wall(s): edges.append(2.21)
-		for x in edges:
-			var a:=route.spot(s-3,x,.55)
-			var b:=route.spot(s+3,x,.55)
-			var rail:=Art.solid(self,(a+b)*.5,Vector3(.14,1.1,a.distance_to(b)+.02))
-			rail.basis=Basis.looking_at(a.direction_to(b))
+		if route.has_wall(s): barrier_segment(s,2.21,2.21,3)
+		if not route.rail_clear(s,3.01): continue
+		if route.school_street(s):
+			barrier_segment(s,route.inner(s)-.31,route.inner(s)-.31,3)
+			barrier_segment(s,route.outer(s)+.31,route.outer(s)+.31,3)
+		if route.bus_lane(s):
+			for x in [-3.6,3.6]: barrier_segment(s,route.median(s-3)+x,route.median(s+3)+x,3)
+		if route.center_rail(s): barrier_segment(s,route.median(s-3),route.median(s+3),3)
+
+func barrier_segment(s: float,x1: float,x2: float,half: float) -> void:
+	var a:=route.spot(s-half,x1,.55)
+	var b:=route.spot(s+half,x2,.55)
+	var rail:=Art.solid(self,(a+b)*.5,Vector3(.14,1.1,a.distance_to(b)+.02))
+	rail.basis=Basis.looking_at(a.direction_to(b))
 
 func add_vehicle(game,role: StringName,kind: StringName,s: float,x: float,paint: Color,pace: float,entry:=0.0) -> void:
 	var car:=Vehicle.new()
@@ -223,7 +233,8 @@ func move_traffic(game,dt: float) -> void:
 				if absf(s-route.marks[bend])<24: pace=minf(pace,5.0)
 		for j in route.lights.size():
 			if car.lane==&"exit" and route.lights[j]>=route.bridge-39: continue
-			var gap: float=(route.lights[j]-s)*sign_dir-STOP-3
+			var line:=route.lights[j]+STOP if opposite else route.stop_line(route.lights[j])
+			var gap: float=(line-s)*sign_dir-3
 			if gap>=-.25 and gap<48 and route.phase(j,game.elapsed)!=0:
 				pace=minf(pace,sqrt(7.0*maxf(0,gap)))
 		for k in vehicles.size():
