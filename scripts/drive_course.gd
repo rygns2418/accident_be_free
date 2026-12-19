@@ -101,7 +101,7 @@ func tick(game,dt: float) -> void:
 	var side:=delta.dot(route.right(distance))
 	var ahead:=route.forward(distance)
 	var near_turn:=absf(route.signed_distance(distance))<15
-	var outside:=side<route.inner(distance)+.64 or side>route.outer(distance)-.64
+	var outside:=side<route.inner(distance)+.64 or side>route.driving_edge(distance)-.64
 	var wrong_way: bool=-car.basis.z.dot(ahead)<-.05
 	if route.stop_required and distance>=route.length-.2 and delta.dot(ahead)>5:
 		game.end_route("도착 구역 통과","병점역 앞 민트색 구역 안에 정차하세요. T로 진입 직전부터 다시 운전할 수 있습니다.")
@@ -111,7 +111,7 @@ func tick(game,dt: float) -> void:
 		off_route+=dt
 	else:
 		off_route=0
-	if off_route>.85 or (outside and not near_turn and (side>route.outer(distance)+.3 or side<route.inner(distance)-.3)):
+	if off_route>.85 or (outside and not near_turn and (side>route.driving_edge(distance)+.3 or side<route.inner(distance)-.3)):
 		game.end_route("중앙선 침범" if against_flow else "경로 이탈","주행 차로를 벗어났습니다. T로 직전부터 다시 운전할 수 있습니다.")
 		return
 	if dt>0:

@@ -79,6 +79,9 @@ func median(s: float) -> float:
 func outer(_s: float) -> float:
 	return 2.15
 
+func driving_edge(s: float) -> float:
+	return outer(s)
+
 func inner(s: float) -> float:
 	return 2.0*median(s)-outer(s)
 

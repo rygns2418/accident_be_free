@@ -642,8 +642,7 @@ func update_course(car,route: DriveRoute,s: float,off_road: bool,view_name: Stri
 	if off_road: instruction="경로 이탈 주의   ·   차도로 복귀"
 	var hint:="%s    /    남은 거리  %.2f km"%[route.roads[step],left*.001]
 	if route is Route:
-		var side: float=(car.position-route.at(s)).dot(route.right(s))
-		hint="%s   /   %.2f km 남음"%[route.lane_hint(s,side),left*.001]
+		hint="%s   /   %.2f km 남음"%[route.lane_hint(s),left*.001]
 	update_drive(car.speed,view_name,instruction,hint,left,car.hazards_on,car.hazard_lit)
 	minimap.route=route
 	dash.route=route

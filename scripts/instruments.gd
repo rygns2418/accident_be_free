@@ -13,6 +13,7 @@ var lit := false
 var blink_side := 0
 var wheel := 0.0
 const Route=preload("res://scripts/drive_route.gd")
+const City=preload("res://scripts/dongtan_route.gd")
 var route: Route
 var progress:=0.0
 var car_pos:=Vector3.ZERO
@@ -140,6 +141,9 @@ func _draw() -> void:
 	# Compact in-dash route display
 	box(957,508,352,216,24,shade("#11191e"),shade("#596468"),2)
 	box(970,520,323,190,14,Color("#112027") if not night else Color("#0d191e"))
+	if route is City:
+		course_screen(ice,accent,mid)
+		return
 	var x=1065
 	for i in [0,1,2]:
 		draw_line(Vector2(979,548+i*55),Vector2(1131,548+i*55),Color("#283940"),5,true)
@@ -167,17 +171,54 @@ func _draw() -> void:
 	txt("지금" if is_turn and km==0 else str(km)+" m",1153,680,22,accent,true)
 
 
+const NAV_BOUNDS:=Rect2(982,532,144,165)
+
+func side_road(path: PackedVector3Array,origin: Vector2,axis: Vector3,width: float) -> void:
+	var line:=PackedVector2Array()
+	for point in path:
+		var delta:=point-car_pos
+		var p:=origin+Vector2(axis.dot(delta),-facing.dot(delta))*1.88
+		if NAV_BOUNDS.has_point(p): line.append(p)
+	if line.size()>1: draw_polyline(line,Color("#32464c"),width,true)
+
+func road_map(city: City,origin: Vector2,axis: Vector3) -> void:
+	for j in route.junctions:
+		if j<progress-32 or j>progress+87 or city.crossing_only(j): continue
+		if j in [city.fork,city.marks[4],city.marks[5]+7]: continue
+		var path:=PackedVector3Array()
+		var at:=city.frame(j-16).translated_local(Vector3(0,0,-17))
+		for x in range(-53,54,2):
+			path.append(at*Vector3(x,0,0))
+		side_road(path,origin,axis,8)
+		if j in [city.marks[2],city.marks[3],city.marks[6]]:
+			path.clear()
+			for z in range(0,55,2): path.append(at*Vector3(0,0,-z))
+			side_road(path,origin,axis,11)
+	for j in [city.fork,city.bridge-20]:
+		if j<progress-47 or j>progress+128: continue
+		var branch:=PackedVector3Array()
+		for k in range(-54,26,2):
+			branch.append(city.spot(j+k,city.exit_offset(j+k,j)))
+		side_road(branch,origin,axis,9)
+	if progress>city.marks[4]-108 and progress<city.school:
+		var through:=PackedVector3Array()
+		for k in range(-24,78,2):
+			var s:=progress+k
+			through.append(city.spot(s,lerpf(-3.6,-14,smoothstep(city.marks[4]-39,city.marks[4]+40,s))))
+		side_road(through,origin,axis,10)
+
 func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var points:=PackedVector2Array()
 	var origin:=Vector2(1054,657)
 	var axis:=facing.cross(Vector3.UP)
+	if route is City: road_map(route,origin,axis)
 	for i in range(-16,70):
 		var delta:=route.guidance(progress+i*1.25)-car_pos
 		var p:=origin+Vector2(axis.dot(delta),-facing.dot(delta))*1.88
-		if i>0 and not Rect2(982,532,144,165).has_point(p): break
-		if Rect2(982,532,144,165).has_point(p): points.append(p)
+		if i>0 and not NAV_BOUNDS.has_point(p): break
+		if NAV_BOUNDS.has_point(p): points.append(p)
 	if points.size()>1:
-		draw_polyline(points,Color("#33474d"),16,true)
+		draw_polyline(points,Color("#33474d"),12 if route is City else 16,true)
 		draw_polyline(points,accent,4,true)
 	draw_circle(origin,15,Color("#365a61"),true,-1,true)
 	draw_colored_polygon(PackedVector2Array([origin+Vector2(0,-10),origin+Vector2(9,9),origin+Vector2(0,5),origin+Vector2(-9,9)]),ice)
@@ -188,5 +229,6 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var parking:=route.stop_required and i==route.marks.size()-1
 	txt(symbol,1194,575,38,accent,true,true)
 	txt("정차" if parking else cue[1],1194,615,16 if str(cue[1]).length()>4 else 20,ice,true,true)
-	txt("병점역 앞" if parking else "다음 안내",1194,641,15,mid,false,true)
+	var label: String=cue[0] if route is City else "다음 안내"
+	txt("병점역 앞" if parking else label,1194,641,14 if label.length()>6 else 15,mid,false,true)
 	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

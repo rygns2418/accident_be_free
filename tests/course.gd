@@ -19,23 +19,41 @@ func run() -> void:
 	print("Route ",route.length," m, junctions ",route.marks)
 	check(route.length>4390 and route.length<4440,"4.4 km from the apartment gate to the station")
 	check(g.sound.station_course and route.lights.has(route.marks[0]) and route.stop_line(route.marks[0])>7,"gate left signal has a reachable stop line")
-	check(route.lights.size()==18 and route.lights.has(route.fork) and route.lights.has(route.school),"street footage junctions include the slip road and the school")
+	check(route.lights.size()==20 and route.lights.has(route.fork) and route.lights.has(route.school),"street footage junctions include the slip road and the school")
 	var previous:=-1.0
 	var valid:=true
 	for cue in route.prompts:
 		valid=valid and cue[0]>previous and cue[0]<route.length and g.sound.GUIDANCE.has(cue[1])
 		previous=cue[0]
-	check(valid and route.prompts.size()==21,"ordered navigation events all have synthesized cues")
+	check(valid and route.prompts.size()==10 and g.sound.GUIDANCE.size()==10,"ordered navigation events all have synthesized cues")
 	check(route.outer(323)>5 and route.outer(640)<2.3 and route.bus_lane(518),"the work lane tapers before the pedestrian bridge")
 	check(route.at(1276).y>3.1 and route.at(route.bridge).y<.1,"terrain follows the approach to the overpass")
 	check(route.instruction(route.fork-86)[3]==route.fork and route.instruction(route.school-65)[1]=="직진","screen guidance distinguishes both straight crossings")
+	var city:=route as Game.Route
+	var hints_clean:=true
+	for d in range(0,int(route.length),5):
+		var words:=city.lane_hint(d)+str(city.instruction(d))
+		for word in ["작업","주의","공사","합류","차단기","단속"]:
+			if words.contains(word): hints_clean=false
+	check(hints_clean and not g.sound.GUIDANCE.has("work") and not g.sound.GUIDANCE.has("merging"),"navigation cannot reveal road events")
+	check(city.cue_distance(4,22)<city.cue_distance(4,6) and city.cue_distance(3,22)==route.marks[2]-300,"approach lead varies, exact distance cues stay fixed")
+	check(city.split_at(city.bridge-33)>0 and city.has_wall(city.bridge+8) and city.lanes(city.bridge)==2,"right slip road opens before two marked bridge lanes")
+	check(not city.center_rail(4188) and city.center_rail(4304),"painted centerline gives way to station railing")
+	var exit_car
+	var truck
+	for vehicle in g.course.vehicles:
+		if vehicle.lane==&"exit": exit_car=vehicle
+		if vehicle.lane==&"local" and vehicle.kind==&"flatbed": truck=vehicle
+	check(exit_car and g.course.indicator(exit_car,city.bridge-83)==1 and g.course.track(exit_car,city.bridge-29)>5,"lead SUV signals and takes the branch outside the through lane")
+	check(truck and g.course.indicator(truck,city.school+232)==-1 and g.course.indicator(truck,city.length-250)==1 and g.course.track(truck,4198.5)>11,"station truck merges then clears the through lane")
+	check(city.driving_edge(city.fork-30)>5 and city.driving_edge(city.fork-10)<2.2,"slip lane is drivable up to the splitter island")
 	var old:=g.course.snapshot()
 	g.course.distance=205
 	g.course.advance_guidance(g)
 	var played: int=g.course.prompt_index
 	g.course.distance=160
 	g.course.advance_guidance(g)
-	check(played==5 and g.course.prompt_index==played,"backing up does not chatter navigation instructions")
+	check(played==3 and g.course.prompt_index==played,"backing up does not chatter navigation instructions")
 	g.course.restore_state(old)
 	check(g.course.prompt_index==0,"rewind restores the audio cue cursor")
 	check(g.driver.speed==0 and g.hud.cue.visible and g.hud.guide.visible,"start parked with navigation and controls")
@@ -83,7 +101,7 @@ func run() -> void:
 	await physics_frame
 	check(g.recorder.practice_frames.is_empty() and g.course.distance==0,"R remains a full restart")
 	route=g.course.route
-	var crossing:=route.lights[0]-g.course.STOP
+	var crossing:=route.stop_line(368.0)
 	g.driver.transform=route.frame(crossing-2.2)
 	g.course.distance=crossing-2.2
 	g.elapsed=24.0
@@ -92,7 +110,7 @@ func run() -> void:
 	check(g.course.violations==1 and g.driver.speed>26 and g.state==Game.State.DRIVING,"a red signal records the crossing without capping acceleration")
 	press_key(KEY_R)
 	await physics_frame
-	var junction:=route.lights[0]-2.1
+	var junction:=crossing+g.course.STOP-2.1
 	g.driver.transform=route.frame(junction)
 	g.course.distance=junction
 	g.elapsed=28.44
@@ -193,7 +211,9 @@ func drive() -> void:
 				goal=minf(goal,sqrt(maxf(gap,0)*5.0))
 			break
 		for n in g.course.vehicles.size():
-			if g.course.vehicles[n].lane!=&"local": continue
+			var other:=g.course.vehicles[n]
+			if not other.visible or other.lane==&"opposite": continue
+			if absf((other.position-r.at(g.course.offsets[n])).dot(r.right(g.course.offsets[n])))>2.1: continue
 			var gap: float=g.course.offsets[n]-s
 			if gap>0 and gap<48:
 				goal=minf(goal,sqrt(maxf(gap-11,0)*4.5))
