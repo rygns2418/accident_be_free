@@ -24,12 +24,21 @@ const PLACES := ["어울림 정문","동탄중앙로","금곡초교사거리","�
 const ROADS := ["단지 출구","정문 앞 생활도로","동탄중앙로","서동탄역 방면","10용사로","10용사로","떡전골로","병점역 앞"]
 const TURNS := [1,2,7,8,19,26,35,36]
 const WORK := [323,518]
+# The crossing on the far side of the coach row is 124 m before the
+# single crossing between the two bus platforms.
+const COACH_JUNCTION:=1620.0
 const SURFACE:=2581.0
+# The school crossing to the speed table measures about 54–57 m in
+# the two directions. The white crossing is 51 m beyond the table.
+const SCHOOL_TABLE:=3794.0
+const GARAGE_SIGNAL:=SCHOOL_TABLE+41.0
+const GARAGE_WALK:=GARAGE_SIGNAL+10.0
+const GARAGE_ENTRY:=GARAGE_WALK+74.0
 const PLATFORM_RADIUS:=.89
 const WALKWAY := 640.0
 # Side is relative to our direction of travel: -1 beyond the oncoming
 # bus lane, 0 down the centre line, +1 on the edge of our bus lane.
-enum BusEdge {NONE, POST, RAIL, GUARD, KERB, LOW_RAIL, PLATFORM, DRUM}
+enum BusEdge {NONE, POST, RAIL, GUARD, KERB, LOW_RAIL, PLATFORM, DRUM, STATION_RAIL}
 # [shelter centre, side, start of flare, full width from/to, end of flare]
 const BUS_BAYS := [
 	[138, 1, 117,130,145,168], [205,-1,158,189,229,265],
@@ -44,13 +53,13 @@ const BUS_ISLANDS := [[450,491],[1125,1170],[1680,1710],[2116,2142]]
 # The short white fans on the exit side are paint only.
 const BUS_TAILS := [[154,170],[539,548],[1234,1247],[1795,1811]]
 const BUS_DRUM := 2168.8
-# Independent runs visible on the centre line. No station at 1513 m.
+# Independent runs visible on the centre line. No stop by the coaches.
 const BUS_MEDIAN := [
 	[154,278,BusEdge.POST], [278,347,BusEdge.LOW_RAIL],
 	[382,531,BusEdge.LOW_RAIL], [539,677,BusEdge.LOW_RAIL],
 	[803,875,BusEdge.POST], [1010,1194,BusEdge.POST], [1229,1339,BusEdge.POST],
-	[1339,1379,BusEdge.KERB], [1414,1513,BusEdge.POST],
-	[1513,1543,BusEdge.LOW_RAIL], [1578,1755,BusEdge.POST],
+	[1339,1379,BusEdge.KERB], [1414,1553,BusEdge.POST],
+	[1553,1599,BusEdge.LOW_RAIL], [1638,1755,BusEdge.POST],
 	[1790,1874,BusEdge.POST], [1909,2051,BusEdge.POST],
 	[2070,2167,BusEdge.POST], [2205,2256,BusEdge.POST],
 	[2256,2499,BusEdge.LOW_RAIL], [2534,2573,BusEdge.POST]
@@ -63,6 +72,7 @@ class BusFixture:
 var bus_fixtures: Array[BusFixture]=[]
 
 var bridge: float
+var flyover_signal: float
 var school: float
 var fork: float
 var prompts: Array=[]
@@ -80,12 +90,15 @@ func _init() -> void:
 		marks.append(curve.get_closest_offset(Vector3(node.x,0,node.y)))
 	marks[-1]=length
 	bridge=marks[5]-46
+	# The crossing is 52 m before the span, 7 m before the slip
+	# lane begins. Its stop line and lamp use the common signal datum.
+	flyover_signal=bridge-36
 	school=marks[5]+264
 	fork=marks[4]+302
 	# The surface decision point is the nose of the divider before the bend.
 	marks[4]=SURFACE
-	lights=[166.0,368.0,552.0,marks[2],marks[3],1215.0,1400.0,1564.0,1776.0,1895.0,
-		2191.0,2520.0,3908.0,fork,bridge-62,3160.0,school,school+91,
+	lights=[166.0,368.0,552.0,marks[2],marks[3],1215.0,1400.0,COACH_JUNCTION,1776.0,1895.0,
+		2191.0,2520.0,GARAGE_SIGNAL,fork,flyover_signal,3160.0,school,school+91,
 		length-343,2076.0,marks[0]]
 	junctions=lights.duplicate()
 	junctions.append_array([marks[1],marks[6]])
@@ -111,7 +124,7 @@ func cue_distance(index: int,speed: float) -> float:
 	return cue[0]
 
 func crossing_only(j: float) -> bool:
-	return j in [166.0,552.0,2076.0,3160.0,bridge-62,school+91]
+	return j in [166.0,552.0,1776.0,2076.0,3160.0,flyover_signal,school+91]
 
 func split_at(s: float) -> float:
 	for j in [fork,bridge-20]:
@@ -156,25 +169,47 @@ func main_edge(s: float) -> float:
 		edge=lerpf(edge,median(s)-opposing_width(s),smoothstep(marks[5]+62,marks[5]+99,s))
 	return edge
 
+# The return drive stays at street level beyond the far parapet. The two
+# middle carriageways drop between the two surface streets. The approach
+# outside the visible parapets is interpolated between the camera landmarks.
+func return_edge(s: float) -> float:
+	var tunnel:=smoothstep(2828,2922,s)
+	var bridge_approach:=smoothstep(3172,flyover_signal-16,s)
+	return lerpf(-22.85,-6.04,tunnel)-8.36*bridge_approach
+
+func return_bay(s: float) -> float:
+	return LANE*(smoothstep(2643,2660,s)-smoothstep(2732,2764,s))
+
+func return_lane(s: float) -> float:
+	return return_edge(s)-1.8
+
 func main_height(s: float) -> float:
 	var fall:=5.0*(smoothstep(2648,2780,s)-smoothstep(2800,2925,s))
-	var ramp:=1.38*(smoothstep(3034,3100,s)-smoothstep(3120,3185,s))
-	return ramp-fall+3.35*smoothstep(3385,3468,s)+2.45*smoothstep(3468,3600,s)
+	return -fall+3.35*smoothstep(3385,3468,s)+2.45*smoothstep(3468,3600,s)
 
 func curb_open(s: float) -> bool:
 	return ((s>=60 and s<=72) or (s>=537 and s<=552) or (s>=596 and s<=618)
 		or (s>=879 and s<=893) or (s>=2401 and s<=2414)
-		or (s>=3960 and s<=3972) or absf(s-4125)<4 or absf(s-4195)<7.5 or absf(s-4315)<5.5)
+		or absf(s-GARAGE_ENTRY)<=6 or absf(s-4125)<4 or absf(s-4195)<7.5 or absf(s-4315)<5.5)
 
 func has_wall(s: float) -> bool:
 	return s>bridge-116 and s<marks[5]+55 and split_at(s)<0
 
+# One outbound lane continues alongside two return lanes. Near the
+# interchange, the outside return lane is a separate boarding pocket.
+func station_taper(s: float) -> float:
+	return 1.16*(smoothstep(4291,4301,s)-smoothstep(4344,4355,s))
+
+func station_access(s: float) -> bool:
+	return s>=4257 and s<4270
+
 func center_rail(s: float) -> bool:
 	if s>marks[5]-16 and s<marks[5]+24: return false
-	return (service_road(s) and s>2640 and s<stop_line(school)) or (s>school and s<length-42 and (s<length-345 or s>length-141))
+	# Station railings have measured gaps of their own in plan_bus_edges.
+	return (service_road(s) and s>2640 and s<stop_line(school)) or (s>school and s<length-345)
 
 func center_posts(s: float) -> bool:
-	return ((s>3908 and s<length-344) or (s>bridge+21 and s<3470)
+	return ((s>GARAGE_SIGNAL and s<length-344) or (s>bridge+21 and s<3470)
 		or (s>fork-90 and s<fork-18) or (s>=3109 and s<3166))
 
 func map_point(p: Vector3) -> Vector2:
@@ -203,6 +238,8 @@ class Walk:
 var walks: Array[Walk]=[]
 var school_branch: Transform3D
 var side_walks: Array[Walk]=[]
+var square_walk: Walk
+var carpark_walk: Walk
 var clear_zones: Array[Vector2]=[]
 var cut_points: Array[float]=[]
 const STATION_WALKS:=[4254.0,4324.0,4358.0]
@@ -211,6 +248,7 @@ const STATION_WALKS:=[4254.0,4324.0,4358.0]
 func stop_line(j: float) -> float:
 	if j==marks[0]: return j-7.9
 	if j==school+91: return j-9.0
+	if j==GARAGE_SIGNAL: return j-10.0
 	# 3.6 m stripes, a clear interval, then the 42 cm bar.
 	return j-(14.2 if j==marks[1] else 20.2)
 
@@ -222,6 +260,7 @@ func add_walk(s: float,axis: Transform3D,yellow: bool,stop:=-1.0,depth:=3.6) -> 
 	w.center=s
 	w.depth=depth
 	w.left=inner(s)+.17
+	if s>fork-21 and s<flyover_signal: w.left=return_edge(s)-7.17
 	w.right=outer(s)-.17
 	w.axis=axis
 	w.yellow=yellow
@@ -241,15 +280,28 @@ func plan_markings() -> void:
 				add_walk(s,approach(j).translated_local(Vector3(0,0,j-s)),true,-1,2.65)
 				walks[-1].left=-5.0
 				walks[-1].right=2.41
-			1,2,3,6:
-				var before:=10.0 if turn==1 else (10.8 if turn==6 else 16.0)
+			6:
+				# The black sedan crosses the far side of the square. The
+				# driver's left turn reaches a different, worn zebra at the gate.
+				var far:=frame(j-15).translated_local(Vector3(-1.8,0,-25.5))
+				add_side_walk(far,7.68,3.4,false,false)
+				square_walk=side_walks[-1]
+				add_walk(length-16.9,frame(length).translated_local(Vector3(0,0,16.9)),false,-1,3.0)
+				carpark_walk=walks[-1]
+				carpark_walk.left=-5.49
+				carpark_walk.right=2.34
+			1,2,3:
+				var before:=10.0 if turn==1 else 16.0
 				var school_turn:=turn==2 or turn==3
-				add_walk(j-before,approach(j).translated_local(Vector3(0,0,before)),school_turn,
-					-1.0 if turn==6 else stop_line(j))
+				add_walk(j-before,approach(j).translated_local(Vector3(0,0,before)),school_turn,stop_line(j))
 				if school_turn:
 					add_walk(j+16,frame(j+18).translated_local(Vector3(0,0,2)),true)
 			_:
-				if j==school or j==school+91:
+				if j==GARAGE_SIGNAL:
+					# In both directions the zebra borders the garage side
+					# of the junction, across the side street from our stop.
+					add_walk(GARAGE_WALK,frame(GARAGE_WALK),false,stop_line(j))
+				elif j==school or j==school+91:
 					# At the school the crossing is on the far side. Only
 					# the stop bar precedes the turn lanes in the recording.
 					clear_zones.append(Vector2(stop_line(j)-.5,stop_line(j)+.5))
@@ -258,7 +310,7 @@ func plan_markings() -> void:
 				else:
 					add_walk(j-16,frame(j-16),false,stop_line(j))
 					# A second zebra on the far side has no second stop line.
-					if j in [368.0,1215.0,1564.0,1776.0,2191.0,fork,length-343]:
+					if j in [368.0,1215.0,COACH_JUNCTION,2191.0,fork,length-343]:
 						add_walk(j+16,frame(j+16),false)
 	# The small right exit has its own distance axis. Its crossing and
 	# stop line must not cut a gap in the through lanes.
@@ -266,7 +318,7 @@ func plan_markings() -> void:
 	add_side_walk(school_branch.translated_local(Vector3(0,0,-20.9)),4.76,3.4,true)
 	add_side_walk(exit_axis(fork-10.7,fork),2.76,3.1,false)
 	for s in STATION_WALKS: add_walk(s,frame(s),false)
-	clear_zones.append(Vector2(3958.65,3972.0))
+	clear_zones.append(Vector2(GARAGE_ENTRY-7.35,GARAGE_ENTRY+6))
 	for bounds in clear_zones:
 		cut_points.append(bounds.x)
 		cut_points.append(bounds.y)
@@ -277,11 +329,11 @@ func exit_axis(s: float,j: float) -> Transform3D:
 	var b:=spot(s+.5,exit_offset(s+.5,j))
 	return Transform3D(Basis.looking_at(a.direction_to(b)),spot(s,exit_offset(s,j)))
 
-func add_side_walk(axis: Transform3D,width: float,depth: float,yellow: bool) -> void:
+func add_side_walk(axis: Transform3D,width: float,depth: float,yellow: bool,has_stop:=true) -> void:
 	var walk:=Walk.new()
 	# Local measure from the branch stop bar to its own crossing.
-	walk.stop=0.0
-	walk.center=depth*.5+2.4
+	walk.stop=0.0 if has_stop else -1.0
+	walk.center=depth*.5+2.4 if has_stop else 0.0
 	walk.depth=depth
 	walk.left=-width*.5
 	walk.right=width*.5
@@ -314,14 +366,19 @@ func zigzag(s: float,x: float,margin:=0.0) -> bool:
 
 func red_surface(s: float) -> bool:
 	return ((s>=293 and s<352) or (s>=710 and s<765) or (s>=812 and s<=965) or (s>=1167 and s<1192)
-		or (s>=1312 and s<1382) or (s>=bridge-99 and s<bridge-81)
+		or (s>=1312 and s<1382) or (s>=flyover_signal-37 and s<flyover_signal-19)
 		or (s>=school-53 and s<stop_line(school))
 		or (s>school+14.2 and s<stop_line(school+91))
-		or (s>=3756 and s<3808))
+		or (s>=3742 and s<SCHOOL_TABLE))
+
+# On the return approach the red pavement reaches the speed table.
+# The junction and both zebra crossings retain their own asphalt.
+func return_red_surface(s: float) -> bool:
+	return (s>=school+20 and s<school+84) or (s>=school+101 and s<SCHOOL_TABLE)
 
 func rumble_strip(s: float) -> bool:
 	return ((s>=1090 and s<1167) or (s>=1260 and s<1312) or (s>=3504 and s<school-53)
-		or (s>=3808 and s<3888)) and fposmod(s,13.5)<2.6
+		or (s>=SCHOOL_TABLE+7 and s<GARAGE_SIGNAL-13)) and fposmod(s,13.5)<2.6
 
 func bus_lane(s: float) -> bool:
 	return (s>marks[1] and s<675) or (s>=1010 and s<2250)
@@ -416,6 +473,17 @@ func plan_bus_edges() -> void:
 				bus_piece(BusEdge.RAIL,side,d,e,.14,1.21,side*.85)
 			d=e
 
+	# From the station, a row of flexible posts becomes steel only after
+	# the crossing. Keep the loading lane distinct from the centre line.
+	for run in [[4270,4309,0],[4320,4321.6,0],[4326.4,4355.6,0],[4300,4321.6,-1]]:
+		var start:=float(run[0])
+		var count:=ceili((run[1]-start)/2.7)
+		var pitch: float=(run[1]-start)/count
+		for k in count:
+			bus_piece(BusEdge.STATION_RAIL,run[2],start+k*pitch,start+(k+1)*pitch,.14,1.06,run[2]*.58)
+	for k in range(4327,4355,2):
+		bus_piece(BusEdge.POST,-1,k-.04,k+.04,.08,.79,-station_taper(k)*.5)
+
 func service_road(s: float) -> bool:
 	return s>=SURFACE and s<school-14
 
@@ -447,17 +515,19 @@ func median(s: float) -> float:
 		# At each left turn a short pocket opens between the blue line and
 		# the through lane. After the crossing the blue line returns to it.
 		var pocket:=smoothstep(1294,1322,s)-smoothstep(1386,1414,s)
-		pocket+=smoothstep(1462,1487,s)-smoothstep(1574,1640,s)
+		pocket+=smoothstep(1484,1510,s)-smoothstep(1638,1672,s)
 		return -5.4-2.0*bus_widen(s,1)-LANE*(pocket+smoothstep(1776,1797,s)+smoothstep(2280,2395,s))
 	if s<school: return -5.4+LANE*smoothstep(marks[5]+4,marks[5]+28,s)
 	# The extra left pocket by the public car park ends in a painted taper.
-	return -1.8-LANE*(smoothstep(3900,3917,s)-smoothstep(3957,4003,s))
+	return -1.8-LANE*(smoothstep(GARAGE_WALK+3,GARAGE_WALK+19,s)-smoothstep(GARAGE_ENTRY-9,GARAGE_ENTRY+37,s))
 
 func lanes(s: float) -> int:
 	return maxi(1,roundi((outer(s)-median(s)-2.0*bus_widen(s,1)-.34)/LANE))
 
 func inner(s: float) -> float:
 	if service_road(s): return median(s)-.65
+	if s>=4147 and s<4372:
+		return median(s)-LANE*(2.0-smoothstep(4360,4372,s))-.34-station_taper(s)
 	return super.inner(s)+2.0*(bus_widen(s,1)-bus_widen(s,-1))
 
 func instruction(s: float) -> Array:

@@ -23,7 +23,16 @@ func run() -> void:
 	check(road.traffic_point(road.vehicles[1],r.marks[6]+25).distance_to(r.at(r.length))>18,"a station lead continues straight past the car park")
 	for s in [2581.0,2760.0,3080.0]:
 		var p:=road.traffic_point(road.vehicles[oncoming],s)
-		check(p.distance_to(r.spot(s,r.main_edge(s)-10.8,r.main_height(s)))<.01,"oncoming traffic follows the main carriageway at %.0f m"%s)
+		var x: float=-24.65 if s<2800 else -7.84
+		check(p.distance_to(r.spot(s,x))<.02,"oncoming traffic remains on the return street at %.0f m"%s)
+	check(r.main_height(2760)<-4 and r.return_bay(2690)>3.5 and r.return_bay(2800)==0,"surface bus bay above the sunken through road")
+	check(is_zero_approx(r.main_height(3110)),"opposing carriageway at rail fence is level")
+	var connected:=true
+	for s in range(2518,3310):
+		var start:=road.traffic_point(road.vehicles[oncoming],s)
+		var finish:=road.traffic_point(road.vehicles[oncoming],s+1)
+		if start.distance_to(finish)>1.65: connected=false
+	check(connected,"opposing vehicles do not jump across the deck transitions")
 	check(road.indicator(road.vehicles[0],323)==1 and road.track(road.vehicles[0],372)>11,"dark sedan signals by the work truck and takes the right turn")
 	var surface:=road.vehicles.find_custom(func(car): return car.lane==&"surface")
 	var ramp:=r.marks[5]+46
@@ -133,18 +142,18 @@ func check_left_pocket() -> void:
 	var fits:=true
 	for n in range(first,first+3):
 		var s:=road.offsets[n]
-		fits=fits and s>=1487 and s<1541 and car.track-road.route.bus_edge_x(s,1)>1.5
+		fits=fits and s>=1510 and s<1597 and car.track-road.route.bus_edge_x(s,1)>1.5
 	check(fits and road.route.bus_edge_x(1430,1)>-3.6,"left traffic starts inside the second pocket, beyond the gap occupied by the bus lane")
-	for i in 240: advance(1366+i*.49,57.5+i*.05,.05)
+	for i in 240: advance(1422+i*.49,57.5+i*.05,.05)
 	var gap:=road.offsets[first]-road.offsets[first+2]
-	check(car.braking and absf(road.offsets[first]-road.route.stop_line(1564)+2.85)<.05 and gap>12.6 and gap<14.2,"three cars queue behind the stop line in the left pocket")
-	for i in 11: advance(1484,70+i*.05,.05)
+	check(car.braking and absf(road.offsets[first]-road.route.stop_line(1620)+2.85)<.05 and gap>12.6 and gap<14.2,"three cars queue behind the stop line in the left pocket")
+	for i in 11: advance(1540,70+i*.05,.05)
 	check(car.speed>0 and road.vehicles[first+2].speed==0,"the pocket releases in order on green")
 	var smooth:=true
-	for s in range(1554,1600):
+	for s in range(1610,1656):
 		var step:=road.traffic_point(car,s).distance_to(road.traffic_point(car,s+1))
 		smooth=smooth and step>.92 and step<1.08
-	check(smooth and road.track(car,1599)<-38,"a metre of turning travel remains a metre along the arc and the cross street")
+	check(smooth and road.track(car,1655)<-38,"a metre of turning travel remains a metre along the arc and the cross street")
 
 func check_corridors() -> void:
 	var r:=road.route
@@ -157,7 +166,7 @@ func check_corridors() -> void:
 	var paths: Array=[
 		[&"district",181,404],[&"adjacent",70,r.marks[3]+63],[&"inner",175,r.marks[2]+63],
 		[&"school_turn",1028,1251],[&"passing",1008,1436],
-		[&"left",1502,1600],[&"shuttle",1354,1355],[&"surface",1830,r.marks[5]+68],
+		[&"left",1558,1656],[&"shuttle",1354,1355],[&"surface",1830,r.marks[5]+68],
 		[&"slip",2406,r.fork+12],[&"exit",r.bridge-108,r.bridge-8],
 		[&"kerb",r.school-101,r.marks[6]+57],[&"opposite",70,3466],
 		[&"opposite",r.school-3,r.marks[6]+57],[&"local",r.school+167,4199],

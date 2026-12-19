@@ -69,7 +69,7 @@ func signal_mount(j: float) -> Transform3D:
 	if j==route.school: return route.frame(j+11).translated_local(Vector3(3.6,0,0))
 	if j==route.school+91: return route.frame(j+10).translated_local(Vector3(3.6,0,0))
 	# Keep masts on the far sidewalk, outside the transverse roadway.
-	var s:=j+(5.0 if route.crossing_only(j) else 11.0)
+	var s:=j+(-11.0 if route.crossing_only(j) else 11.0)
 	return route.frame(s).translated_local(Vector3(route.driving_edge(s)-2.14,0,0))
 
 func refresh_lights(t: float) -> void:
@@ -204,9 +204,9 @@ func populate(game) -> void:
 		add_vehicle(game,&"adjacent",&"suv" if i%3==0 else &"sedan",s,-3.6,paint,12.8+i%4*.8,71)
 	# Two short left pockets are separated by the bus lane. The observed
 	# queue is in the second one, abreast of the parked coaches.
-	for s in [1538,1520,1502]:
-		var paint:=DARK if s==1538 else (WHITE if s==1520 else Color("#a3a7a9"))
-		add_vehicle(game,&"left",&"sedan",s,-3.6,paint,8.5,1366)
+	for i in 3:
+		var paint: Color=[DARK,WHITE,Color("#a3a7a9")][i]
+		add_vehicle(game,&"left",&"sedan",Route.COACH_JUNCTION-26-18*i,-3.6,paint,8.5,Route.COACH_JUNCTION-198)
 	# A second queue beside the bus road continues straight at Geumgok.
 	for s in [175,203,238,274,301]:
 		add_vehicle(game,&"inner",&"suv" if s==203 else &"sedan",s,-7.2,WHITE if s%2 else DARK,12.4+s%3,71)
@@ -240,7 +240,7 @@ func indicator(car: Vehicle,s: float) -> int:
 	if car.lane==&"passing":
 		if s>1356: return 1
 		if s>1240 and s<1321: return -1
-	if car.lane==&"left" and s>1504: return -1
+	if car.lane==&"left" and s>Route.COACH_JUNCTION-60: return -1
 	if car.lane==&"exit" and s>route.bridge-111: return 1
 	if car.lane==&"kerb" and s>3950 and s<4030: return -1
 	if car.lane==&"surface" and s>route.marks[5]-48: return -1
@@ -261,7 +261,7 @@ func turn_start(lane: StringName) -> float:
 		&"district": return 368-12
 		&"school_turn": return 1215-12
 		&"passing": return 1400-12
-		&"left": return 1564-9
+		&"left": return Route.COACH_JUNCTION-9
 	return INF
 
 func turn_x(s: float,lane: StringName) -> float:
@@ -286,8 +286,9 @@ func track(car: Vehicle,s: float) -> float:
 	if car.lane==&"opposite":
 		s=clampf(s,route.marks[1]+18,route.marks[6]-18)
 		if car.cruise==0: return route.median(s)+car.track
+		if s>=Route.SURFACE and s<=route.flyover_signal: return route.return_lane(s)+car.track
 		if route.service_road(s): return route.main_edge(s)-10.8+car.track
-		if s>2520 and s<Route.SURFACE: return lerpf(route.median(s)-1.93,-16.2,smoothstep(2520,Route.SURFACE,s))
+		if s>2520 and s<Route.SURFACE: return lerpf(route.median(s)-1.93,route.return_lane(Route.SURFACE),smoothstep(2520,Route.SURFACE,s))
 		var center:=route.median(s)
 		for j in [route.marks[2],route.marks[3]]:
 			if absf(s-j)<17: center=lerpf(route.median(j-18),route.median(j+18),smoothstep(j-17,j+17,s))
@@ -315,7 +316,7 @@ func traffic_point(car: Vehicle,s: float) -> Vector3:
 		return route.approach(route.marks[2])*Vector3(x,0,route.marks[2]-s)
 	if car.lane==&"surface" and s>route.marks[5]+9:
 		return route.spot(s,x,route.ramp_height(s))
-	if car.lane==&"opposite" and car.cruise>0 and route.service_road(s):
+	if car.lane==&"opposite" and car.cruise>0 and route.service_road(s) and s>route.flyover_signal:
 		return route.spot(s,x,route.main_height(s))
 	return route.spot(s,x)
 
@@ -349,10 +350,10 @@ func turn_clearance(car: Vehicle,s: float) -> float:
 		incoming=&"adjacent"
 		line=s-route.marks[3]-10
 		target=route.marks[3]+6
-	elif car.lane==&"left" and s<=1558 and s>1535:
+	elif car.lane==&"left" and s<=Route.COACH_JUNCTION-6 and s>Route.COACH_JUNCTION-29:
 		incoming=&"opposite"
-		line=1558-s
-		target=1566
+		line=Route.COACH_JUNCTION-6-s
+		target=Route.COACH_JUNCTION+2
 	else:
 		return INF
 	for k in vehicles.size():
@@ -407,7 +408,7 @@ func move_traffic(game,dt: float) -> void:
 		if car.lane==&"slip" and s>=route.fork+12: active=false
 		if car.lane==&"exit" and s>=route.bridge-8: active=false
 		if car.lane==&"surface" and s>route.marks[5]+68: active=false
-		if car.lane==&"left" and s>=1600: active=false
+		if car.lane==&"left" and s>=Route.COACH_JUNCTION+36: active=false
 		if car.lane==&"local" and car.kind==&"flatbed" and s>4199: active=false
 		if car.lane==&"adjacent" and s>route.marks[3]+63: active=false
 		if not active:
@@ -430,18 +431,20 @@ func move_traffic(game,dt: float) -> void:
 		if car.lane==&"kerb" and s>route.school: pace=9.0
 		if car.lane==&"slip" and s>route.fork-54: pace=6.8
 		if car.lane==&"district" and s>328: pace=5.3
-		if car.lane==&"left" and s>1525: pace=4.4
+		if car.lane==&"left" and s>Route.COACH_JUNCTION-39: pace=4.4
 		if (car.lane==&"school_turn" and s>1182) or (car.lane==&"passing" and s>1367): pace=5.4
 		for bend in [2,3]:
 			if absf(s-route.marks[bend])<31: pace=minf(pace,6.0 if car.lane==&"adjacent" else 5.0)
 		var clearance:=turn_clearance(car,s)
 		pace=minf(pace,sqrt(6.0*clearance))
-		# The sunken main road runs under the surface junctions.
-		if not (opposite and route.service_road(s)):
+		# The recorded return lanes serve the street-level crossings.
+		if not (opposite and route.service_road(s) and s>route.bridge+30):
 			for j in route.lights.size():
 				var light:=route.lights[j]
-				if car.lane==&"exit" and light>=route.bridge-39: continue
+				if car.lane==&"exit" and light>route.flyover_signal: continue
 				var line:=light+STOP if opposite else route.stop_line(light)
+				# Both directions use the same zebra by the overpass.
+				if opposite and light==route.flyover_signal: line=light-11.8
 				var gap: float=(line-s)*dir-2.85
 				if gap>=-.25 and gap<48 and route.phase(j,game.elapsed)!=0:
 					clearance=minf(clearance,maxf(0,gap))

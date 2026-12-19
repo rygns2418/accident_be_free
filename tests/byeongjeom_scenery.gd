@@ -5,12 +5,13 @@ const Drive=preload("res://scripts/dongtan.gd")
 const District=preload("res://scripts/byeongjeom_streets.gd")
 class Survey extends District:
 	var visitor: Callable
-	var stripes: Array[Transform3D]=[]
+	var stripes: Dictionary={}
 	var bars: Array[Transform3D]=[]
 	var road_marks: Array[Transform3D]=[]
 	var arrows: Array[Transform3D]=[]
 	var defects: Array[String]=[]
-	var laying_walk:=false
+	var laying_walk: City.Walk
+	var worn_stripes:=0
 	var bus_blocks: Dictionary={}
 	var checking_fleet:=false
 
@@ -20,9 +21,10 @@ class Survey extends District:
 		checking_fleet=false
 
 	func zebra(w: City.Walk) -> void:
-		laying_walk=true
+		laying_walk=w
+		stripes[w]=[]
 		super.zebra(w)
-		laying_walk=false
+		laying_walk=null
 
 	func block(p: Vector3,size: Vector3,tint: Color,yaw:=0.0,rounded:=false) -> void:
 		super.block(p,size,tint,yaw,rounded)
@@ -32,10 +34,12 @@ class Survey extends District:
 			if is_equal_approx(size.x,BUS_WIDTH) and size.z>7:
 				var s:=route.curve.get_closest_offset(world_pos)
 				bus_blocks[roundi(s)]=[world_pos,mount.basis.z]
-		if size.y>.04 or rounded or (tint!=LINE and tint!=YELLOW and tint!=Color("#f6be4d")): return
+		if size.y>.04 or rounded: return
+		if laying_walk and tint!=LINE and tint!=Color("#f6be4d"): worn_stripes+=1
+		if not laying_walk and tint!=LINE and tint!=YELLOW and tint!=Color("#f6be4d"): return
 		var tr:=mount*Transform3D(Basis(Vector3.UP,yaw).scaled_local(size),p)
 		if size.x>2 and is_equal_approx(size.z,.42): bars.append(tr)
-		elif laying_walk: stripes.append(tr)
+		elif laying_walk: stripes[laying_walk].append(tr)
 		elif minf(size.x,size.z)<.4: road_marks.append(tr)
 
 	func lane_arrow(x: float,turn: int) -> void:
@@ -62,12 +66,13 @@ class Survey extends District:
 		for w in city.walks+city.side_walks:
 			var walk: City.Walk=w
 			var inv:=walk.axis.affine_inverse()
+			# A perpendicular crossing may lie on the same transverse
+			# plane. Validate ownership first, then check other footprints.
 			var count:=0
-			for stripe in stripes:
+			for stripe: Transform3D in stripes.get(walk,[]):
 				var tr:=inv*stripe
-				if absf(tr.origin.z)>2.0 or absf(tr.origin.x)>40: continue
 				count+=1
-				if absf(tr.basis.z.x)>.02 or tr.origin.x<walk.left or tr.origin.x>walk.right:
+				if absf(tr.origin.z)>.05 or absf(tr.basis.z.x)>.02 or tr.origin.x<walk.left or tr.origin.x>walk.right:
 					defects.append("Skewed or misplaced zebra at %.1f m"%walk.center)
 			var width:=walk.right-walk.left
 			if count==0 or width/count<.85 or width/count>1.09:
@@ -75,12 +80,30 @@ class Survey extends District:
 			if walk.stop>=0:
 				if walk.center-walk.depth*.5-walk.stop-.21<2:
 					defects.append("Stop bar too close at %.1f m"%walk.center)
+				# The main stop line follows the approach tangent. A bend
+				# can rotate the roadway before a far-side crossing.
+				var stop_axis:=walk.axis.translated_local(Vector3(0,0,walk.center-walk.stop))
+				var expected_width:=width
+				if walk in city.walks:
+					var left:=city.median(walk.stop)+.15
+					var right:=city.outer(walk.stop)-.23
+					stop_axis=city.frame(walk.stop).translated_local(Vector3((left+right)*.5,0,0))
+					expected_width=right-left
 				var found:=false
 				for bar in bars:
-					var local:=inv*bar
-					if absf(local.origin.z-(walk.center-walk.stop))<.12 and absf(local.origin.x)<18:
+					var local:=stop_axis.affine_inverse()*bar
+					if absf(local.origin.z)<.12 and absf(local.origin.x)<.12 and absf(local.basis.x.z)<.02 and absf(local.basis.x.length()-expected_width)<.02:
 						found=true
 				if not found: defects.append("Missing stop bar at %.1f m"%walk.center)
+			for other in stripes:
+				if other==walk or other.axis.origin.distance_squared_to(walk.axis.origin)>40*40: continue
+				for stripe: Transform3D in stripes[other]:
+					var tr:=inv*stripe
+					var dx:=(absf(tr.basis.z.x)+absf(tr.basis.x.x))*.5
+					var dz:=(absf(tr.basis.z.z)+absf(tr.basis.x.z))*.5
+					if absf(tr.origin.z)>=walk.depth*.5+dz: continue
+					if tr.origin.x+dx<=walk.left or tr.origin.x-dx>=walk.right: continue
+					defects.append("Two zebras overlap near %.1f m"%walk.center)
 			for stroke in road_marks:
 				if stroke.origin.distance_squared_to(walk.axis.origin)>40*40: continue
 				var local:=inv*stroke
@@ -103,6 +126,31 @@ class Survey extends District:
 				if absf(s-j)<3.5 and absf(x+1.8)<.17: boundary=true
 			if index in [2,3] and not boundary:
 				defects.append("Missing outside lane boundary at %.1f m"%j)
+
+	func inspect_square() -> void:
+		var turn:=city.marks[6]
+		var far:=city.square_walk
+		var entry:=city.carpark_walk
+		var straight:=city.approach(turn).affine_inverse()*far.axis
+		var gate:=city.frame(city.length).affine_inverse()*entry.axis
+		if not city.paint_clear(turn-10.8,2) or straight.origin.z> -8.0 or straight.basis.z.z<.99:
+			defects.append("A zebra blocks the approach instead of crossing the far street")
+		if gate.basis.z.z<.99 or absf(gate.origin.x)>.1 or gate.origin.z<15.1 or gate.origin.z>18.7 or worn_stripes!=8:
+			defects.append("Missing worn crossing across the parking entrance")
+		if far.stop>=0 or entry.stop>=0:
+			defects.append("Incorrect stop bar at the station")
+		for bar in bars:
+			for walk in [far,entry]:
+				var local: Vector3=walk.axis.affine_inverse()*bar.origin
+				if absf(local.x)<4 and absf(local.z)<6: defects.append("Station zebra generated a stop bar")
+		var people:=walkers.filter(func(info): return info[2]==turn)
+		if people.size()!=2: defects.append("Missing pedestrians across the far street")
+		for person in people:
+			for step in [0,4,9]:
+				animate(step,turn)
+				var p: Vector3=far.axis.affine_inverse()*person[0].position
+				if absf(p.z)>.05 or (step==4 and absf(p.x)>1.2):
+					defects.append("Station pedestrians left the far crossing")
 
 	func inspect_walkers() -> void:
 		# Both pedestrians must traverse the entire side road. Measure actual
@@ -188,6 +236,9 @@ func _initialize() -> void:
 	for i in range(0,int(route.length*2)):
 		var s:=i*.5
 		sample_lane(s,0)
+		if s>=Route.SURFACE and s<route.flyover_signal:
+			for x in [route.return_lane(s),route.return_lane(s)-3.6]:
+				sample_lane(s,x)
 		var bus:=route.bus_lane(s)
 		var left:=route.median(s)+(3.6 if bus else 0.0)
 		for lane in [-3,-2,-1,1]:
@@ -209,6 +260,7 @@ func _initialize() -> void:
 	scene.inspect_paint()
 	scene.inspect_buses()
 	scene.inspect_walkers()
+	scene.inspect_square()
 	if scene.defects.is_empty(): print("PASS crossing footprints, stop line spacing, turn guides, unique arrows, pedestrians and bus orientations")
 	else:
 		for defect in scene.defects.slice(0,16): push_error(defect)

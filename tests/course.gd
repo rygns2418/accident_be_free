@@ -49,14 +49,22 @@ func run() -> void:
 		for word in ["작업","주의","공사","합류","차단기","단속"]:
 			if words.contains(word): hints_clean=false
 	check(hints_clean and not g.sound.GUIDANCE.has("work") and not g.sound.GUIDANCE.has("merging"),"navigation cannot reveal road events")
-	check(not city.lights.has(city.marks[4]) and city.lights.has(3908.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled ramp")
+	check(not city.lights.has(city.marks[4]) and city.lights.has(3835.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled ramp")
 	check(city.instruction(city.bridge-70)[2]=="↑" and city.lane_hint(city.bridge-70)=="우측 차로에서 직진" and city.lane_hint(city.bridge-5)=="파란색 유도선","keep the through lane before following the blue line under the flyover")
-	check(city.split_at(city.bridge-62)<0 and city.island(city.bridge-20)>city.bridge-25 and city.lanes(3100)==2,"two lanes stay open to the flyover crossing before the right fork")
+	check(city.split_at(city.flyover_signal-16)<0 and city.island(city.bridge-20)>city.bridge-25 and city.lanes(3100)==2,"two lanes stay open to the flyover crossing before the right fork")
 	check(city.marks[4]==city.SURFACE and city.instruction(2550)[3]==city.SURFACE and city.instruction(2586)[3]==city.fork and city.prompts[6][0]==city.SURFACE-182,"the spoken cue, HUD and divided roadway use the same decision point")
-	check(city.lanes(3435)==1 and city.lanes(3515)==2 and city.lanes(3928)==3 and city.lanes(4012)==2,"station branch, school approach and car park pocket lane counts")
+	check(city.lanes(3435)==1 and city.lanes(3515)==2 and city.lanes(3881)==3 and city.lanes(4012)==2,"station branch, school approach and car park pocket lane counts")
 	check(city.cue_distance(4,22)<city.cue_distance(4,6) and city.cue_distance(3,22)==route.marks[2]-300,"approach lead varies, exact distance cues stay fixed")
 	check(city.split_at(city.bridge-33)>0 and city.has_wall(city.bridge+8) and city.lanes(city.bridge)==2,"right slip road opens before two marked bridge lanes")
-	check(not city.center_rail(4188) and city.center_rail(4304),"painted centerline gives way to station railing")
+	# Beside the interchange the same fixture drives the mesh and collision,
+	# with measured breaks rather than the repeating roadside fence.
+	for s in [4188,4304,4315,4334]:
+		var p:=city.spot(s,city.median(s))
+		var metal:=city.bus_fixtures.any(func(piece):
+			if piece.kind!=city.BusEdge.STATION_RAIL or piece.side!=0: return false
+			var offset: Vector3=piece.axis.affine_inverse()*p
+			return absf(offset.z)<=piece.size.z*.5 and absf(offset.x)<.1)
+		check(not city.center_rail(s) and metal==(s in [4304,4334]),"station median follows the rail and access gaps at %d m"%s)
 	var exit_car
 	var truck
 	for vehicle in g.course.vehicles:
