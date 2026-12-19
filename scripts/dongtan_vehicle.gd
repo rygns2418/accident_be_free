@@ -12,8 +12,8 @@ func build_body(paint: Color) -> void:
 		super.build_body(paint)
 	if lane==&"parked" and track>0:
 		work_gear(paint)
-	if lane not in [&"local",&"parked",&"exit"]: return
-	if lane==&"local" and kind==&"sedan":
+	if lane==&"opposite": return
+	if lane==&"district":
 		lamps.append(Art.box(self,Vector3(0,.748,2.08),Vector3(.85,.03,.011),STOP_LIGHT))
 	for side in [-1,1]:
 		var p:=Vector3(.62*side,.708,2.09)

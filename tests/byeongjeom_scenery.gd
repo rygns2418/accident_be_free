@@ -110,13 +110,30 @@ func scan(tr: Transform3D,kind: String) -> void:
 				if absf(delta.x)>size+R or absf(delta.z)>size+R: continue
 				if absf(delta.dot(tr.basis.x.normalized()))>half.x+R: continue
 				if absf(delta.dot(tr.basis.z.normalized()))>half.z+R: continue
-				hits.get_or_add(kind+str(half.snapped(Vector3.ONE*.005)),[]).append(roundi(data[1]))
+				hits.get_or_add(kind+str(half.snapped(Vector3.ONE*.005)),[]).append("%.1fm x=%.1f"%[data[1],data[2]])
 				return
+
+func sample_lane(s: float,x: float) -> void:
+	var p:=route.spot(s,x,.91)
+	test_points.get_or_add(Vector2i(floori(p.x/10),floori(p.z/10)),[]).append([p,s,x])
 
 func _initialize() -> void:
 	for i in range(0,int(route.length*2)):
-		var p:=route.at(i*.5)+Vector3.UP*.91
-		test_points.get_or_add(Vector2i(floori(p.x/10),floori(p.z/10)),[]).append([p,i*.5])
+		var s:=i*.5
+		sample_lane(s,0)
+		var bus:=route.bus_lane(s) or (s>1021 and s<1136)
+		var left:=route.median(s)+(3.6 if bus else 0.0)
+		for lane in [-3,-2,-1,1]:
+			var x: float=lane*Route.LANE
+			if x-left<1.56 or route.outer(s)-x<1.56: continue
+			# The far right lane is intentionally occupied at the works
+			# and the sheltered stop. Sweep both shoulders beyond them.
+			if lane==1 and (absf(s-323)<13 or absf(s-518)<13 or absf(s-2602)<8): continue
+			if lane<0 and s>=route.marks[5]-13 and s<=route.marks[5]+28: continue
+			sample_lane(s,x)
+		var split:=route.split_at(s)
+		if split>0:
+			sample_lane(s,route.exit_offset(s,split))
 	var g:=Drive.new()
 	root.add_child(g)
 	var scene:=Survey.new()
@@ -133,6 +150,6 @@ func _initialize() -> void:
 		scan(g.signal_mount(j).translated_local(Vector3(2.84,2.91,0)).scaled_local(Vector3(.18,5.82,.18)),"pole")
 	for key in hits:
 		print(key,": ",hits[key].slice(0,10))
-	if hits.is_empty(): print("PASS gate, branches, crossing signals and station have a clear driving corridor")
+	if hits.is_empty(): print("PASS through and adjacent lanes, exit branches, gate and station have clear vehicle corridors")
 	else: push_error("Scenery intersects the route")
 	quit(int(not hits.is_empty() or not scene.defects.is_empty()))

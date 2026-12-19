@@ -24,6 +24,9 @@ const PLACES := ["어울림 정문","동탄중앙로","금곡초교사거리","�
 const ROADS := ["단지 출구","정문 앞 생활도로","동탄중앙로","서동탄역 방면","10용사로","10용사로","떡전골로","병점역 앞"]
 const TURNS := [1,2,7,8,19,26,35,36]
 const WORK := [323,518]
+const SURFACE:=2581.0
+const PLATFORM_RADIUS:=.89
+const BUS_OFFSET:=2.27
 const WALKWAY := 640.0
 var bridge: float
 var school: float
@@ -46,8 +49,10 @@ func _init() -> void:
 	bridge=marks[5]-46
 	school=marks[5]+264
 	fork=marks[4]+302
+	# The surface decision point is the nose of the divider before the bend.
+	marks[4]=SURFACE
 	lights=[166.0,368.0,552.0,marks[2],marks[3],1215.0,1400.0,1564.0,1776.0,1895.0,
-		2191.0,2520.0,marks[4],fork,bridge-62,marks[5]+7,school,school+91,
+		2191.0,2520.0,3908.0,fork,bridge-62,3160.0,school,school+91,
 		length-343,marks[0]]
 	junctions=lights.duplicate()
 	junctions.append_array([marks[1],marks[6]])
@@ -72,24 +77,65 @@ func cue_distance(index: int,speed: float) -> float:
 	return cue[0]
 
 func crossing_only(j: float) -> bool:
-	return j in [166.0,552.0,bridge-62,school+91]
+	return j in [166.0,552.0,3160.0,bridge-62,school+91]
 
 func split_at(s: float) -> float:
 	for j in [fork,bridge-20]:
-		if s>j-63 and s<j+12: return j
+		if s>split_start(j) and s<j+12: return j
 	return -1.0
 
-# Distance from the recommended lane centre to the departing right lane.
-# Kept in one place for paint, asphalt, the navigation inset and traffic.
+func split_start(j: float) -> float:
+	return j-(63.0 if j==fork else 25.0)
+
+func island_width(j: float) -> float:
+	return 3.28 if j==fork else 1.4
+
+func island(j: float) -> float:
+	return j-(12.0 if j==fork else 2.0)
+
+# The early right turn is a distinct slip lane. At the flyover two
+# lanes reach a crossing first. Only then does the right lane fork.
 func exit_offset(s: float,j: float) -> float:
+	if j!=fork:
+		var t:=maxf(0,s-split_start(j))
+		return .011*t*t
 	var d:=maxf(0,s-j+26)
 	return LANE*smoothstep(j-63,j-27,s)+d*(.36+.008*d)
+
+# Road deck next to the local road. The wall and moving traffic use
+# this same profile. The opposing pocket is only visible at the ramp.
+func opposing_width(s: float) -> float:
+	return 7.2*(smoothstep(bridge+54,bridge+81,s)-smoothstep(3445,3493,s))
+
+func ramp_offset(s: float) -> float:
+	return -3.6-13.2*smoothstep(marks[5]-14,marks[5]+61,s)
+
+func ramp_height(s: float) -> float:
+	var rise:=3.35*smoothstep(marks[5]+9,marks[5]+75,s)
+	return lerpf(rise,main_height(s),smoothstep(3440,3496,s))
+
+func main_edge(s: float) -> float:
+	var edge:=-5.4 if s<SURFACE else median(s)-opposing_width(s)-7.2*smoothstep(3546,3610,s)
+	# Leave space between the ramp and the return lanes at its mouth.
+	if s>marks[5]-17 and s<marks[5]+99:
+		edge=minf(edge,ramp_offset(s)-1.79)
+		edge=lerpf(edge,median(s)-opposing_width(s),smoothstep(marks[5]+62,marks[5]+99,s))
+	return edge
+
+func main_height(s: float) -> float:
+	var fall:=5.0*(smoothstep(2648,2780,s)-smoothstep(2800,2925,s))
+	var ramp:=1.38*(smoothstep(3034,3100,s)-smoothstep(3120,3185,s))
+	return ramp-fall+3.35*smoothstep(3385,3468,s)+2.45*smoothstep(3468,3600,s)
+
+func curb_open(s: float) -> bool:
+	return (s>=537 and s<=552) or (s>=596 and s<=618) or (s>=3960 and s<=3972) or absf(s-4195)<7.5
 
 func has_wall(s: float) -> bool:
 	return s>bridge-116 and s<marks[5]+55 and split_at(s)<0
 
 func center_rail(s: float) -> bool:
-	return service_road(s) or (s>school and s<length-42 and (s<length-345 or s>length-141))
+	if s>marks[5]-16 and s<marks[5]+24: return false
+	return (service_road(s) and s>2640.0) or (s>school and s<length-42 and (s<length-345 or s>length-141))
 
 func map_point(p: Vector3) -> Vector2:
 	return Vector2(230,23)-Vector2(p.x,p.z).rotated(.18)*.068
@@ -119,12 +165,12 @@ var school_branch: Transform3D
 var side_walks: Array[Walk]=[]
 var clear_zones: Array[Vector2]=[]
 var cut_points: Array[float]=[]
-const STATION_WALKS:=[3892.0,4131.0,4254.0,4324.0,4358.0]
-const NOSE:=12.0
+const STATION_WALKS:=[4131.0,4254.0,4324.0,4358.0]
+
 
 func stop_line(j: float) -> float:
 	if j==marks[0]: return j-7.9
-	if j==marks[5]+7: return j-19.0
+	if j==school+91: return j-9.0
 	# 3.6 m stripes, a clear interval, then the 42 cm bar.
 	return j-(14.2 if j==marks[1] else 20.2)
 
@@ -163,19 +209,21 @@ func plan_markings() -> void:
 				if school_turn:
 					add_walk(j+16,frame(j+18).translated_local(Vector3(0,0,2)),true)
 			_:
-				if j==school or j==marks[5]+7:
+				if j==school or j==school+91:
 					# At the school the crossing is on the far side. Only
 					# the stop bar precedes the turn lanes in the recording.
 					clear_zones.append(Vector2(stop_line(j)-.5,stop_line(j)+.5))
-					if j==school: add_walk(j+16,frame(j+16),true)
+					var s: float=j+(16.0 if j==school else 7.0)
+					add_walk(s,frame(s),true)
 				else:
-					add_walk(j-16,frame(j-16),absf(j-school)<100,stop_line(j))
+					add_walk(j-16,frame(j-16),false,stop_line(j))
 	# The small right exit has its own distance axis. Its crossing and
 	# stop line must not cut a gap in the through lanes.
 	school_branch=frame(school).translated_local(Vector3(3.6,0,36)).rotated_local(Vector3.UP,-.49)
 	add_side_walk(school_branch.translated_local(Vector3(0,0,-20.9)),4.76,3.4,true)
 	add_side_walk(exit_axis(fork-10.7,fork),2.76,3.1,false)
 	for s in STATION_WALKS: add_walk(s,frame(s),false)
+	clear_zones.append(Vector2(3958.65,3972.0))
 	for bounds in clear_zones:
 		cut_points.append(bounds.x)
 		cut_points.append(bounds.y)
@@ -215,19 +263,41 @@ func school_exit(s: float) -> bool:
 func school_street(s: float) -> bool:
 	return s>marks[0]+6.1 and s<marks[1]-7.8
 
+# Where the footage shows the two inner lanes of Dongtanjungang-ro
+# zigzagging, their usual dashed paint stops for the entire pattern.
+func zigzag(s: float,x: float,margin:=0.0) -> bool:
+	if s>=128-margin and s<=145+margin: return absf(x+1.8)<.1 or absf(x+5.4)<.1
+	return absf(x-1.8)<.1 and ((s>school+20-margin and s<school+43+margin) or (s>school+67-margin and s<school+82+margin))
+
+func red_surface(s: float) -> bool:
+	return ((s>=293 and s<352) or (s>=812 and s<=965) or (s>=1141 and s<1192)
+		or (s>=1312 and s<1382) or (s>=bridge-99 and s<bridge-81)
+		or (s>=school-53 and s<stop_line(school))
+		or (s>school+14.2 and s<stop_line(school+91))
+		or (s>=3756 and s<3808))
+
+func rumble_strip(s: float) -> bool:
+	return ((s>=1090 and s<1141) or (s>=1260 and s<1312) or (s>=3504 and s<school-53)
+		or (s>=3808 and s<3888)) and fposmod(s,13.5)<2.6
+
 func bus_lane(s: float) -> bool:
 	return (s>marks[1] and s<marks[2]) or (s>1136 and s<1800)
 
 func service_road(s: float) -> bool:
-	return s>marks[4] and s<school-14
+	return s>=SURFACE and s<school-14
 
 func right_bay(s: float) -> float:
-	# The works occupy the kerb lane. Later the bus bay opens on the right.
-	return smoothstep(153,201,s)-smoothstep(569,638,s) + smoothstep(1230,1300,s)-smoothstep(2130,2230,s) + smoothstep(marks[4]-110,marks[4]-66,s)-smoothstep(marks[4]+8,marks[4]+63,s) + smoothstep(marks[5]+62,marks[5]+127,s)-smoothstep(length-345,length-251,s)
+	if s<marks[3]:
+		return smoothstep(174,217,s)-smoothstep(552,594,s)
+	if s<2640:
+		return (smoothstep(1009,1048,s)-smoothstep(1785,1840,s)
+			+smoothstep(1980,2038,s)-smoothstep(2130,2230,s)
+			+smoothstep(2528,2574,s)-smoothstep(2612,2640,s))
+	return smoothstep(3472,3508,s)-smoothstep(length-345,length-251,s)
 
 func driving_edge(s: float) -> float:
 	var j:=split_at(s)
-	if j>0 and s<j-NOSE: return outer(s)+exit_offset(s,j)
+	if j>0 and s<island(j): return outer(s)+exit_offset(s,j)
 	return outer(s)
 
 func outer(s: float) -> float:
@@ -236,13 +306,14 @@ func outer(s: float) -> float:
 
 func median(s: float) -> float:
 	if s<marks[1] or s>=marks[6]: return -1.8
-	if s<marks[2]: return -12.6+LANE*right_bay(s)
+	if s<marks[2]: return -12.6
 	if s<marks[3]: return -9.0
-	if s<marks[4]:
-		var extra:=smoothstep(1050,1120,s)+smoothstep(1230,1300,s)-smoothstep(1770,1820,s)
-		return -5.4-LANE*(extra-right_bay(s))
-	if s<school: return -5.4+LANE*(smoothstep(fork+55,fork+128,s)-smoothstep(bridge-66,bridge-18,s)+smoothstep(marks[5]+4,marks[5]+42,s))
-	return -1.8
+	if s<SURFACE:
+		return -5.4-LANE*(smoothstep(1216,1240,s)-smoothstep(1574,1640,s)
+			+smoothstep(1778,1834,s)+smoothstep(2280,2395,s))
+	if s<school: return -5.4+LANE*smoothstep(marks[5]+4,marks[5]+28,s)
+	# The extra left pocket by the public car park ends in a painted taper.
+	return -1.8-LANE*(smoothstep(3900,3917,s)-smoothstep(3957,4003,s))
 
 func lanes(s: float) -> int:
 	return maxi(1,roundi((outer(s)-median(s)-.34)/LANE))

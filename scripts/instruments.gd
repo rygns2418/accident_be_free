@@ -184,7 +184,7 @@ func side_road(path: PackedVector3Array,origin: Vector2,axis: Vector3,width: flo
 func road_map(city: City,origin: Vector2,axis: Vector3) -> void:
 	for j in route.junctions:
 		if j<progress-32 or j>progress+87 or city.crossing_only(j): continue
-		if j in [city.fork,city.marks[4],city.marks[5]+7]: continue
+		if j==city.fork: continue
 		var path:=PackedVector3Array()
 		var at:=city.frame(j-16).translated_local(Vector3(0,0,-17))
 		for x in range(-53,54,2):
@@ -197,15 +197,21 @@ func road_map(city: City,origin: Vector2,axis: Vector3) -> void:
 	for j in [city.fork,city.bridge-20]:
 		if j<progress-47 or j>progress+128: continue
 		var branch:=PackedVector3Array()
-		for k in range(-54,26,2):
+		for k in range(int(city.split_start(j)-j),18,2):
 			branch.append(city.spot(j+k,city.exit_offset(j+k,j)))
 		side_road(branch,origin,axis,9)
 	if progress>city.marks[4]-108 and progress<city.school:
 		var through:=PackedVector3Array()
 		for k in range(-24,78,2):
 			var s:=progress+k
-			through.append(city.spot(s,lerpf(-3.6,-14,smoothstep(city.marks[4]-39,city.marks[4]+40,s))))
+			through.append(city.spot(s,city.main_edge(s)-3.6))
 		side_road(through,origin,axis,10)
+	if absf(progress-city.marks[5])<96:
+		var ramp:=PackedVector3Array()
+		for k in range(-22,86,2):
+			var s:=city.marks[5]+k
+			ramp.append(city.spot(s,city.ramp_offset(s)))
+		side_road(ramp,origin,axis,8)
 
 func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var points:=PackedVector2Array()

@@ -6,6 +6,7 @@ const TAUPE:=Color("#a79c87")
 const CONCRETE:=Color("#9b9991")
 const CHARCOAL:=Color("#3b4143")
 const RAIL:=Color("#d7b35b")
+const TEAL_FENCE:=Color("#3a6861")
 
 func tree_detail(x: float,h: float) -> void:
 	var trunk:=Color("#59483d")
@@ -71,8 +72,8 @@ func entrance() -> void:
 		mount=route.frame(d)
 		var x:=route.median(d)
 		if d<170 or d==1513:
-			block(Vector3(x,.15,0),Vector3(2.03,.30,15.1),CONCRETE)
-			canopy(Vector3(x,1.74,0),1.26,14.38,Color("#226e72"))
+			block(Vector3(x,.15,0),Vector3(1.8,.30,15.1),CONCRETE)
+			canopy(Vector3(x,1.74,0),City.PLATFORM_RADIUS,14.38,Color("#226e72"))
 		for i in [-6,-3,0,3,6]:
 			block(Vector3(x,1.64,i),Vector3(.11,2.94,.13),STEEL)
 			block(Vector3(x,1.65,i),Vector3(.31,.22,.17),YELLOW)
@@ -132,13 +133,39 @@ func arcade(s: float,side: int,width: float,shop: String,brand: Color,upper: Str
 		block(Vector3(0,7,.28),Vector3(width*.86,1.1,.43),Color("#394750"))
 		text(upper,Vector3(0,7.02,.52),.64,Color("#f5e8c9"))
 	var x:=side*(width*.5-.65)
-	block(Vector3(x,4.68,1.04),Vector3(.45,2.97,1.69),brand)
-	text(shop.left(3),Vector3(x+side*.24,4.8,1.04),.41,LINE,PI*.5*side)
-	for j in 2:
-		block(Vector3(x*.69,.63+j*1.04,.65),Vector3(1.38,.96,.67),Color("#d0cec2"))
-		block(Vector3(x*.69,.64+j*1.04,1),Vector3(.74,.74,.04),STEEL,0,true)
-	block(Vector3(-x*.78,.75,.57),Vector3(.84,1.48,.17),brand)
-	for i in 4: block(Vector3(-x*.78,.39+i*.245,.67),Vector3(.61,.102,.06),LINE)
+	var sign_name: String={"COFFEE & DESSERT":"카페","COZY COFFEE":"커피","HAIR STUDIO":"미용실","PARIS BAGUETTE":"제과점",
+		"공인중개사":"부동산","병점게임장":"게임장","병점 약국":"약국","NH   농협":"농협","CU     편의점":"편의점","헤어 스튜디오":"미용실"}.get(shop,shop.left(3))
+	var blade_height:=4.7+fmod(s,4)*.39
+	var face:=Vector3(x+side*.24,blade_height,1.04)
+	block(Vector3(x,blade_height,1.04),Vector3(.411,3.48,1.49),LINE)
+	block(Vector3(x,blade_height,1.04),Vector3(.45,3.37,1.39),brand)
+	text("\n".join(sign_name.split("")),face,.51,LINE,PI*.5*side)
+	if int(s) in [1870,1918,4121,4220]:
+		# Return the windows around exposed side walls at the alley mouths.
+		var front:=mount
+		mount=front.translated_local(Vector3(width*.5,0,-7)).rotated_local(Vector3.UP,PI*.5)
+		for i in levels:
+			var y:=1.84+i*3.27
+			block(Vector3(0,y,.08),Vector3(13.42,2.37,.17),GLASS)
+			for j in range(-6,7,2): block(Vector3(j,y,.17),Vector3(.081,2.42,.13),STEEL)
+			block(Vector3(0,y+.56,.18),Vector3(13.46,.077,.12),STEEL)
+		block(Vector3(0,3.54,.26),Vector3(13.93,1.27,.34),brand)
+		text(shop,Vector3(0,3.54,.46),.83)
+		block(Vector3(0,2.86,.72),Vector3(13.89,.16,1.52),CHARCOAL)
+		mount=front
+	if int(s)%2==0 or shop=="병점게임장":
+		for j in 2:
+			block(Vector3(x*.69,.63+j*1.04,.65),Vector3(1.38,.96,.67),Color("#d0cec2"))
+			block(Vector3(x*.69,.64+j*1.04,1),Vector3(.74,.74,.04),STEEL,0,true)
+			for i in 4: block(Vector3(x*.69,.43+j*1.04+i*.14,1.04),Vector3(.71,.03,.04),LINE)
+	else:
+		span(Vector3(0,3.09,.46),Vector3(0,2.62,1.82),width*.9,.18,brand)
+		block(Vector3(0,2.52,1.82),Vector3(width*.9,.25,.084),brand)
+		for i in range(-2,3):
+			block(Vector3(i*.39,1.6,.31),Vector3(.32,1.3,.081),Color("#64828b"))
+		block(Vector3(0,1.24,.39),Vector3(2.02,.11,.097),LINE)
+	block(Vector3(-x*.78,.78,.57),Vector3(.85,1.53,.17),brand)
+	for i in 4: block(Vector3(-x*.78,.43+i*.245,.67),Vector3(.61,.102,.06),LINE)
 
 func district() -> void:
 	super.district()
@@ -151,7 +178,7 @@ func district() -> void:
 		if absf(route.signed_distance(d))<24: continue
 		mount=route.frame(d)
 		var x:=route.outer(d)
-		block(Vector3(x+11,.6,0),Vector3(11,3.12,8.44),Color("#77634c"))
+		block(Vector3(x+11,.13,0),Vector3(11,1.12,8.44),Color("#77634c"))
 		tree_detail(x+9,random.randf_range(7,10))
 		for h in [.63,1.25]: block(Vector3(x+4.53,h,0),Vector3(.11,.11,8.24),Color("#854c32"))
 		for i in 4:
@@ -160,9 +187,7 @@ func district() -> void:
 		if absf(d-1895)<19: continue
 		mount=route.frame(d)
 		bollard(route.outer(d)-.11)
-	arcade(1870,1,17,"PARIS BAGUETTE",Color("#23446a"),"베이커리  ·  카페",5,5.7)
-	arcade(1918,1,16,"NH   농협",Color("#137450"),"내과  ·  건강검진",4)
-	arcade(1934,1,15,"동탄 부동산",Color("#98482f"),"학원",5)
+	avenue()
 	for d in [190,438,655,884,1234,1611,1998,2275,2778,3034]:
 		mount=route.frame(d)
 		var x:=route.inner(d)-36
@@ -174,7 +199,178 @@ func district() -> void:
 	frontage_road()
 	station_street()
 
+# The arch and the truck are visible one after the other on approach to
+# the covered footbridge. Keep both on the far side of the driving lane.
+func apartment_gate() -> void:
+	var s:=544.5
+	var stone:=Color("#b89172")
+	var rim:=Color("#67483e")
+	mount=route.frame(s).translated_local(Vector3(route.outer(s),0,0)).rotated_local(Vector3.UP,-PI/2)
+	block(Vector3(0,-.068,-16),Vector3(14.8,.113,33),Color("#676669"))
+	for i in 13:
+		block(Vector3(-5.76+i*.96,.027,-2.29),Vector3(.45,.015,3.26),LINE)
+	# Abutments, spring line and voussoirs. Local +Z faces the road.
+	for side in [-1,1]:
+		var x: float=6.02*side
+		block(Vector3(x,2.92,-9),Vector3(2.16,5.84,2.77),stone)
+		block(Vector3(x,1.14,-9),Vector3(2.32,2.28,2.88),rim)
+		for h in [2.35,3.09,5.6]:
+			block(Vector3(x,h,-9),Vector3(2.51,.22,3),TAUPE)
+		block(Vector3(side*9.33,1.75,-9),Vector3(4.67,3.5,1),stone)
+		block(Vector3(side*9.33,3.55,-9),Vector3(4.82,.19,1.15),rim)
+		block(Vector3(side*6,1.4,-6.9),Vector3(.18,2.8,.2),CHARCOAL)
+		block(Vector3(side*6,2.53,-6.9),Vector3(.42,.61,.42),LINE)
+	for i in range(-9,10):
+		var x:=i*.53
+		var y:=3.26+2.63*sqrt(1.0-pow(x/5.05,2))
+		block(Vector3(x,(y+7.21)*.5,-9),Vector3(.54,7.21-y,2.41),stone)
+		block(Vector3(x,y,-9),Vector3(.54,.22,2.6),rim)
+	for h in [6.12,7.15]:
+		block(Vector3(0,h,-9),Vector3(14.65,.22,3),rim)
+	text("한 빛 마 을",Vector3(0,6.65,-7.74),.5)
+	# A bus facing the junction on the opposite platform.
+	mount=route.frame(586)
+	var bus:=route.median(586)-City.BUS_OFFSET
+	roadside_vehicle(Vector3(bus,0,0),PI,Color("#b54339"),true)
+	block(Vector3(bus,1.67,5.08),Vector3(2.21,1.37,.073),INK)
+	block(Vector3(bus,1.53,5.14),Vector3(.11,1.08,.09),STEEL)
+	block(Vector3(bus,2.69,5.08),Vector3(2.22,.48,.05),CHARCOAL)
+	text("광역버스",Vector3(bus,2.7,5.12),.24,YELLOW)
+	mount=route.frame(607).translated_local(Vector3(route.outer(607)+1.75,0,0))
+	block(Vector3(.41,-.066,0),Vector3(4.68,.12,22.25),Color("#555556"))
+	# Leave the speed sign at 605 m clear of the tail of the tipper.
+	mount=mount.translated_local(Vector3(0,0,-4.5))
+	block(Vector3(0,.68,0),Vector3(2.16,.68,8.41),INK)
+	block(Vector3(0,1.87,-3.24),Vector3(2.38,2.07,2.23),LINE)
+	block(Vector3(0,2.31,-3.34),Vector3(2.41,.88,2.16),GLASS)
+	block(Vector3(0,1.81,1.17),Vector3(2.39,1.56,6.38),TAUPE)
+	for k in range(-2,4):
+		block(Vector3(0,1.87,k+.47),Vector3(2.51,1.44,.11),CONCRETE)
+	for y in [1.11,1.82,2.58]:
+		block(Vector3(0,y,1.17),Vector3(2.47,.13,6.51),CONCRETE)
+	for side in [-1,1]:
+		for z in [-3.36,.89,2.54,3.66]:
+			block(Vector3(side*1.04,.53,z),Vector3(.42,1.06,1.1),INK,0,true)
+			block(Vector3(side*1.26,.53,z),Vector3(.1,.54,.54),STEEL,0,true)
+		block(Vector3(side*.84,.91,4.26),Vector3(.61,.19,.13),BRICK)
+		block(Vector3(side*1.07,1.86,4.4),Vector3(.15,1.57,.13),CHARCOAL)
+
+# Sparse evergreen crowns against the deciduous street trees. The rising
+# ground behind the rail is built in short sections following the road.
+func wooded_bank(start: int,end: int,setback: float) -> void:
+	for s in range(start,end,8):
+		if absf(route.signed_distance(s))<18 or city.school_exit(s): continue
+		mount=route.frame(s).translated_local(Vector3(route.outer(s)+setback,0,0))
+		var h:=2.5+.73*sin(s*.028)
+		for k in 3:
+			var rise:=h*(.28+.35*k)
+			block(Vector3(2.1+k*4.23,rise*.5-.14,0),Vector3(4.5,rise+.28,8.91),Color("#756044") if k==0 else Color("#554e38"))
+		block(Vector3(.54,1.05,0),Vector3(1.41,1.04,8.38),Color("#645b3a"),0,true)
+		for i in 2:
+			var x:=3.5+i*6.1+sin(s*.11)
+			var z:=-2.6+i*4.25
+			var top:=Vector3(x+.73*sin(s),8.5+i*2.14+sin(s*.35),z)
+			span(Vector3(x,0,z),top,.26,.24,Color("#634537"))
+			for j in 3:
+				var a:=2.32*j+s
+				var p:=top+Vector3(1.6*sin(a),j*.98-1,1.6*cos(a))
+				span(top-Vector3.UP*(3-j*.4),p,.13,.16,CHARCOAL)
+				block(p,Vector3(4.62,2.36,4.13),Color("#44523a") if i==0 else Color("#354533"),a,true)
+
+func avenue() -> void:
+	apartment_gate()
+	for area in [[1058,1768,5.25],[1957,2387,5.35],[2672,2876,5.2],[3044,3228,5.7],[3438,3598,5.5]]:
+		wooded_bank(area[0],area[1],area[2])
+	# Continue the planting into the side streets. The nearest tree trunks
+	# are still outside the full width of traffic crossing the intersection.
+	for j in [1215,1400,1564,1776,2191]:
+		mount=route.frame(j)
+		for k in 5:
+			var x:=route.outer(j)+18.5+k*7.28
+			block(Vector3(x,.82,-13.61),Vector3(7.42,2.32,7.4),Color("#66543e"))
+			block(Vector3(x,2.1,-11.37),Vector3(8.74,2.07,3.94),Color("#495839"),0,true)
+			mount=mount.translated_local(Vector3(0,0,-14))
+			tree_detail(x,7.38+cos(k))
+			mount=route.frame(j)
+	# Distant apartment ends close the view along the long bends.
+	for s in [150,427,705,1098,1270,1608,2077,2316,2672,2882,3240,3482]:
+		mount=route.frame(s)
+		for k in 3:
+			var color:=Color("#cdc6bc") if k!=1 else Color("#a6afb0")
+			var p:=Vector3(route.inner(s)-56.0-5*k,-1.5,35-k*35)
+			var height: float=59.0+(s+7*k)%25
+			tower(p,21,22,height,color)
+			block(p+Vector3(8,height*.5,11.1),Vector3(1.92,height,.65),CHARCOAL)
+			block(p+Vector3(11,height*.5,0),Vector3(1.77,height,4.13),STEEL)
+	# The bakery rounds the near corner. Its neighbour across the junction
+	# has the conspicuous green band below the second floor windows.
+	arcade(1870,1,17,"PARIS BAGUETTE",Color("#23446a"),"베이커리  ·  카페",5,5.7)
+	var corner:=mount.translated_local(Vector3(-7.75,0,-4.44))
+	for i in 7:
+		mount=corner.rotated_local(Vector3.UP,-i*PI/12)
+		block(Vector3(0,8.76,4.15),Vector3(1.33,17.56,1.05),GLASS)
+		block(Vector3(.612,8.81,4.68),Vector3(.071,17.51,.09),STEEL)
+		for j in 5:
+			block(Vector3(0,3.41+j*3.29,4.72),Vector3(1.33,.91,.14),Color("#23446a") if j==0 else TAUPE)
+	arcade(1918,1,16,"NH   농협",Color("#137450"),"내과  ·  건강검진",4)
+	arcade(1934,1,15,"동탄 부동산",Color("#98482f"),"학원",5)
+	# Utility cabinets beside the bus road.
+	for d in [1057,1315,1758,2032,2270,3448]:
+		mount=route.frame(d).translated_local(Vector3(route.outer(d)+.94,0,0))
+		block(Vector3(0,1.32,0),Vector3(.94,2.43,.86),CHARCOAL)
+		block(Vector3(0,1.7,.44),Vector3(.73,1.49,.04),STEEL)
+		block(Vector3(0,2.63,0),Vector3(1.31,.22,1.11),YELLOW)
+		block(Vector3(0,.58,.02),Vector3(1,1.04,.94),YELLOW)
+		for i in 3: span(Vector3(-.49+i*.37,.1,.51),Vector3(-.24+i*.37,1.07,.51),.06,.19,INK)
+
+# The east side of the flyover encloses the diverging lane. Behind the
+# ramp, align the bank to the exit heading instead of the blue through line.
+func flyover_banks() -> void:
+	var fork:=city.bridge-20
+	var end:=fork+12
+	var x:=city.exit_offset(end,fork)+2.54
+	var yaw:=-atan((city.exit_offset(end+1,fork)-city.exit_offset(end-1,fork))*.5)
+	var edge:=route.frame(end).translated_local(Vector3(x,0,0)).rotated_local(Vector3.UP,yaw)
+	for k in 8:
+		mount=edge.translated_local(Vector3(0,0,-k*4.12-2.1))
+		block(Vector3(2.35,2.13,0),Vector3(1.21,4.26,4.22),Color("#8f8676"))
+		block(Vector3(7.7,1.9,0),Vector3(9.64,4.88,4.22),Color("#605b40"))
+		block(Vector3(2.31,4.26,0),Vector3(1.65,.22,4.21),CONCRETE)
+		for y in [.93,2,3.07]: block(Vector3(1.73,y,0),Vector3(.106,.073,4.2),CHARCOAL)
+		if k>2: tree_detail(5,9.42+sin(k))
+	# Delineate the fenced top of the close wall as it leaves the viaduct.
+	for d in range(3346,3430,4):
+		mount=route.frame(d)
+		block(Vector3(2.49,5.41,0),Vector3(.089,1.22,.097),CHARCOAL)
+		for y in [5.24,5.93]:
+			block(Vector3(2.49,y,0),Vector3(.089,.083,4.22),STEEL)
+		block(Vector3(7.65,2,0),Vector3(9.98,4.45,4.9),Color("#695d42"))
+		if d%8==2: tree_detail(6.3,9.9+sin(d))
+	# The distant towers are viewed obliquely from the curve under the span.
+	mount=route.frame(3394)
+	for i in range(-1,4):
+		tower(Vector3(-64-i*12,-2,4-i*29),16.2,22,37+6.43*(i%3),Color("#c4beac"))
+	mount=route.frame(city.bridge).rotated_local(Vector3.UP,-.34)
+	for z in [-6,8]:
+		for side in [-1,1]:
+			block(Vector3(9+side*.85,2.58,z),Vector3(.17,4.56,8.03),CONCRETE)
+			for j in range(-3,4):
+				block(Vector3(9+side*.95,2.58,z+j),Vector3(.15,4.56,.086),Color("#6b6960"))
+		for x_lamp in [-6,4]:
+			block(Vector3(x_lamp,5.08,z),Vector3(.49,.13,1.91),Color("#fff6d5"))
+
+	# The service road behind the pier is screened by a low planted bank.
+	for k in range(-2,7):
+		var z:=k*3.5
+		block(Vector3(35,.49,z),Vector3(7.6,1.28,3.55),Color("#756445"))
+		block(Vector3(32.3,1.46,z),Vector3(2.91,2.14,4.9),Color("#525b3d"),0,true)
+		block(Vector3(31.14,1.41,z),Vector3(.12,2.81,.11),CHARCOAL)
+		for y in [.47,1.32,2.17]:
+			block(Vector3(31.14,y,z),Vector3(.086,.075,3.62),STEEL)
+		if k%2: tree_detail(36.5,8.8)
+
 func frontage_road() -> void:
+	flyover_banks()
 	# Green panels and expansion posts on the depressed carriageway.
 	for d in range(2651,2906,3):
 		mount=route.frame(d)
@@ -195,7 +391,7 @@ func frontage_road() -> void:
 		text("자동차 정비   ·   타이어",Vector3(12.58,5.48,0),.94,LINE,-PI*.5)
 	# A second retaining wall follows the outside of each departing road.
 	for j in [city.fork,city.bridge-20]:
-		for d in range(-62,14,2):
+		for d in range(-62 if j==city.fork else -24,14,2):
 			mount=route.frame(j+d)
 			var x:=city.exit_offset(j+d,j)+2.54
 			var yaw:=-atan((city.exit_offset(j+d+1,j)-city.exit_offset(j+d-1,j))*.5)
@@ -231,7 +427,7 @@ func frontage_road() -> void:
 				span(a,m,.033,.033,INK)
 				span(m,b,.033,.033,INK)
 	# Lattice support and the flyover on the far side of the school signal.
-	mount=route.frame(3615).translated_local(Vector3(-31,0,0))
+	mount=route.frame(city.school+13).translated_local(Vector3(14.1,0,0))
 	for k in 8:
 		var r:=3.4-.31*k
 		for side in [-1,1]:
@@ -244,7 +440,7 @@ func frontage_road() -> void:
 		block(Vector3(0,y,0),Vector3(.37,.4,14.23),STEEL)
 		for z in [-7,7]:
 			span(Vector3(0,y,z),Vector3(0,y+2.5,0),.13,.13,STEEL)
-			span(Vector3(0,y,z),Vector3(91,y-3,z-18),.061,.061,CHARCOAL)
+			span(Vector3(0,y,z),Vector3(-91,y-3,z+46),.061,.061,CHARCOAL)
 
 func bridges() -> void:
 	super.bridges()
@@ -267,13 +463,175 @@ func bridges() -> void:
 		block(Vector3(k+2,8.06,13.51),Vector3(.09,2.12,.12),INK)
 	for z in [-6,8]:
 		for x in range(-25,22,5):
-			block(Vector3(x,6.07,z),Vector3(.19,1.28,9.92),Color("#586b3b"))
+			# Keep the girder behind the face of the hanging direction sign.
+			var length:=8.43 if x==0 and z==8 else 9.92
+			block(Vector3(x,6.07,z),Vector3(.19,1.28,length),Color("#586b3b"))
 			block(Vector3(x,5.22,z),Vector3(.32,.12,10.24),Color("#485632"))
 
+func school_front() -> void:
+	# The turquoise mural is a low boundary. The building sits behind the
+	# schoolyard fence, with a separate stairwell on the near gable.
+	mount=route.frame(city.school+62)
+	for i in range(-9,10):
+		var z:=i*4.12
+		block(Vector3(9.86,.35,z),Vector3(.16,.72,4.12),Color("#4b8790"))
+		block(Vector3(10.37,3.53,z),Vector3(.12,2.16,.12),Color("#30534b"))
+		for y in [3.06,3.74,4.55]:
+			block(Vector3(10.37,y,z),Vector3(.062,.064,4.18),TEAL_FENCE)
+		for j in 4:
+			block(Vector3(10.37,3.61,z+.83*j),Vector3(.044,1.84,.044),TEAL_FENCE)
+		if i%2==0:
+			for j in 3:
+				block(Vector3(9.87,1.04+sin(j*1.62)*.36,z+j*.83),Vector3(.15,1.13,1.88),LINE,0,true)
+	for z in range(-39,42,5):
+		block(Vector3(15.35,8,z),Vector3(.43,16,.32),Color("#87594a"))
+	for y in [4.21,7.86,11.51,15.16]:
+		block(Vector3(15.35,y,0),Vector3(.52,.31,83),TAUPE)
+		for x in range(18,43,4):
+			block(Vector3(x,y-1.38,41.55),Vector3(2.74,2.16,.17),GLASS)
+			block(Vector3(x,y-1.38,41.68),Vector3(.09,2.16,.11),LINE)
+	block(Vector3(19,8.45,42),Vector3(5.1,16.9,3.42),Color("#895746"))
+	block(Vector3(19,8.83,43.74),Vector3(2.21,14.54,.21),GLASS)
+	for j in 9: block(Vector3(19,1.87+j*1.73,43.91),Vector3(2.34,.12,.24),TAUPE)
+	block(Vector3(28.96,16.13,0),Vector3(27.72,.41,83.65),TAUPE)
+	for d in [3665,3675,3691,3709,3723,3739]:
+		mount=route.frame(d)
+		tree_detail(8.64,8.7)
+	mount=route.frame(3742)
+	for k in [-1,1]:
+		block(Vector3(11,1.88,k*4.6),Vector3(1.7,3.76,1.87),Color("#81594b"))
+		block(Vector3(11,3.81,k*4.6),Vector3(1.96,.29,2.16),TAUPE)
+	# A low-rise street on the far side of the signal, then the white
+	# warehouse wall, open-air parking decks and residential blocks.
+	for d in [3688,3719,3930]:
+		mount=route.frame(d)
+		var x: float=-19.0 if d<3800 else route.inner(d)-10.3
+		tower(Vector3(x,0,0),9,19,9.84 if d<3800 else 12.8,Color("#b69d88"))
+		block(Vector3(x+4.57,3.48,0),Vector3(.23,.91,17.82),Color("#495e61"))
+		if d<3800:
+			for z in [-6,0,6]: roadside_vehicle(Vector3(-12.44,.16,z),PI*.41,LINE if z else INK)
+	for d in [3884,3931,3960,3991,4034]:
+		mount=route.frame(d)
+		tower(Vector3(42,-1,0),14,24,34+d%11,Color("#ccbeaa"))
+		for i in range(-10,11,5):
+			block(Vector3(34.53,18,i),Vector3(1.41,38,.51),Color("#a0604e"))
+	garage_entry()
+
+func garage_entry() -> void:
+	# The end bay of the garage faces the kerb, beyond the P sign. Use
+	# the garage frame for the opening and the local road frame for the
+	# pavement so that the 12 m cut in the kerb stays aligned on the bend.
+	mount=route.frame(3944)
+	for i in range(-18,23,4):
+		block(Vector3(12.27,6,i),Vector3(.33,12,.55),LINE)
+	block(Vector3(12.27,8.24,-22),Vector3(.33,7.52,.55),LINE)
+	block(Vector3(18,5.85,24.18),Vector3(7.61,2.07,.27),BRICK)
+	text("고객 주차장",Vector3(18,5.85,24.35),.95)
+	mount=mount.translated_local(Vector3(12.2,0,-21)).rotated_local(Vector3.UP,-PI/2)
+	block(Vector3(0,2.12,.05),Vector3(5.84,4.24,.34),Color("#151b21"))
+	block(Vector3(0,4.36,.39),Vector3(6.44,.54,1.46),LINE)
+	block(Vector3(0,4.23,1.16),Vector3(5.93,.34,.15),Color("#dda23d"))
+	for k in range(-5,6):
+		span(Vector3(k*.51-.114,4.08,1.25),Vector3(k*.51+.114,4.38,1.25),.05,.22,INK)
+	for side in [-1,1]:
+		block(Vector3(side*2.96,2.06,.38),Vector3(.45,4.12,1.47),CONCRETE)
+		block(Vector3(side*2.96,.92,1.13),Vector3(.47,1.84,.12),CHARCOAL)
+		for k in 4:
+			block(Vector3(side*2.96,.24+k*.46,1.21),Vector3(.47,.21,.09),YELLOW)
+		block(Vector3(side*1.96,.81,.97),Vector3(.38,1.62,.49),BRICK)
+		block(Vector3(side*1.96,1.21,1.24),Vector3(.32,.41,.08),INK)
+	block(Vector3(0,.98,.95),Vector3(3.86,.125,.14),LINE)
+	for k in range(-4,5,2): block(Vector3(k*.415,.98,.95),Vector3(.39,.13,.15),BRICK)
+	mount=route.frame(3966)
+	var edge:=route.outer(3966)
+	block(Vector3(edge+3.49,-.044,0),Vector3(7.32,.076,12.07),Color("#585859"))
+	for side in [-1,1]:
+		block(Vector3(edge+3.78,.07,side*5.86),Vector3(6.93,.16,.22),TAUPE)
+	# A blade facing approaching traffic, at the outer end of the driveway.
+	block(Vector3(edge+4.98,2.23,-5.23),Vector3(.16,4.46,.15),CHARCOAL)
+	block(Vector3(edge+3.08,3.32,-5.23),Vector3(4.12,1.21,.16),BRICK)
+	text("고객주차장  →",Vector3(edge+3.08,3.36,-5.13),.47)
+
+func station_square(square: Transform3D) -> void:
+	# The last building has circular upper windows, an orange roof hoarding
+	# and a single red awning. A street continues between it and the stair.
+	mount=square.translated_local(Vector3(-14.75,0,-46.85))
+	var stone:=Color("#bea88b")
+	block(Vector3(0,8,-7),Vector3(19,16,14),stone)
+	for k in range(-9,10,3):
+		block(Vector3(k,8,.07),Vector3(.16,16,.17),CONCRETE)
+	for y in [4.08,7.95,11.71,15.98]:
+		block(Vector3(0,y,.17),Vector3(19.31,.26,.49),TAUPE)
+	for k in 3:
+		var y:=2.01+3.82*k
+		block(Vector3(-4.31,y,.11),Vector3(8.01,2.13,.28),GLASS)
+		block(Vector3(4.93,y,.14),Vector3(7.44,2.11,.31),INK)
+		for x in [-6,-4,-2,3,5,7]: block(Vector3(x,y,.32),Vector3(.089,2.1,.11),STEEL)
+	for p in [Vector2(.45,5.63),Vector2(.45,9.73),Vector2(4.62,13.82),Vector2(7.42,13.82)]:
+		block(Vector3(p.x,p.y,.37),Vector3(2.09,2.09,.26),CHARCOAL,0,true)
+		block(Vector3(p.x,p.y,.48),Vector3(1.78,1.78,.21),Color("#84a2a1"),0,true)
+		span(Vector3(p.x-.58,p.y-.58,.59),Vector3(p.x+.58,p.y+.58,.59),.068,.082,CHARCOAL)
+	block(Vector3(-3,13.86,.32),Vector3(12.42,3.64,.48),Color("#ab3f27"))
+	text("중화요리 전문점",Vector3(-3,14.64,.59),1.02)
+	text("짜장면  3,900원   짬뽕  7,900원",Vector3(-3,13.11,.59),.62,YELLOW)
+	block(Vector3(4.65,7.54,.35),Vector3(9.21,1.33,.28),Color("#383758"))
+	text("청년 문화 커뮤니티",Vector3(4.65,7.54,.53),.64)
+	block(Vector3(4.15,3.23,1.18),Vector3(8.65,.31,2.27),BRICK)
+	block(Vector3(4.15,2.98,2.28),Vector3(8.65,.39,.18),Color("#962c28"))
+	block(Vector3(-4.57,4.31,.46),Vector3(7.42,1.11,.28),BLUE)
+	text("공인중개사",Vector3(-4.57,4.31,.63),.59)
+	for i in range(4):
+		mount=square.translated_local(Vector3(17.71+8*i,0,-46-i*3.8))
+		tower(Vector3(0,0,-11),14.53,19,14+i*2.16,Color("#b8ac98"))
+	mount=square.translated_local(Vector3(16.11,0,-42.5))
+	block(Vector3(0,7.35,-4),Vector3(13.28,14.71,8),Color("#3b5454"))
+	for x in range(-6,7,2): block(Vector3(x,7.35,.07),Vector3(.1,14.64,.19),STEEL)
+	for y in range(0,15,3): block(Vector3(0,y,.08),Vector3(13.31,.13,.18),CHARCOAL)
+	block(Vector3(0,3.6,.24),Vector3(13.31,1.31,.28),Color("#364035"))
+	text("OLIVE   YOUNG",Vector3(0,3.64,.41),.76)
+	for i in range(-1,2):
+		mount=square.translated_local(Vector3(12*i-1,0,-91))
+		tower(Vector3.ZERO,11.6,17,15.7+1.72*i,Color("#996650"))
+	mount=square
+	block(Vector3(-1.55,-.084,-64),Vector3(7.28,.12,42),Color("#555356"))
+	for d in [45,59,73]:
+		for side in [-1,1]:
+			block(Vector3(-1.55+5.28*side,.022,-d),Vector3(3.38,.19,14.04),TAUPE)
+			block(Vector3(-1.55+4.33*side,3.21,-d),Vector3(.19,6.42,.19),STEEL)
+
+# Bicycles parked in front of the coffee shop, behind the pedestrian path.
+# Twelve straight rim sections fit the same instanced batches as the rails.
+func bicycle_stand() -> void:
+	for i in 5:
+		var s:=4348.5+i*.82
+		var color: Color=[CHARCOAL,BRICK,BLUE,STEEL,INK][i]
+		mount=route.frame(s).translated_local(Vector3(route.outer(s)+3.51,.15,0)).rotated_local(Vector3.UP,-.28+.1*(i%3))
+		block(Vector3(-.54,.06,0),Vector3(.11,.12,.83),STEEL)
+		var seat:=Vector3(.18,.93,0)
+		var chain:=Vector3(.05,.34,0)
+		var head:=Vector3(-.41,.89,0)
+		for side in [-1,1]:
+			var hub:=Vector3(.54*side,.33,0)
+			for j in 12:
+				var a:=TAU*j/12
+				var b:=TAU*(j+1)/12
+				var start:=hub+Vector3(cos(a),sin(a),0)*.32
+				span(start,hub+Vector3(cos(b),sin(b),0)*.32,.053,.054,INK)
+				if j%3==1: span(start,hub,.018,.012,STEEL)
+			span(hub,head if side<0 else seat,.046,.052,color)
+		span(Vector3(.54,.33,0),chain,.046,.05,color)
+		span(chain,head,.052,.061,color)
+		span(seat,chain,.041,.06,color)
+		span(head,seat,.046,.048,color)
+		span(head,Vector3(-.35,1.11,0),.039,.045,CHARCOAL)
+		block(Vector3(-.35,1.11,0),Vector3(.047,.059,.56),INK)
+		block(seat,Vector3(.25,.075,.14),INK,0,true)
+
 func station_street() -> void:
+	school_front()
+	bicycle_stand()
 	# Warehouses opposite the parking garage and acoustic panels on the right.
-	for d in range(3760,3990,23):
-		if absf(d-3892)<13: continue
+	for d in range(3760,3886,23):
 		mount=route.frame(d)
 		var x:=route.inner(d)-12.72
 		block(Vector3(x,3.96,0),Vector3(14.45,7.92,22.86),Color("#c4beb3"))
@@ -283,13 +641,13 @@ func station_street() -> void:
 			block(Vector3(x+7.42,5.44,k),Vector3(.14,1.73,.11),STEEL)
 		block(Vector3(x+7.24,2.01,0),Vector3(.14,4,6.05),CHARCOAL)
 		roadside_vehicle(Vector3(x+10.2,.18,-6),PI,LINE)
-	for d in range(3945,4047,3):
+	for d in range(3974,4047,3):
 		mount=route.frame(d)
 		block(Vector3(route.outer(d)+3.82,2.79,0),Vector3(.15,5.59,3.11),Color("#798282"))
 		block(Vector3(route.outer(d)+3.67,2.84,1.49),Vector3(.2,5.68,.15),CHARCOAL)
 		for h in [1.6,3.7,5.53]:
 			block(Vector3(route.outer(d)+3.66,h,0),Vector3(.14,.14,3.08),CHARCOAL)
-	for s in [3784,3819,3851,3883]:
+	for s in [3779,3811,3843,3875]:
 		mount=route.frame(s)
 		var x:=route.outer(s)+4.9
 		block(Vector3(x,4.14,0),Vector3(.46,8.3,31.97),Color("#d6d1bd"))
@@ -316,23 +674,26 @@ func station_street() -> void:
 		roadside_vehicle(Vector3(21+5*i,0,-5),PI*.5,STEEL if i%2 else INK)
 	for s in [3996,4030,4058]:
 		arcade(s,-1,25,"공인중개사" if s==4058 else "창고",CHARCOAL,"",3,7.1)
-	for d in range(4120,4362,24):
+	for d in range(4120,4280,24):
 		mount=route.frame(d)
 		tower(Vector3(-36,0,0),17,22,random.randf_range(8,19),Color("#b4ada5"))
 		tree_detail(-10,random.randf_range(5,9))
 	for k in 4:
-		arcade(4121+k*16,1,15.8,["한식","안경","휴대폰","부동산"][k],[BRICK,BLUE,INK,Color("#ae6e36")][k],"치과" if k%2 else "학원",4+k%3)
+		arcade(4121+k*16,1,15.8,["한식","헤어 스튜디오","세탁","병점게임장"][k],[BRICK,CHARCOAL,INK,Color("#176589")][k],"치과" if k%2 else "학원",4+k%3)
 	for k in 10:
 		var s:=4220+k*15
-		arcade(s,1,14.7,["마트","분식","미용실","안경","약국","제과점","치킨","커피","국수","병점역 상가"][k],
-			[Color("#357448"),BRICK,Color("#834650"),BLUE,Color("#b72724"),Color("#193e64"),Color("#9a5226"),CHARCOAL,Color("#403d2f"),INK][k],
+		arcade(s,1,14.7,["PC 게임","편의점","당구장","공인중개사","베이커리","안경","병점 약국","COFFEE & DESSERT","COZY COFFEE","HAIR STUDIO"][k],
+			[BRICK,Color("#357448"),Color("#834650"),Color("#9a5226"),Color("#193e64"),BLUE,Color("#b72724"),CHARCOAL,Color("#304333"),INK][k],
 			["PC","당구장","노래연습장","치과","내과"][k%5],3+k%4,5.14)
-		if k==4:
+		if k==6:
 			block(Vector3(5,5,1.07),Vector3(1.5,2,.26),LINE)
 			text("약",Vector3(5,5,1.24),1.36,BRICK)
-		if k%2==0:
-			block(Vector3(-4,1.13,2.63),Vector3(1.35,1.96,.16),BRICK,-.25)
-			text("영업중",Vector3(-4,1.24,2.75),.37,LINE,-.25)
+		var poster_index: int=[1,3,5,8].find(k)
+		if poster_index>=0:
+			var poster: Color=[BRICK,BLUE,CHARCOAL,Color("#395345")][poster_index]
+			block(Vector3(-4,1.13,2.63),Vector3(1.02,1.96,.16),poster,-.25)
+			text(["24시","매물","안경","커피"][poster_index],Vector3(-4,1.64,2.75),.29,LINE,-.25)
+			for j in 4: block(Vector3(-4.04,.57+j*.15,2.74),Vector3(.72,.062,.048),LINE,-.25)
 	# Bus exchange, railing reflectors, the teal covered walk and the stairs
 	# across the last zebra are the last four driver-visible landmarks.
 	for s in range(4277,4357,3):
@@ -343,14 +704,22 @@ func station_street() -> void:
 	for s in [4291,4310,4329]:
 		mount=route.frame(s)
 		block(Vector3(-8.21,3.26,0),Vector3(3.84,.32,18.91),Color("#5d352f"))
-		block(Vector3(-9.79,1.82,0),Vector3(.137,2.51,18.63),GLASS)
+		if s==4329:
+			block(Vector3(-9.79,1.82,-3.12),Vector3(.137,2.51,12.43),GLASS)
+		else:
+			block(Vector3(-9.79,1.82,0),Vector3(.137,2.51,18.63),GLASS)
 		for i in [-8,-4,0,4,8]:
+			if absf(s-i-4324)<3: continue
 			block(Vector3(-9.64,1.57,i),Vector3(.19,3.13,.2),CHARCOAL)
 			block(Vector3(-9.48,1.57,i),Vector3(.17,1.77,1.27),LINE)
+			for j in 4:
+				block(Vector3(-9.37,2.18-j*.39,i),Vector3(.067,.163,.95),BLUE if j==0 else STEEL)
 			block(Vector3(-8.86,.59,i),Vector3(.76,.17,2.73),TAUPE)
+			for side in [-1,1]:
+				block(Vector3(-8.86,.35,i+.96*side),Vector3(.54,.42,.14),CHARCOAL)
 		block(Vector3(-7.12,2.52,8.09),Vector3(1.19,.74,.15),BLUE)
 		text("버스",Vector3(-7.12,2.52,8.19),.36)
-	for s in [4351,4365]:
+	for s in [4349,4367]:
 		mount=route.frame(s)
 		canopy(Vector3(-8,2.1,0),2.22,13.96,Color("#32807a"))
 		block(Vector3(-9.8,1.35,0),Vector3(.17,2.7,13.98),GLASS)
@@ -365,15 +734,7 @@ func station_street() -> void:
 	mount=route.frame(route.marks[6]-15)
 	var square:=mount
 	block(Vector3(9,-.086,-42),Vector3(58,.15,29),Color("#9f9487"))
-	for k in range(-2,3):
-		mount=square.translated_local(Vector3(k*18-1,0,-54))
-		tower(Vector3.ZERO,17.9,17,18+(k%3)*3,Color("#bcb29f"))
-		for f in 3:
-			block(Vector3(0,2.29+3.56*f,8.6),Vector3(17.35,2.33,.24),GLASS)
-			for col in 7: block(Vector3(col*2.3-7,2.25+3.56*f,8.79),Vector3(.12,2.32,.12),STEEL)
-			var hue: Color=[BLUE,BRICK,Color("#335745")][(k+f+3)%3]
-			block(Vector3(0,3.87+3.56*f,8.93),Vector3(17.57,1.11,.43),hue)
-			text(["병점역 상가","노래연습장","식당"][(k+f+3)%3],Vector3(0,3.89+3.56*f,9.19),.76)
+	station_square(square)
 	mount=route.frame(route.marks[6]+16)
 	for k in 9:
 		block(Vector3(-5.49+k*.911,.033,22.68),Vector3(.46,.019,3.32),LINE)
@@ -407,6 +768,57 @@ func station() -> void:
 	block(Vector3(3.89,2.98,10.73),Vector3(.797,.19,.046),LINE)
 	block(Vector3(3.89,2.12,10.64),Vector3(1.27,.49,.13),LINE)
 	text("출구 전용",Vector3(3.89,2.12,10.72),.253,INK)
+	for k in range(-2,8):
+		block(Vector3(k*3.04-1.52,-.005,-11.61),Vector3(.085,.04,6.64),LINE)
+		block(Vector3(k*3.04,.096,-13.18),Vector3(1.62,.193,.25),YELLOW)
+
+	station_platforms()
+
+func station_platforms() -> void:
+	# The railway roof sits low in the view from the ticket machine. Only
+	# the skyline beyond the track should rise above the overhead wires.
 	for k in range(-3,4):
-		block(Vector3(k*3.08,-.005,-11.61),Vector3(.085,.04,6.64),LINE)
-		block(Vector3(k*3.08+.94,.096,-13.18),Vector3(1.62,.193,.25),YELLOW)
+		var p:=Vector3(k*29,0,-99-k%3*13)
+		var h: float=[32,47,56,29,34,35,43][k+3]
+		tower(p,21.5,24,h,Color("#b6b2a8") if k else Color("#9da8b2"))
+		for x in [-8,-4,4,8]:
+			block(p+Vector3(x,h*.5,12.08),Vector3(1.07,h,.91),TAUPE)
+	block(Vector3(0,.42,-21),Vector3(91,.84,3.35),CONCRETE)
+	block(Vector3(0,.89,-19.62),Vector3(91,.08,.37),RAIL)
+	block(Vector3(0,3.38,-20.93),Vector3(92,.24,3.94),CHARCOAL)
+	for x in range(-42,43,6):
+		block(Vector3(x,2,-20.72),Vector3(.21,3.54,.21),STEEL)
+		block(Vector3(x,2.27,-18.73),Vector3(.101,2.89,.11),STEEL)
+		block(Vector3(x+2.9,2.31,-18.71),Vector3(5.7,2.08,.13),Color("#465f66"))
+		block(Vector3(x+2.9,1.37,-18.58),Vector3(6.03,.15,.11),BLUE)
+		block(Vector3(x+2.9,2.31,-18.59),Vector3(.11,2.08,.13),CONCRETE)
+		if x%12==0:
+			span(Vector3(x,6.78,-23),Vector3(x+1.42,7.92,-23),.096,.094,INK)
+			block(Vector3(x,7.93,-25),Vector3(.21,.13,7.07),CHARCOAL)
+			for z in [-24,-26]: block(Vector3(x,7.19,z),Vector3(.12,1.44,.12),STEEL)
+	for z in [-24,-26]: block(Vector3(0,6.52,z),Vector3(103,.061,.068),INK)
+	# Blue attendant's booth, glass on three sides and a reader under the hood.
+	block(Vector3(-4.74,.27,10.68),Vector3(4.52,.45,7.48),TAUPE)
+	block(Vector3(-4.6,1.46,10.53),Vector3(2.59,2.42,3.59),BLUE)
+	block(Vector3(-4.6,2.12,10.53),Vector3(2.68,1.18,3.66),GLASS)
+	block(Vector3(-4.6,2.78,10.53),Vector3(3.14,.29,4.03),Color("#d5d2be"))
+	for x in [-5.94,-3.27]:
+		for z in [8.74,10.53,12.32]:
+			block(Vector3(x,2.11,z),Vector3(.107,1.26,.108),LINE)
+	block(Vector3(-3.12,1.37,12.41),Vector3(.72,2.16,.61),BLUE)
+	block(Vector3(-3.12,1.71,12.74),Vector3(.58,.93,.08),INK)
+	block(Vector3(-3.12,1.83,12.8),Vector3(.34,.19,.055),BRICK)
+	block(Vector3(-4.61,1.05,12.35),Vector3(2.09,.79,.086),LINE)
+	text("주차 정산",Vector3(-4.61,1.07,12.43),.33,BLUE)
+	for k in range(-2,8):
+		# This row faces the driver. Layer the windscreen, paired lamps and
+		# grille over the shared parked-car mesh without adding physics bodies.
+		var x:=k*3.04
+		span(Vector3(x,1.48,-10.68),Vector3(x,.94,-9.99),1.68,.086,Color("#344855"))
+		block(Vector3(x,.61,-9.48),Vector3(1.12,.39,.12),INK)
+		block(Vector3(x,.55,-9.39),Vector3(.47,.13,.07),LINE)
+		for side in [-1,1]:
+			block(Vector3(x+.71*side,.74,-9.43),Vector3(.36,.14,.07),LINE)
+			block(Vector3(x+.97*side,1,-10.47),Vector3(.23,.125,.21),STEEL)
+		if k%3==0:
+			for side in [-1,1]: block(Vector3(x+.65*side,1.57,-11.58),Vector3(.07,.09,1.7),INK)

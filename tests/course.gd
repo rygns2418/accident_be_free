@@ -36,6 +36,10 @@ func run() -> void:
 		for word in ["작업","주의","공사","합류","차단기","단속"]:
 			if words.contains(word): hints_clean=false
 	check(hints_clean and not g.sound.GUIDANCE.has("work") and not g.sound.GUIDANCE.has("merging"),"navigation cannot reveal road events")
+	check(not city.lights.has(city.marks[4]) and city.lights.has(3908.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled ramp")
+	check(city.split_at(city.bridge-62)<0 and city.island(city.bridge-20)>city.bridge-25 and city.lanes(3100)==2,"two lanes stay open to the flyover crossing before the right fork")
+	check(city.marks[4]==city.SURFACE and city.instruction(2550)[3]==city.SURFACE and city.instruction(2586)[3]==city.fork and city.prompts[6][0]==city.SURFACE-182,"the spoken cue, HUD and divided roadway use the same decision point")
+	check(city.lanes(3435)==1 and city.lanes(3515)==2 and city.lanes(3928)==3 and city.lanes(4012)==2,"station branch, school approach and car park pocket lane counts")
 	check(city.cue_distance(4,22)<city.cue_distance(4,6) and city.cue_distance(3,22)==route.marks[2]-300,"approach lead varies, exact distance cues stay fixed")
 	check(city.split_at(city.bridge-33)>0 and city.has_wall(city.bridge+8) and city.lanes(city.bridge)==2,"right slip road opens before two marked bridge lanes")
 	check(not city.center_rail(4188) and city.center_rail(4304),"painted centerline gives way to station railing")
@@ -44,7 +48,7 @@ func run() -> void:
 	for vehicle in g.course.vehicles:
 		if vehicle.lane==&"exit": exit_car=vehicle
 		if vehicle.lane==&"local" and vehicle.kind==&"flatbed": truck=vehicle
-	check(exit_car and g.course.indicator(exit_car,city.bridge-83)==1 and g.course.track(exit_car,city.bridge-29)>5,"lead SUV signals and takes the branch outside the through lane")
+	check(exit_car and g.course.indicator(exit_car,city.bridge-83)==1 and g.course.track(exit_car,city.bridge-29)>2.5 and g.course.track(exit_car,city.island(city.bridge-20))>5.5,"lead SUV signals and takes the branch outside the through lane")
 	check(truck and g.course.indicator(truck,city.school+232)==-1 and g.course.indicator(truck,city.length-250)==1 and g.course.track(truck,4198.5)>11,"station truck merges then clears the through lane")
 	check(city.driving_edge(city.fork-30)>5 and city.driving_edge(city.fork-10)<2.2,"slip lane is drivable up to the splitter island")
 	var old:=g.course.snapshot()
@@ -206,10 +210,9 @@ func drive() -> void:
 				goal=minf(goal,3.7 if turn==0 else 4.45)
 		for k in r.lights.size():
 			var gap: float=r.stop_line(r.lights[k])-s-4
-			if gap<-.5: continue
-			if r.phase(k,g.elapsed)!=0:
+			# Signal indices preserve independent cycles, not route order.
+			if gap>=-.5 and gap<=60 and r.phase(k,g.elapsed)!=0:
 				goal=minf(goal,sqrt(maxf(gap,0)*5.0))
-			break
 		for n in g.course.vehicles.size():
 			var other:=g.course.vehicles[n]
 			if not other.visible or other.lane==&"opposite": continue
