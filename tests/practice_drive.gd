@@ -13,8 +13,10 @@ func run() -> void:
 	var args:=OS.get_cmdline_user_args()
 	var run_seed:=int(args[0]) if args else 1
 	if args.size()>1: target_kmh=float(args[1])
-	g.practice_mode=true
-	g.begin(g.Route.INDEX,run_seed)
+	var home:=args.size()>2 and args[2]=="home"
+	var stage:=g.HOME_INDEX if home else g.Route.INDEX
+	g.practice_mode=args.size()<=3 or args[3]!="free"
+	g.begin(stage,run_seed)
 	await physics_frame
 	var road:=g.course
 	var r:=road.route
@@ -30,13 +32,14 @@ func run() -> void:
 		var drop: Vector2=r.next_speed_drop(s)
 		if drop.x<70: goal=minf(goal,sqrt(pow(drop.y/3.6,2)+3.8*maxf(0,drop.x-8)))
 		if s>r.length-160: goal=minf(goal,7.4)
-		if s<r.marks[1]+12: goal=6
-		for turn in [0,1,2,3,6]:
+		if s<r.marks[0 if home else 1]+12: goal=6
+		for turn in r.signal_turns:
 			var ahead:=r.marks[turn]-s
 			if ahead<46 and ahead> -13:
 				goal=minf(goal,3.7 if turn==0 else 4.45)
 				if not signalled.has(turn):
-					g.driver.signal_turn(-1 if turn in [0,6] else 1)
+					var side:=signi(r.signal_turns[turn])
+					if g.driver.turn_signal!=side: g.driver.signal_turn(side)
 					signalled[turn]=s
 		for k in r.lights.size():
 			var gap:=r.stop_line(r.lights[k])-s-4
@@ -71,11 +74,11 @@ func run() -> void:
 		if tick%30==0: await physics_frame
 		if tick%4000==0: print("drive ",g.elapsed," s=",s," turns=",road.passed," slowest=",slowest)
 	print("Finish ",Game.State.keys()[g.state]," at ",road.distance," seed=",run_seed," peak=",max_speed*3.6," ",g.report)
-	check(g.state==Game.State.CLEAR and road.passed==7,"practice drive from gate to station")
+	check(g.state==Game.State.CLEAR and road.passed==7,r.start_label+" to "+r.end_label+" complete")
 	check(road.violations==0 and signalled.size()==5,"signalled all five turns and obeyed lights")
 	check(g.recorder.practice_frames.size()==5,"saved all five revisit points")
-	if run_seed==1 and target_kmh==48:
+	if g.practice_mode and run_seed==1 and target_kmh==48:
 		check(road.rules.hazard_count>=2 and road.rules.responses>=2,"braked for both a crossing vehicle and a stopping lead")
-	check(g.profile.best(g.Route.INDEX,true)>=0 and g.profile.best(g.Route.INDEX)<0,"separate practice score")
+	check(g.profile.best(stage,g.practice_mode)>=0 and g.profile.best(stage,not g.practice_mode)<0,"separate course score")
 	g.sound.shutdown()
 	quit(1 if failed else 0)

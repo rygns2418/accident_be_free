@@ -14,6 +14,14 @@ const CABIN = {
 	"tick":preload("res://audio/byeongjeom/tick.wav"),
 }
 const GUIDANCE = {
+	"under":preload("res://audio/byeongjeom/under.wav"),
+	"park300":preload("res://audio/byeongjeom/park300.wav"),
+	"parkroad":preload("res://audio/byeongjeom/parkroad.wav"),
+	"bank300":preload("res://audio/byeongjeom/bank300.wav"),
+	"bank":preload("res://audio/byeongjeom/bank.wav"),
+	"hak300":preload("res://audio/byeongjeom/hak300.wav"),
+	"hak":preload("res://audio/byeongjeom/hak.wav"),
+	"homegate":preload("res://audio/byeongjeom/homegate.wav"),
 	"humansia":preload("res://audio/byeongjeom/humansia.wav"),
 	"surface":preload("res://audio/byeongjeom/surface.wav"),
 	"bridge":preload("res://audio/byeongjeom/bridge.wav"),

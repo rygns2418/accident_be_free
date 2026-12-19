@@ -101,11 +101,12 @@ func needs_caution(game,s: float,x: float) -> bool:
 	var course=game.course
 	var r: City=course.route
 	if s<140 or s>r.length-343 or game.driver.reversing or course.hazard_active(): return true
-	for index in Lanes.TURN_LEAD:
+	for index in r.signal_turns:
 		if s>r.marks[index]-55 and s<r.marks[index]+18: return true
 	for bus: Vector3 in course.parked_coaches:
 		if absf(x-bus.y)<2.35 and s>=bus.x-bus.z-37 and s<=bus.x+bus.z: return true
-	if absf(s-r.SCHOOL_TABLE)<18 or absf(s-r.GARAGE_ENTRY)<12: return true
+	for point in r.caution_points:
+		if absf(s-point.x)<point.y: return true
 	for i in r.lights.size():
 		var gap:=r.stop_line(r.lights[i])-s
 		if gap>=-3 and gap<=65 and r.phase(i,game.elapsed)!=0: return true

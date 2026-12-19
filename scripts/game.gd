@@ -52,6 +52,9 @@ const S5_STRAGGLER_START_X := 4.45
 const S5_STRAGGLER_CLEAR_X := 0.10
 const S5_STRAGGLER_STOP_X := -12.5
 const STAGE_COUNT := 5
+const HomeRoute = preload("res://scripts/home_route.gd")
+const HomeCourse = preload("res://scripts/home_course.gd")
+const HOME_INDEX := HomeRoute.HOME_INDEX
 const Dongtan = preload("res://scripts/dongtan.gd")
 const Route = preload("res://scripts/dongtan_route.gd")
 const Course = preload("res://scripts/drive_course.gd")
@@ -206,7 +209,7 @@ func load_stage(index: int) -> void:
 	if pending and pending.is_valid(): pending.kill()
 	report.clear()
 	sound.activate(false)
-	sound.station_course=index==Route.INDEX
+	sound.station_course=index>=Route.INDEX
 	mouse_drag=false
 	mouse_yaw=0
 	recorder=Recorder.new()
@@ -297,7 +300,9 @@ func load_stage(index: int) -> void:
 	elapsed = 0
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
-	course=Dongtan.new() if stage==Route.INDEX else null
+	course=null
+	if stage==Route.INDEX: course=Dongtan.new()
+	elif stage==HOME_INDEX: course=HomeCourse.new()
 	street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
@@ -350,7 +355,7 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 	return car
 
 func show_menu(index: int) -> void:
-	if index<0 or index>Route.INDEX: return
+	if index<0 or index>HOME_INDEX: return
 	state = State.MENU
 	if index<STAGE_COUNT: last_short=index
 	load_stage(index)
@@ -395,7 +400,7 @@ func apply_settings() -> void:
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int,run_seed:=-1) -> void:
-	if index<0 or index>Route.INDEX: return
+	if index<0 or index>HOME_INDEX: return
 	load_stage(index)
 	state = State.DRIVING
 	if course:
@@ -497,6 +502,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_UP]:
 			if course: select_course_mode(not practice_mode)
 			else: browse_step(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1)
+		elif state==State.MENU and course and event.button_index in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
+			show_menu(HOME_INDEX if stage==Route.INDEX else Route.INDEX)
 		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			show_menu(last_short if course else Route.INDEX)
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
@@ -548,6 +555,9 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
 				if not course: show_menu(key-KEY_1)
+				elif key in [KEY_1,KEY_2]:
+					var target:=HOME_INDEX if key==KEY_2 else Route.INDEX
+					if stage!=target: show_menu(target)
 			KEY_UP,KEY_LEFT:
 				if course: select_course_mode(not practice_mode)
 				else: browse_step(-1)
@@ -1950,6 +1960,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		"time":elapsed,"speed":driver.velocity.length()*3.6,"points":recorder.grade(stage),"stage":stage}
 	if course:
 		driver.clear_course_shake()
+		report.journey=course.route.start_label+" → "+course.route.end_label
 		report.practice=course.practice_enabled
 		if course.practice_enabled:
 			report.impact_kmh=course.rules.impact_kmh

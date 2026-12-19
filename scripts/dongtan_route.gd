@@ -85,7 +85,13 @@ var prompts: Array=[]
 # define the changes. Keep the station approach at its local-street pace.
 var speed_zones: Array[Vector2]=[]
 
-func _init() -> void:
+# Signed lead in metres before each required turn. Negative means left.
+var signal_turns: Dictionary={0:-6.0,1:8.0,2:11.0,3:11.0,6:-8.0}
+var caution_points: Array[Vector2]=[Vector2(SCHOOL_TABLE,18),Vector2(GARAGE_ENTRY,12)]
+var homebound:=false
+
+func _init(outbound:=true) -> void:
+	if not outbound: return
 	directions=DIRECTIONS
 	places=PLACES
 	roads=ROADS

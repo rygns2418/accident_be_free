@@ -1650,7 +1650,10 @@ func station() -> void:
 	text("정차",Vector3(0,1.25,-5.3),.54,MINT)
 
 func pedestrians() -> void:
-	for s in [15,38,252,544.5,1191,1594,2884,3716,3982,4179,4246,4278,4300,4315,4335,4353,4366,route.marks[6],4305,4332]:
+	add_walkers([15,38,252,544.5,1191,1594,2884,3716,3982,4179,4246,4278,4300,4315,4335,4353,4366,route.marks[6],4305,4332])
+
+func add_walkers(locations: Array) -> void:
+	for s in locations:
 		for i in 2:
 			var person:=Node3D.new()
 			world.add_child(person)

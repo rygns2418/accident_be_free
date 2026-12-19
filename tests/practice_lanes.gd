@@ -51,7 +51,7 @@ func check_boundaries() -> void:
 	var phantom: Array = []
 	for p in [[52,-1.8], [192,-9.0], [194,1.8], [368,-1.8], [1060,-1.8],
 			[1149,-1.8], [1450,-1.8], [1680,-1.8], [1750,-1.8], [1870,1.8],
-			[2300,-9.0], [2602,1.8], [route.bridge-30,1.8], [3376,-1.8],
+			[2300,-9.0], [2602,1.8], [route.fork-34,5.4], [route.bridge-30,1.8], [3376,-1.8],
 			[3450,-1.8], [route.school,-1.8], [4100,-1.8], [4210,1.8], [4324,-1.8]]:
 		if crossing(p[0],p[1],1) != 0 or crossing(p[0],p[1],-1) != 0: phantom.append(p)
 	check(phantom.is_empty(), "no false lane changes at centre lines, bus lanes, ramp and access gaps %s" % [phantom])

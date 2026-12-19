@@ -16,6 +16,7 @@ signal rewind_requested
 signal retry_pressed
 signal practice_requested(section: String)
 signal mode_requested(practice: bool)
+var course_index: int
 var mode_buttons: Array[Button]=[]
 var mode_brief: Label
 var mode_score: Label
@@ -145,8 +146,8 @@ class NavMap extends Control:
 			for i in [0,-1]:
 				draw_circle(route.overview[i],5,INK)
 				draw_circle(route.overview[i],3.6,ACCENT if i==-1 else MINT)
-			draw_string(label_font,Vector2(14,98),route.end_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
-			draw_string(label_font,Vector2(168,18),route.start_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
+			draw_string(label_font,Vector2(10,16) if route.homebound else Vector2(14,98),route.start_label if route.homebound else route.end_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
+			draw_string(label_font,Vector2(132,39) if route.homebound else Vector2(168,18),route.end_label if route.homebound else route.start_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
 			if not overview_only:
 				var p:=route.map_point(player_pos)
 				var v:=(route.map_point(player_pos+player_forward)-p).normalized()
@@ -511,6 +512,7 @@ func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> vo
 	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
 	opt.add_theme_font_size_override("font_size",15)
 	if route:
+		course_index=stage
 		course_menu(route)
 		show_course_mode(practice)
 		return
@@ -538,10 +540,16 @@ func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> vo
 	label(tag,"0%d     %s"%[stage+1,AREA[stage]],Vector2(19,0),Vector2(280,54),16,WHITE,true)
 
 func course_menu(route: Route) -> void:
-	label(root,"일반 코스    /    연속 주행",Vector2(50,158),Vector2(425,30),16,MINT,true)
+	for i in 2:
+		var selected:=course_index==Route.INDEX+i
+		var tab:=button(root,["1     병점역 방면","2     금호어울림 방면"][i],Vector2(48+i*211,153),Vector2(203,45),stage_chosen.emit.bind(Route.INDEX+i),false,selected)
+		tab.add_theme_font_size_override("font_size",16)
+		if selected:
+			tab.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			plate(tab,Vector2(1,42),Vector2(201,3),MINT)
 	var card:=plate(root,Vector2(48,211),Vector2(414,290),PANEL)
-	label(card,Route.NAME+"  →  병점역",Vector2(19,12),Vector2(390,40),22,WHITE,true)
-	label(card,"동탄중앙로    /    10용사로    /    떡전골로",Vector2(20,54),Vector2(386,23),15,MUTED)
+	label(card,"병점역  →  "+Route.NAME if route.homebound else Route.NAME+"  →  병점역",Vector2(19,12),Vector2(390,40),22,WHITE,true)
+	label(card,"떡전골로  /  10용사로  /  동탄공원로  /  동탄지성로" if route.homebound else "동탄중앙로    /    10용사로    /    떡전골로",Vector2(20,54),Vector2(386,23),15,MUTED)
 	mode_score=label(card,"",Vector2(268,244),Vector2(122,32),15,MUTED,true)
 	mode_score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var preview:=NavMap.new()
@@ -553,17 +561,17 @@ func course_menu(route: Route) -> void:
 	preview.overview_only=true
 	preview.route=route
 	card.add_child(preview)
-	label(card,"%.1f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(21,244),Vector2(228,32),17,MINT,true)
+	label(card,"%.2f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(21,244),Vector2(228,32),17,MINT,true)
 	mode_brief=wrapped(root,"",Vector2(50,507),Vector2(464,76),16,WHITE)
 	for i in 2:
 		var item:=button(root,["자유모드","주행연습모드"][i],Vector2(48+106*i,589),Vector2(100+32*i,57),mode_requested.emit.bind(i==1))
 		item.add_theme_font_size_override("font_size",16)
 		mode_buttons.append(item)
 	button(root,"코스 출발   Enter",Vector2(298,589),Vector2(164,57),primary_pressed.emit,true)
-	label(root,"←  →    모드 선택          N    단편 모드          O    설정",Vector2(50,660),Vector2(436,27),15,MUTED)
+	label(root,"1 · 2   방면 선택      ← →   모드 선택      N   단편 모드",Vector2(50,660),Vector2(436,27),15,MUTED)
 
 func show_course_mode(practice: bool) -> void:
-	var score:int=profile.best(Route.INDEX,practice)
+	var score:int=profile.best(course_index,practice)
 	mode_score.text="최고 %d점"%score if score>=0 else "미완주"
 	for i in mode_buttons.size():
 		var selected:=i==int(practice)
@@ -575,7 +583,8 @@ func show_course_mode(practice: bool) -> void:
 			box.set_border_width_all(2 if selected else 1)
 			item.add_theme_stylebox_override(state,box)
 		item.add_theme_color_override("font_color",MINT if selected else MUTED)
-	mode_brief.text="정문에서 좌회전해 역 주차장까지 자유롭게 주행하세요.\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
+	var brief:="역 주차장에서 우회전해 금호어울림 정문 안에 정차하세요." if course_index>Route.INDEX else "정문에서 좌회전해 역 주차장까지 자유롭게 주행하세요."
+	mode_brief.text=brief+"\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
 	if practice:
 		mode_brief.text="차로 변경과 회전 전에 Z / X로 방향을 알리세요.\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL\n앞차 제동등과 교차로 양쪽을 살피세요."
 
@@ -699,7 +708,7 @@ func update_course(car,route: Route,s: float,off_road: bool,view_name: String,ru
 	var cue_data:=route.instruction(s)
 	var dist:=maxf(0,cue_data[3]-s)
 	var instruction:="%s   ·   %d m   %s"%[cue_data[0],roundi(dist),cue_data[1]]
-	if step==route.marks.size()-1: instruction="병점역   ·   민트색 구역에 정차"
+	if step==route.marks.size()-1: instruction=route.end_label+"   ·   민트색 구역에 정차"
 	if off_road: instruction="경로 이탈 주의   ·   차도로 복귀"
 	var hint:="%s   /   %.2f km 남음"%[route.lane_hint(s),left*.001]
 	update_drive(car.speed,view_name,instruction,hint,left,car.hazards_on,car.hazard_lit)
@@ -820,7 +829,7 @@ func report_card(data: Dictionary,rec) -> void:
 	plate(root,Vector2.ZERO,Vector2(1280,720),Color("#08111b54"))
 	var card:=plate(root,Vector2(36,58),Vector2(534,604),PANEL)
 	plate(card,Vector2.ZERO,Vector2(534,4),tint)
-	var section: String=("주행연습모드" if data.get("practice",false) else "자유모드")+"    /    금호어울림 → 병점역"
+	var section: String=("주행연습모드" if data.get("practice",false) else "자유모드")+"    /    "+str(data.get("journey",""))
 	if data.stage<Route.INDEX: section="주행 분석     /     0%d    %s"%[data.stage+1,TITLES[data.stage]]
 	label(card,section,Vector2(32,23),Vector2(476,33),16,tint,true)
 	label(card,data.title,Vector2(30,63),Vector2(486,61),36,WHITE,true)

@@ -9,7 +9,7 @@ func run() -> void:
 	press_key(KEY_N)
 	check(g.course!=null and not g.driver.short_drive,"N enters the continuous course")
 	var station:=g.course
-	for key in [KEY_1,KEY_2,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+	for key in [KEY_1,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
 		press_key(key)
 	check(g.course==station and g.stage==g.Route.INDEX,"changing the drive mode keeps the same course preview")
 	var pad:=InputEventJoypadButton.new()
@@ -18,9 +18,9 @@ func run() -> void:
 		pad.button_index=direction
 		g._unhandled_input(pad)
 	check(g.course==station,"gamepad mode selection keeps the same station preview")
-	g.show_menu(6)
-	g.begin(6)
-	check(g.course==station and g.state==Game.State.MENU,"retired course index cannot open or start a drive")
+	g.show_menu(7)
+	g.begin(7)
+	check(g.course==station and g.state==Game.State.MENU,"invalid course index cannot open or start a drive")
 	press_key(KEY_N)
 	check(g.stage==1 and g.driver.short_drive,"N returns to the selected short drive")
 	press_key(KEY_N)
@@ -38,7 +38,7 @@ func run() -> void:
 	for cue in route.prompts:
 		valid=valid and cue[0]>previous and cue[0]<route.length and g.sound.GUIDANCE.has(cue[1])
 		previous=cue[0]
-	check(valid and route.prompts.size()==10 and g.sound.GUIDANCE.size()==10,"ordered navigation events all have synthesized cues")
+	check(valid and route.prompts.size()==10 and g.sound.GUIDANCE.size()==18,"ordered navigation events all have synthesized cues")
 	check(route.outer(323)>5 and route.outer(640)<2.3 and route.bus_lane(518),"the work lane tapers before the pedestrian bridge")
 	check(route.at(1276).y>3.1 and route.at(route.bridge).y<.1,"terrain follows the approach to the overpass")
 	check(route.instruction(route.fork-86)[3]==route.fork and route.instruction(route.school-65)[1]=="직진","screen guidance distinguishes both straight crossings")

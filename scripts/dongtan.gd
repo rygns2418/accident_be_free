@@ -15,7 +15,8 @@ var crossing: Array[Traffic]=[]
 var prompt_index:=0
 var gate_arrow: Label3D
 var gate_arm: Node3D
-var scenery: Scenery
+const Streetscape = preload("res://scripts/course_scenery.gd")
+var scenery: Streetscape
 var driver: Node3D
 var hazards: Hazards
 
@@ -38,6 +39,10 @@ func batch_static() -> void:
 	pass
 
 func build_scenery() -> void:
+	setup_lighting()
+	install_scenery(Scenery.new(),route.marks[0])
+
+func setup_lighting() -> void:
 	var sky:=ProceduralSkyMaterial.new()
 	sky.sky_top_color=Color("#6286ab")
 	sky.sky_horizon_color=Color("#f4eddb")
@@ -53,11 +58,13 @@ func build_scenery() -> void:
 		elif child is WorldEnvironment:
 			child.environment.ambient_light_color=Color("#d9e3ee")
 			child.environment.ambient_light_energy=.41
-	scenery=Scenery.new()
+
+func install_scenery(scene,turn: float) -> void:
+	scenery=scene
 	scenery.build(self,route)
 	gate_arm=scenery.boom
 	gate_arrow=Art.sign_text(self,"←",Vector3.ZERO,.75,Color("#62ff99"))
-	gate_arrow.transform=signal_mount(route.marks[0]).translated_local(Vector3(-1.53,5.49,.21))
+	gate_arrow.transform=signal_mount(turn).translated_local(Vector3(-1.53,5.49,.21))
 	gate_arrow.visibility_range_end=55
 	var back:=Art.box(self,gate_arrow.position,Vector3(.94,.76,.32),Color("#14191b"))
 	back.transform=gate_arrow.transform.translated_local(Vector3(0,0,-.21)).scaled_local(Vector3(.94,.76,.32))
@@ -68,7 +75,7 @@ func build(stage: int) -> void:
 	for i in lamps.size():
 		var arm: Node3D=lamps[i][0].get_parent()
 		var j:=route.lights[i]
-		var school:=j==route.marks[0] or j in [route.marks[2],route.marks[3],route.school,route.school+91]
+		var school:=school_mast(j)
 		var tint:=Color("#d78a23") if school else Color("#717476")
 		for n in [0,1]: arm.get_child(n).material_override=Art.material(tint)
 		for y in [.23,1.36,4.57]:
@@ -77,6 +84,9 @@ func build(stage: int) -> void:
 			Art.box(arm,Vector3(x,5.91,.16),Vector3(2.3,.07,.59),Color("#111619"))
 			for side in [-1,1]:
 				Art.box(arm,Vector3(x+side*.81,5.94,0),Vector3(.073,.31,.073),tint)
+
+func school_mast(j: float) -> bool:
+	return j==route.marks[0] or j in [route.marks[2],route.marks[3],route.school,route.school+91]
 
 func signal_mount(j: float) -> Transform3D:
 	if j==route.marks[0]: return route.frame(5).translated_local(Vector3(-.56,-.36,-21.5))
@@ -91,18 +101,25 @@ func signal_mount(j: float) -> Transform3D:
 func refresh_lights(t: float) -> void:
 	super.refresh_lights(t)
 	if not scenery: return
-	var gate:=lamps.size()-1
+	refresh_gate(t)
+	scenery.animate(t,display_distance)
+	if not driver: return
+	scenery.show_speed(display_distance,driver.speed)
+	refresh_indicators(t)
+
+func refresh_gate(t: float) -> void:
+	protected_left(lamps.size()-1,t)
+	gate_arm.rotation.z=-1.48*smoothstep(route.marks[6]-3,route.marks[6]+5,display_distance)
+
+func protected_left(gate: int,t: float) -> void:
 	gate_arrow.visible=route.phase(gate,t)==0
 	if gate_arrow.visible:
 		# Protected left. The through signals stay red.
 		for k in [0,3]:
 			lamps[gate][k].material_override=Art.material(Color("#242a2c"))
 			lamps[gate][k+2].material_override=Art.emissive(LAMP_COLORS[2],1.05)
-	# A distance-driven gate also works while scrubbing a replay.
-	gate_arm.rotation.z=-1.48*smoothstep(route.marks[6]-3,route.marks[6]+5,display_distance)
-	scenery.animate(t,display_distance)
-	if not driver: return
-	scenery.show_speed(display_distance,driver.speed)
+
+func refresh_indicators(t: float) -> void:
 	for i in vehicles.size():
 		var car: Vehicle=vehicles[i]
 		if not car.visible or car.indicators.is_empty(): continue
@@ -172,8 +189,11 @@ func barrier_segment(s: float,x1: float,x2: float,half: float) -> void:
 	var rail:=Art.solid(self,(a+b)*.5,Vector3(.14,1.1,a.distance_to(b)+.02))
 	rail.basis=Basis.looking_at(a.direction_to(b))
 
+func make_vehicle(_kind: StringName) -> Vehicle:
+	return Vehicle.new()
+
 func add_vehicle(game,role: StringName,kind: StringName,s: float,x: float,paint: Color,pace: float,entry:=0.0,right_at:=INF) -> void:
-	var car:=Vehicle.new()
+	var car:=make_vehicle(kind)
 	car.kind=kind
 	car.track=x
 	car.entry=entry
@@ -260,7 +280,10 @@ func populate(game) -> void:
 	add_vehicle(game,&"opposite",&"sedan",3414,-5.4,WHITE,0)
 	add_vehicle(game,&"opposite",&"sedan",3422,-1.8,Color("#903838"),0)
 	add_vehicle(game,&"opposite",&"box",3441,-5.4,WHITE,0)
-	for i in 4:
+	bind_traffic(game,4)
+
+func bind_traffic(game,count: int) -> void:
+	for i in count:
 		var car=game.add_car(Vector3.ZERO,Vector3.RIGHT,11.0,i+2,&"cross")
 		car.hide()
 		car.collision_layer=0
@@ -474,6 +497,40 @@ func release_clear(car: Vehicle,s: float) -> bool:
 		if absf(offsets[k]-s)<18 and absf(track(other,offsets[k])-car.track)<2.05: return false
 	return true
 
+func traffic_active(car: Vehicle,s: float,horizon: float) -> bool:
+	if absf(s-distance)>=horizon or s<=route.marks[1]-58 or s>=route.marks[6]+57: return false
+	if s>=car.right_at+36: return false
+	match car.lane:
+		&"opposite":
+			if s>3466 and s<route.school-54: return false
+			if car.entry>0 and s<route.fork-176: return false
+		&"district": return s<404
+		&"school_turn": return s<1251
+		&"passing": return s<1436
+		&"inner": return s<=route.marks[2]+63
+		&"slip": return s<route.fork+12
+		&"exit": return s<route.bridge-8
+		&"surface": return s<=route.marks[5]+68
+		&"left": return s<Route.COACH_JUNCTION+36
+		&"local": return car.kind!=&"flatbed" or s<=4199
+		&"adjacent": return s<=route.marks[3]+63
+	return true
+
+func signal_line(car: Vehicle,s: float,light: float) -> float:
+	if car.lane==&"opposite":
+		if route.service_road(s) and s>route.bridge+30: return INF
+		# Both directions use the same zebra by the overpass.
+		return light-11.8 if light==route.flyover_signal else light+STOP
+	if car.lane==&"exit" and light>route.flyover_signal: return INF
+	return route.stop_line(light)
+
+func traffic_merging(car: Vehicle,s: float) -> bool:
+	var truck:=car.kind==&"flatbed" and car.lane==&"local"
+	return (truck and s>route.school+216 and s<route.school+296) or (car.lane==&"kerb" and s>3950 and s<4030) or (car.lane==&"passing" and s>1240 and s<1321)
+
+func extra_half_length(_car: Vehicle) -> float:
+	return 0.0
+
 func move_traffic(game,dt: float) -> void:
 	if dt>0: advance_guidance(game)
 	var player_x: float=(game.driver.position-route.at(distance)).dot(route.right(distance))
@@ -503,21 +560,7 @@ func move_traffic(game,dt: float) -> void:
 			if not opposite and s>=distance+ACTIVATE_AT: continue
 			if not release_clear(car,s): continue
 		var horizon:=RETIRE_AT if car.visible and not opposite else ACTIVATE_AT
-		var active:=s>route.marks[1]-58 and s<route.marks[6]+57 and absf(s-distance)<horizon
-		if opposite and s>3466 and s<route.school-54: active=false
-		if opposite and car.entry>0 and s<route.fork-176: active=false
-		if car.lane==&"district" and s>=404: active=false
-		if s>=car.right_at+36: active=false
-		if car.lane==&"school_turn" and s>=1251: active=false
-		if car.lane==&"passing" and s>=1436: active=false
-		if car.lane==&"inner" and s>route.marks[2]+63: active=false
-		if car.lane==&"slip" and s>=route.fork+12: active=false
-		if car.lane==&"exit" and s>=route.bridge-8: active=false
-		if car.lane==&"surface" and s>route.marks[5]+68: active=false
-		if car.lane==&"left" and s>=Route.COACH_JUNCTION+36: active=false
-		if car.lane==&"local" and car.kind==&"flatbed" and s>4199: active=false
-		if car.lane==&"adjacent" and s>route.marks[3]+63: active=false
-		if not active:
+		if not traffic_active(car,s,horizon):
 			# A long wait can leave several cars parked at the same visibility
 			# boundary. Require a fresh gap before each one re-enters the flow.
 			if car.visible and not opposite and s>=distance+RETIRE_AT: car.speed=0
@@ -534,40 +577,45 @@ func move_traffic(game,dt: float) -> void:
 		if hazards and hazards.acceleration>0 and hazards.runner.visible:
 			clearance=minf(clearance,hazards.cross_clearance(car,s,x))
 		pace=minf(pace,sqrt(6.0*clearance))
-		# The recorded return lanes serve the street-level crossings.
-		if not (opposite and route.service_road(s) and s>route.bridge+30):
-			for j in route.lights.size():
-				var light:=route.lights[j]
-				if car.lane==&"exit" and light>route.flyover_signal: continue
-				var line:=light+STOP if opposite else route.stop_line(light)
-				# Both directions use the same zebra by the overpass.
-				if opposite and light==route.flyover_signal: line=light-11.8
-				var gap: float=(line-s)*dir-2.85
-				if gap<-.25 or gap>68: continue
-				var phase:=route.phase(j,game.elapsed)
-				if phase==0: continue
-				# On amber, avoid snapping a moving car to zero at the line
-				# if it is already too close to stop under firm braking.
-				if phase==1 and car.speed>1.0 and car.speed*car.speed>8.0*maxf(0,gap): continue
-				clearance=minf(clearance,maxf(0,gap))
-				pace=minf(pace,sqrt(6.0*clearance))
-		var truck:=car.kind==&"flatbed" and car.lane==&"local"
-		var merging: bool=(truck and s>route.school+216 and s<route.school+296) or (car.lane==&"kerb" and s>3950 and s<4030) or (car.lane==&"passing" and s>1240 and s<1321)
+		var overhang:=extra_half_length(car)
+		for j in route.lights.size():
+			var light:=route.lights[j]
+			if absf(light-s)>110: continue
+			var gap: float=(signal_line(car,s,light)-s)*dir-2.85-overhang
+			if gap<-.25 or gap>68: continue
+			var phase:=route.phase(j,game.elapsed)
+			if phase==0: continue
+			# On amber, avoid snapping a moving car to zero at the line
+			# if it is already too close to stop under firm braking.
+			# The target speed was computed one integration step ago. Do
+			# not turn normal braking into acceleration on the final step.
+			if phase==1 and car.speed>1.0 and car.speed*car.speed>8.0*maxf(0,gap+dt*car.speed): continue
+			clearance=minf(clearance,maxf(0,gap))
+			pace=minf(pace,sqrt(6.0*clearance))
+		var merging:=traffic_merging(car,s)
+		var blocked:=false
 		for k in vehicles.size():
 			if i==k or not vehicles[k].visible or (vehicles[k].lane==&"opposite")!=opposite: continue
 			var space: float=(offsets[k]-s)*dir
 			if space<=0 or space>72: continue
 			var other:=vehicles[k].speed
 			if opposite and (vehicles[k].cruise==0 or vehicles[k].track!=car.track): continue
+			# A red queue can extend to the very end of a visible road.
+			# Hold the next arrival outside until its full body fits.
+			if opposite and not car.visible and space<6.5:
+				blocked=true
+				break
 			if not opposite:
 				var other_x:=track(vehicles[k],offsets[k])
 				if absf(other_x-x)>2.05 and not (merging and absf(other_x)<2.05): continue
+				space-=overhang+extra_half_length(vehicles[k])
 			if car.speed<=.05 and space<6.95: pace=0
 			else: pace=minf(pace,follow_speed(space,other))
 			clearance=minf(clearance,maxf(0,space-5.4))
+		if blocked: continue
 		if not opposite and (absf(player_x-x)<2.12 or merging and absf(player_x)<2.12):
 			var gap:=distance-s
-			if gap>0 and gap<72: pace=minf(pace,follow_speed(gap,maxf(0,game.driver.speed)))
+			if gap>0 and gap<72: pace=minf(pace,follow_speed(gap-overhang,maxf(0,game.driver.speed)))
 			if merging and x>2.12 and gap<=0 and gap> -8 and game.driver.speed>car.speed:
 				pace=0
 		# Traffic joining a clear road is already moving. Bound its first
@@ -589,24 +637,31 @@ func move_traffic(game,dt: float) -> void:
 		place_car(game,car,target,target.direction_to(ahead),i)
 	move_crossing(game,dt)
 
-func move_crossing(game,dt: float) -> void:
+func crossing_open(j: float,k: int) -> bool:
+	if route.crossing_only(j) or route.service_road(j): return false
+	if k>=2 and j!=route.school: return false
+	return j==route.marks[2] or j==route.marks[3] or not route.marks.has(j)
+
+func crossing_axis(j: float,side: float) -> Transform3D:
 	# Across the two bends the through road is parallel to the departure
 	# street. Its heading is not perpendicular to the middle of a turn.
+	var heading:=route.right(j)*side
+	var origin:=route.spot(j,route.median(j))-route.forward(j)*side*2.1
+	if j==route.marks[2] or j==route.marks[3]:
+		heading=route.forward(j+18)
+		origin=route.spot(j+18,-3.6)-heading*18
+	return Transform3D(Basis.looking_at(heading),origin)
+
+func move_crossing(game,dt: float) -> void:
 	for k in crossing.size():
 		var car:=crossing[k]
 		var present:=false
 		for i in route.lights.size():
 			var j:=route.lights[i]
-			if absf(distance-j)>118 or route.crossing_only(j) or route.service_road(j): continue
-			if k>=2 and j!=route.school: continue
-			var bend:=j==route.marks[2] or j==route.marks[3]
-			if not bend and route.marks.has(j): continue
-			var side:=1.0 if k%2==0 else -1.0
-			var heading:=route.right(j)*side
-			var origin:=route.spot(j,route.median(j))-route.forward(j)*side*2.1
-			if bend:
-				heading=route.forward(j+18)
-				origin=route.spot(j+18,-3.6)-heading*18
+			if absf(distance-j)>118 or not crossing_open(j,k): continue
+			var axis:=crossing_axis(j,1.0 if k%2==0 else -1.0)
+			var heading:=-axis.basis.z
+			var origin:=axis.origin
 			var t: float=route.cycle(i,game.elapsed)-[28.0,29.8,30.3,31.6][k]
 			var p:=origin+heading*t*car.speed
 			# Once in the intersection a blocked car continues from its real

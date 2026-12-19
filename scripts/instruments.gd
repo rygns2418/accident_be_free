@@ -180,16 +180,18 @@ func side_road(path: PackedVector3Array,origin: Vector2,axis: Vector3,width: flo
 func road_map(city: City,origin: Vector2,axis: Vector3) -> void:
 	for j in route.junctions:
 		if j<progress-32 or j>progress+87 or city.crossing_only(j): continue
-		if j==city.fork: continue
+		if not city.homebound and j==city.fork: continue
 		var path:=PackedVector3Array()
 		var at:=city.frame(j-16).translated_local(Vector3(0,0,-17))
 		for x in range(-53,54,2):
 			path.append(at*Vector3(x,0,0))
 		side_road(path,origin,axis,8)
-		if j in [city.marks[2],city.marks[3],city.marks[6]]:
+		var index:=city.marks.find(j)
+		if city.signal_turns.has(index) and index>0:
 			path.clear()
 			for z in range(0,55,2): path.append(at*Vector3(0,0,-z))
 			side_road(path,origin,axis,11)
+	if city.homebound: return
 	for j in [city.fork,city.bridge-20]:
 		if j<progress-47 or j>progress+128: continue
 		var branch:=PackedVector3Array()
@@ -232,5 +234,5 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	txt(symbol,1194,575,38,accent,true,true)
 	txt("정차" if parking else cue[1],1194,615,16 if str(cue[1]).length()>4 else 20,ice,true,true)
 	var label: String=cue[0]
-	txt("병점역 앞" if parking else label,1194,641,14 if label.length()>6 else 15,mid,false,true)
+	txt(route.end_label if parking else label,1194,641,14 if label.length()>6 else 15,mid,false,true)
 	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

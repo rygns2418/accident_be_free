@@ -15,6 +15,9 @@ var first_junction: float
 var reaction_time: float
 var color: int
 var runner: Traffic
+var crossings: Array[float]=[]
+var brake_until:=4020.0
+var zebra_signals: Array[float]=[1776.0,2076.0,3160.0]
 
 var brake_index:=-1
 var brake_count:=0
@@ -87,7 +90,7 @@ func advance(road,game,dt: float,player_x: float) -> void:
 	elif not active() and s>=first_junction-115:
 		stage_crossing(road,game,s,speed,player_x)
 	var next:=brake_after if brake_count==0 else maxf(last_brake_s+550,second_brake_after)
-	if brake_count<2 and not active() and s>=next and s<4020 and speed>=7.5 and not game.driver.braking:
+	if brake_count<2 and not active() and s>=next and s<brake_until and speed>=7.5 and not game.driver.braking:
 		try_brake(road,s,speed,player_x)
 
 # Do not create the incident on top of a driver being overtaken or tailgated.
@@ -106,7 +109,7 @@ func try_brake(road,s: float,speed: float,player_x: float) -> void:
 	var relative: float=road.route.signed_distance(s)
 	if absf(relative)<21:
 		var near:=s-relative
-		if near not in [1776.0,2076.0,3160.0] or relative+16<after_walk: return
+		if near not in zebra_signals or relative+16<after_walk: return
 	var best:=-1
 	var gap:=49.0
 	for n in road.vehicles.size():
@@ -142,10 +145,13 @@ func stage_crossing(road,game,s: float,speed: float,player_x: float) -> void:
 		hide_runner()
 		junction=0
 	if junction==0:
-		for j in [368.0,1400.0,r.COACH_JUNCTION,2191.0,2520.0,r.GARAGE_SIGNAL,r.length-343]:
+		var candidates:=crossings
+		if candidates.is_empty():
+			candidates=[368.0,1400.0,r.COACH_JUNCTION,2191.0,2520.0,r.GARAGE_SIGNAL,r.length-343]
+		for j in candidates:
 			if j<first_junction or j-s>115 or j-s<36: continue
 			var i: int=r.lights.find(j)
-			if r.phase(i,game.elapsed)!=0: continue
+			if i<0 or r.phase(i,game.elapsed)!=0: continue
 			junction=j
 			runner_x=CROSS_START
 			runner.speed=0
