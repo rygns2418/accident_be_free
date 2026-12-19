@@ -28,6 +28,65 @@ func press_key(key: Key, logical_only:=false) -> void:
 	ev.pressed=false
 	root.push_input(ev,true)
 
+func steer_at_rest(ticks: int,side: float) -> void:
+	for i in ticks: g.simulate(DT,false,false,true,side,0)
+
+func check_turn_signals() -> void:
+	await start(g.Route.INDEX)
+	var d:=g.driver
+	press_key(KEY_X)
+	d.sensitivity=1.5
+	for tap in 3:
+		steer_at_rest(10,1)
+		steer_at_rest(24,0)
+	steer_at_rest(50,.42)
+	steer_at_rest(32,0)
+	steer_at_rest(40,-1)
+	steer_at_rest(30,0)
+	check(d.turn_signal==1 and not d.signal_armed,"brief taps, shallow steering and an opposite turn leave the right indicator on")
+	d.sensitivity=1
+	steer_at_rest(40,1)
+	steer_at_rest(4,0)
+	check(d.signal_armed and d.steering>.5 and d.turn_signal==1,"key release alone cannot cancel a turn")
+	steer_at_rest(13,0)
+	check(is_zero_approx(d.steering) and d.turn_signal==1,"a brief neutral pause between corrections keeps the indicator on")
+	g.recorder.capture(g,true)
+	var stamp:=g.recorder.span
+	var delay:=d.signal_center_time
+	steer_at_rest(6,1)
+	steer_at_rest(8,0)
+	check(d.turn_signal==1 and d.signal_center_time<delay,"a new steering adjustment restarts the neutral delay")
+	steer_at_rest(16,0)
+	check(d.turn_signal==0 and d.auto_cancelled_side==1 and not d.hazard_lit,"stable straightening cancels the right indicator once")
+	g.recorder.apply(g,stamp,true)
+	check(d.turn_signal==1 and d.signal_armed and is_equal_approx(d.signal_center_time,delay) and d.auto_cancelled_side==0,
+		"rewind restores a pending indicator cancellation")
+	steer_at_rest(14,0)
+	check(d.turn_signal==0 and d.auto_cancelled_side==1,"return to neutral still cancels after rewind")
+	press_key(KEY_Z)
+	steer_at_rest(36,-1)
+	steer_at_rest(22,1)
+	check(d.turn_signal==0 and d.auto_cancelled_side==-1,"crossing through centre into countersteer cancels the left indicator")
+	press_key(KEY_X)
+	steer_at_rest(36,1)
+	press_key(KEY_Z)
+	steer_at_rest(32,0)
+	check(d.turn_signal==-1 and not d.signal_armed and d.auto_cancelled_side==0,"changing direction discards the old cancellation")
+	press_key(KEY_Z)
+	check(d.turn_signal==0 and d.auto_cancelled_side==0,"manual cancellation has no automatic grace period")
+	press_key(KEY_X)
+	steer_at_rest(36,1)
+	press_key(KEY_F)
+	steer_at_rest(42,0)
+	check(d.hazards_on and d.turn_signal==0 and not d.signal_armed and d.auto_cancelled_side==0,"steering return preserves hazards")
+	press_key(KEY_F)
+	var car:=g.course.vehicles[0]
+	d.course_contact(Vector3.RIGHT,g.course)
+	d.course_contact(Vector3.RIGHT,car)
+	check(d.contact_vehicle==car,"a vehicle hit is recorded even while a wall impact is shaking the camera")
+	d.clear_course_shake()
+	check(d.contact_vehicle==null,"clearing the shake clears the contact vehicle")
+
 func controls_and_speed_checks() -> void:
 	await start(4)
 	var guide:=g.hud.guide
@@ -99,6 +158,7 @@ func run() -> void:
 	g.hud.close_settings()
 	check(g.profile.values.auto_replay and not g.hud.settings_open,"settings toggle and close")
 	g.profile.values.auto_replay=false
+	await check_turn_signals()
 	await start(0)
 	g.driver.signal_turn(1)
 	for i in 65:

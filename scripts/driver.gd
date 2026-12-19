@@ -32,8 +32,17 @@ var reversing: bool:
 var hard_braking := false
 var gear := 1
 var rpm := 820.0
+# Normalised steering travel, after sensitivity and return smoothing.
+const SIGNAL_ARM_TRAVEL := .52
+const SIGNAL_ARM_HOLD := .14
+const SIGNAL_NEUTRAL_TRAVEL := .08
+const SIGNAL_NEUTRAL_HOLD := .20
+const SIGNAL_COUNTER_TRAVEL := .22
 var turn_signal := 0
 var signal_armed := false
+var signal_turn_time := 0.0
+var signal_center_time := 0.0
+var auto_cancelled_side := 0
 var sensitivity := 1.0
 var comfort := 0.68
 var eye_offset := 0.0
@@ -69,6 +78,8 @@ var rotation_contact := KinematicCollision3D.new()
 var impact_pad := -1
 const COURSE_SHAKE_TIME := .26
 var contact_hold := 0.0
+var contact_vehicle: Node3D
+var contact_speed:=0.0
 var shake_left := 0.0
 var shake_kick := Vector2.ZERO
 
@@ -201,18 +212,48 @@ func set_headlights(enabled: bool) -> void:
 	for glow in headlight_glows:
 		glow.visible = enabled
 
+func reset_signal_cancel() -> void:
+	signal_armed = false
+	signal_turn_time = 0.0
+	signal_center_time = 0.0
+	auto_cancelled_side = 0
+
 func set_hazards(enabled: bool) -> void:
+	reset_signal_cancel()
 	hazards_on = enabled
 	turn_signal = 0
 	hazard_timer = 0.0
 	apply_hazard_visuals(enabled)
 
 func signal_turn(side: int) -> void:
+	reset_signal_cancel()
 	hazards_on = false
 	turn_signal = 0 if side == turn_signal else side
-	signal_armed = false
 	hazard_timer = 0
 	apply_hazard_visuals(turn_signal != 0)
+
+func update_signal_cancel(dt: float, target: float) -> void:
+	if turn_signal == 0: return
+	var travel := steering * turn_signal
+	if not signal_armed:
+		# A short key tap can wind the wheel well past the threshold at
+		# high sensitivity. Never finish arming while the wheel unwinds.
+		if travel >= SIGNAL_ARM_TRAVEL and target * turn_signal >= SIGNAL_ARM_TRAVEL:
+			signal_turn_time += dt
+			signal_armed = signal_turn_time >= SIGNAL_ARM_HOLD
+		else:
+			signal_turn_time = 0.0
+		return
+	# Wait out short pauses between taps. Decisive countersteering has
+	# already crossed neutral, even when a long frame skipped the centre.
+	if travel > SIGNAL_NEUTRAL_TRAVEL or target * turn_signal > SIGNAL_NEUTRAL_TRAVEL:
+		signal_center_time = 0.0
+		return
+	signal_center_time += dt
+	if signal_center_time >= SIGNAL_NEUTRAL_HOLD or travel <= -SIGNAL_COUNTER_TRAVEL:
+		var side := turn_signal
+		signal_turn(0)
+		auto_cancelled_side = side
 
 func toggle_hazards() -> void:
 	set_hazards(not hazards_on)
@@ -320,9 +361,7 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	var yaw_rate := speed*tan(wheel_angle)/WHEELBASE
 	rotation.y -= yaw_rate*dt
 	steering_wheel.rotation.z = -wheel_angle*6.8
-	if turn_signal != 0:
-		if steering*turn_signal > .52: signal_armed = true
-		if signal_armed and absf(steering) < .07: signal_turn(0)
+	update_signal_cancel(dt, target)
 	var acceleration := (speed-v)/maxf(dt,.0001)
 	drive_load = lerpf(drive_load,clampf(acceleration,-10.5,5.0),1.0-exp(-dt*6.8))
 	distance += speed*dt
@@ -364,6 +403,9 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	return null
 
 func course_contact(normal: Vector3, other: Object) -> void:
+	if other is Traffic or (other is StaticBody3D and other.is_in_group(&"parked_coach")):
+		contact_vehicle = other
+		contact_speed = speed
 	# Re-arm only after losing contact, including between adjacent rail pieces.
 	var fresh := contact_hold <= 0
 	contact_hold = COURSE_SHAKE_TIME
@@ -387,6 +429,8 @@ func update_course_shake(dt: float) -> void:
 	camera.v_offset = offset.y
 
 func clear_course_shake() -> void:
+	contact_vehicle = null
+	contact_speed = 0.0
 	contact_hold = 0
 	shake_left = 0
 	camera.h_offset = 0

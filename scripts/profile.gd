@@ -18,7 +18,7 @@ func apply_config(file: ConfigFile) -> void:
 		var v = file.get_value("settings",key,values[key])
 		if typeof(v)==typeof(values[key]): values[key]=v
 	# Preserve archived scores when saving an older profile.
-	for k in ["lesson","course","sim"]:
+	for k in ["lesson","course","practice","sim"]:
 		var data = file.get_value("score",k,{})
 		if data is Dictionary: records[k]=data
 
@@ -30,15 +30,15 @@ func save() -> void:
 	var error := file.save(FILE)
 	if error!=OK: push_warning("주행 설정 저장 실패 " + error_string(error))
 
-func category(stage: int) -> String:
-	if stage>=preload("res://scripts/dongtan_route.gd").INDEX: return "course"
+func category(stage: int, practice:=false) -> String:
+	if stage>=preload("res://scripts/dongtan_route.gd").INDEX: return "practice" if practice else "course"
 	return "lesson"
 
-func best(stage: int) -> int:
-	return records.get(category(stage),{}).get(stage,-1)
+func best(stage: int, practice:=false) -> int:
+	return records.get(category(stage,practice),{}).get(stage,-1)
 
-func complete(stage: int, points: int) -> void:
-	var key := category(stage)
+func complete(stage: int, points: int, practice:=false) -> void:
+	var key := category(stage,practice)
 	if not records.has(key): records[key]={}
-	records[key][stage]=maxi(points,best(stage))
+	records[key][stage]=maxi(points,best(stage,practice))
 	save()

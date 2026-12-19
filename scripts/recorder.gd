@@ -4,7 +4,7 @@ extends RefCounted
 # current scene is retained for eight seconds and dropped on every scene change.
 const SECONDS := 8.0
 const HZ := 20.0
-const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
+const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","signal_turn_time","signal_center_time","auto_cancelled_side","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
 var frames: Array[Dictionary] = []
 var actors: Array[Node3D] = []
@@ -97,6 +97,7 @@ func capture(g,force:=false) -> void:
 	var f: Dictionary={"t":g.elapsed,"d":fields(g.driver,DRIVER_FIELDS),"a":[],"red":g.street.signal_red,"phase":g.s3_cycle_time,"cars":[]}
 	if g.course:
 		f["course"]=g.course.snapshot()
+		if g.course.practice_enabled: f["rules"]=fields(g.course.rules,g.course.rules.FIELDS)
 		f["stats"]=fields(self,METRICS)
 	if g.stage==2:
 		f["turn_lights"]=[]
@@ -187,7 +188,9 @@ func apply(g, t: float, rewind:=false) -> void:
 	if g.stage==4: g.street.set_s5_hazards(fmod(f.t,.88)<.44)
 	if rewind and g.course:
 		g.course.restore_state(f.course)
+		if f.has("rules"): restore(g.course.rules,g.course.rules.FIELDS,f.rules)
 		restore(self,METRICS,f.stats)
+		g.driver.clear_course_shake()
 		g.elapsed=f.t
 		frames.resize(index+1)
 		span=f.t-frames.front().t

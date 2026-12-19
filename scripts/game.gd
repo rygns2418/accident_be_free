@@ -56,6 +56,7 @@ const Dongtan = preload("res://scripts/dongtan.gd")
 const Route = preload("res://scripts/dongtan_route.gd")
 const Course = preload("res://scripts/drive_course.gd")
 var course: Course
+var practice_mode:=false
 var last_short := 0
 enum State { MENU, DRIVING, PAUSED, CRASHED, CLEAR }
 
@@ -190,6 +191,7 @@ func _ready() -> void:
 	hud.replay_seek.connect(seek_replay)
 	hud.retry_pressed.connect(func(): begin(stage))
 	hud.practice_requested.connect(revisit)
+	hud.mode_requested.connect(select_course_mode)
 	world_view.add_child(preview)
 	add_child(hud)
 	hud.stage_chosen.connect(show_menu)
@@ -361,7 +363,12 @@ func show_menu(index: int) -> void:
 	preview.far=230.0
 	menu_camera()
 	preview.make_current()
-	hud.show_menu(stage,course.route if course else null,last_short)
+	hud.show_menu(stage,course.route if course else null,last_short,practice_mode)
+
+func select_course_mode(practice: bool) -> void:
+	if state!=State.MENU or not course or hud.settings_open: return
+	practice_mode=practice
+	hud.show_course_mode(practice)
 
 func menu_camera() -> void:
 	var base := street.start
@@ -387,11 +394,13 @@ func apply_settings() -> void:
 	var aa := Viewport.MSAA_DISABLED if cfg.economy else Viewport.MSAA_4X
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
-func begin(index: int) -> void:
+func begin(index: int,run_seed:=-1) -> void:
 	if index<0 or index>Route.INDEX: return
 	load_stage(index)
 	state = State.DRIVING
-	if course: course.populate(self)
+	if course:
+		course.configure_practice(practice_mode,randi() if run_seed<0 else run_seed)
+		course.populate(self)
 	if stage == 1:
 		driver.gear=3
 		driver.rpm=790.0+S2_CRUISE_SPEED*161.0
@@ -486,7 +495,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				JOY_BUTTON_DPAD_RIGHT: replay_command("ahead")
 			return
 		if state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_UP]:
-			browse_step(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1)
+			if course: select_course_mode(not practice_mode)
+			else: browse_step(1 if event.button_index==JOY_BUTTON_DPAD_DOWN else -1)
 		elif state==State.MENU and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
 			show_menu(last_short if course else Route.INDEX)
 		elif state==State.DRIVING and event.button_index in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
@@ -538,8 +548,12 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
 				if not course: show_menu(key-KEY_1)
-			KEY_UP,KEY_LEFT: browse_step(-1)
-			KEY_DOWN,KEY_RIGHT: browse_step(1)
+			KEY_UP,KEY_LEFT:
+				if course: select_course_mode(not practice_mode)
+				else: browse_step(-1)
+			KEY_DOWN,KEY_RIGHT:
+				if course: select_course_mode(not practice_mode)
+				else: browse_step(1)
 			KEY_N: show_menu(last_short if course else Route.INDEX)
 			KEY_O: hud.show_settings()
 	elif state==State.DRIVING:
@@ -1639,6 +1653,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 		if vehicle.visible:
 			vehicle.odometer+=vehicle.speed*dt
 			if vehicle.position.distance_squared_to(driver.position)<1024: Street.Art.animate_wheels(vehicle,vehicle.odometer)
+	var old_position:=driver.position
 	var hit := driver.drive(dt, gas, service_brake, brake, turn, hold_speed)
 	if course:
 		var s:=course.route.curve.get_closest_offset(driver.position)
@@ -1652,7 +1667,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 		finish_crash(hit.get_collider(), hit.get_normal())
 		return
 	if course:
-		course.tick(self,dt)
+		course.tick(self,dt,old_position)
 		return
 	var north_z := driver.position.z - absf(driver.basis.z.z)*Driver.HALF_LENGTH - absf(driver.basis.x.z)*Driver.HALF_WIDTH
 	if stage == 0:
@@ -1776,7 +1791,7 @@ func inside_goal() -> bool:
 
 func update_hud() -> void:
 	if course:
-		hud.update_course(driver,course.route,course.distance,course.off_route>0,Driver.CAMERA_NAMES[driver.active_view])
+		hud.update_course(driver,course.route,course.distance,course.off_route>0,Driver.CAMERA_NAMES[driver.active_view],course.rules if course.practice_enabled else null)
 		return
 	var goal_pos := street.goal
 	var pos := driver.position
@@ -1935,6 +1950,12 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		"time":elapsed,"speed":driver.velocity.length()*3.6,"points":recorder.grade(stage),"stage":stage}
 	if course:
 		driver.clear_course_shake()
+		report.practice=course.practice_enabled
+		if course.practice_enabled:
+			report.impact_kmh=course.rules.impact_kmh
+			report.hazards=course.rules.hazard_count
+			report.responses=course.rules.responses
+			report.reaction=course.rules.reaction_total/maxi(1,report.responses)
 		report.distance=course.distance
 		report.violations=course.violations
 		report.points=maxi(0,report.points-8*course.violations)

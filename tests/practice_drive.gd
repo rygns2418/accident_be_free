@@ -1,0 +1,81 @@
+extends "res://tests/course.gd"
+
+# Closed-loop test driver. Only use the road, signals and visible vehicles
+# to choose inputs. No teleporting, clock changes or hazard trigger lookups.
+var target_kmh:=48.0
+var reacted_at:=-1.0
+
+func run() -> void:
+	g=load("res://main.tscn").instantiate()
+	g.profile.persist=false
+	root.add_child(g)
+	g.set_physics_process(false)
+	var args:=OS.get_cmdline_user_args()
+	var run_seed:=int(args[0]) if args else 1
+	if args.size()>1: target_kmh=float(args[1])
+	g.practice_mode=true
+	g.begin(g.Route.INDEX,run_seed)
+	await physics_frame
+	var road:=g.course
+	var r:=road.route
+	var signalled:={}
+	var slowest:=0.0
+	var last_danger:=-1.0
+	var max_speed:=0.0
+	for tick in 50000:
+		if g.state!=Game.State.DRIVING: break
+		var s:=road.distance
+		var v:=g.driver.speed
+		var goal:=minf(target_kmh,r.speed_limit(s))/3.6
+		var drop: Vector2=r.next_speed_drop(s)
+		if drop.x<70: goal=minf(goal,sqrt(pow(drop.y/3.6,2)+3.8*maxf(0,drop.x-8)))
+		if s>r.length-160: goal=minf(goal,7.4)
+		if s<r.marks[1]+12: goal=6
+		for turn in [0,1,2,3,6]:
+			var ahead:=r.marks[turn]-s
+			if ahead<46 and ahead> -13:
+				goal=minf(goal,3.7 if turn==0 else 4.45)
+				if not signalled.has(turn):
+					g.driver.signal_turn(-1 if turn in [0,6] else 1)
+					signalled[turn]=s
+		for k in r.lights.size():
+			var gap:=r.stop_line(r.lights[k])-s-4
+			if gap>=-.5 and gap<=68 and r.phase(k,g.elapsed)!=0:
+				goal=minf(goal,sqrt(maxf(gap,0)*5.0))
+		for n in road.vehicles.size():
+			var other:=road.vehicles[n]
+			if not other.visible or other.lane==&"opposite": continue
+			if absf((other.position-r.at(road.offsets[n])).dot(r.right(road.offsets[n])))>2.1: continue
+			var gap:=road.offsets[n]-s
+			if gap>0 and gap<55:
+				goal=minf(goal,sqrt(maxf(gap-10,0)*4.5+pow(minf(v,other.speed),2)*.55))
+		var crossing_now:=false
+		for car in g.traffic:
+			if not car.visible or car.speed<.3 or absf(car.direction.dot(r.right(s)))<.92: continue
+			var delta:=car.position-g.driver.position
+			var lateral:=delta.dot(r.right(s))
+			var ahead:=delta.dot(r.forward(s))
+			if ahead>0 and ahead<65 and absf(lateral)<16 and lateral*car.direction.dot(r.right(s))<3:
+				crossing_now=true
+				if reacted_at<0: reacted_at=g.elapsed
+				if g.elapsed-reacted_at>.7: goal=minf(goal,sqrt(maxf(ahead-10,0)*4))
+		if not crossing_now: reacted_at=-1.0
+		goal=minf(goal,sqrt(maxf(r.length-s-1.2,0)*4))
+		var brake:=v>goal+.25 or goal<.6 or s>r.length-3.9
+		g.simulate(DT,v<goal-.08,brake and v>0,false,steer(r.curve),0)
+		slowest=maxf(road.rules.slow_time,slowest)
+		max_speed=maxf(max_speed,v)
+		if g.recorder.danger_at!=last_danger:
+			last_danger=g.recorder.danger_at
+			print("Hazard at s=",s," t=",g.elapsed," v=",v*3.6," actor=",road.hazard_vehicle().lane)
+		if tick%30==0: await physics_frame
+		if tick%4000==0: print("drive ",g.elapsed," s=",s," turns=",road.passed," slowest=",slowest)
+	print("Finish ",Game.State.keys()[g.state]," at ",road.distance," seed=",run_seed," peak=",max_speed*3.6," ",g.report)
+	check(g.state==Game.State.CLEAR and road.passed==7,"practice drive from gate to station")
+	check(road.violations==0 and signalled.size()==5,"signalled all five turns and obeyed lights")
+	check(g.recorder.practice_frames.size()==5,"saved all five revisit points")
+	if run_seed==1 and target_kmh==48:
+		check(road.rules.hazard_count>=2 and road.rules.responses>=2,"braked for both a crossing vehicle and a stopping lead")
+	check(g.profile.best(g.Route.INDEX,true)>=0 and g.profile.best(g.Route.INDEX)<0,"separate practice score")
+	g.sound.shutdown()
+	quit(1 if failed else 0)

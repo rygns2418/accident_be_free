@@ -15,7 +15,16 @@ var pause_layer: ColorRect
 signal rewind_requested
 signal retry_pressed
 signal practice_requested(section: String)
+signal mode_requested(practice: bool)
+var mode_buttons: Array[Button]=[]
+var mode_brief: Label
+var mode_score: Label
+var practice_panel: ColorRect
+var limit_label: Label
+var limit_hint: Label
+var limit_bar: ColorRect
 const Route = preload("res://scripts/dongtan_route.gd")
+const PracticeRules=preload("res://scripts/practice_rules.gd")
 const Instruments=preload("res://scripts/instruments.gd")
 var profile
 var settings_open := false
@@ -380,6 +389,13 @@ func _ready() -> void:
 func clear() -> void:
 	guide_hint.text = "키보드 · 마우스"
 	dash=null
+	mode_buttons.clear()
+	mode_brief=null
+	mode_score=null
+	practice_panel=null
+	limit_label=null
+	limit_hint=null
+	limit_bar=null
 	pause_layer=null
 	settings_open=false
 	modal=null
@@ -470,7 +486,7 @@ func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,t
 	v.size=dims
 	return v
 
-func show_menu(stage: int, route: Route=null, previous:=0) -> void:
+func show_menu(stage: int, route: Route=null, previous:=0,practice:=false) -> void:
 	clear()
 	var grad:=Gradient.new()
 	grad.offsets=PackedFloat32Array([0.0,.38,.77,1.0])
@@ -496,6 +512,7 @@ func show_menu(stage: int, route: Route=null, previous:=0) -> void:
 	opt.add_theme_font_size_override("font_size",15)
 	if route:
 		course_menu(route)
+		show_course_mode(practice)
 		return
 	label(root,"단편 모드    /    위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,214),Vector2(300,28),15,MUTED,true)
@@ -525,8 +542,8 @@ func course_menu(route: Route) -> void:
 	var card:=plate(root,Vector2(48,211),Vector2(414,290),PANEL)
 	label(card,Route.NAME+"  →  병점역",Vector2(19,12),Vector2(390,40),22,WHITE,true)
 	label(card,"동탄중앙로    /    10용사로    /    떡전골로",Vector2(20,54),Vector2(386,23),15,MUTED)
-	var score:int=profile.best(Route.INDEX)
-	if score>=0: label(card,"최고 %d"%score,Vector2(288,244),Vector2(102,32),15,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	mode_score=label(card,"",Vector2(268,244),Vector2(122,32),15,MUTED,true)
+	mode_score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var preview:=NavMap.new()
 	preview.position=Vector2(21,95)
 	preview.size=Vector2(264,109)
@@ -537,10 +554,30 @@ func course_menu(route: Route) -> void:
 	preview.route=route
 	card.add_child(preview)
 	label(card,"%.1f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(21,244),Vector2(228,32),17,MINT,true)
-	var brief:="정문에서 좌회전하세요. 음성 안내와 노면 표시를 따라\n역 주차장 차단기를 지나 표시 구역에 정차하세요."
-	wrapped(root,brief,Vector2(50,512),Vector2(424,70),16,WHITE)
-	button(root,"코스 출발                                    Enter   →",Vector2(48,589),Vector2(414,57),primary_pressed.emit,true)
-	label(root,"N    단편 모드          M    주행 중 지도",Vector2(50,660),Vector2(436,27),15,MUTED)
+	mode_brief=wrapped(root,"",Vector2(50,507),Vector2(464,76),16,WHITE)
+	for i in 2:
+		var item:=button(root,["자유모드","주행연습모드"][i],Vector2(48+106*i,589),Vector2(100+32*i,57),mode_requested.emit.bind(i==1))
+		item.add_theme_font_size_override("font_size",16)
+		mode_buttons.append(item)
+	button(root,"코스 출발   Enter",Vector2(298,589),Vector2(164,57),primary_pressed.emit,true)
+	label(root,"←  →    모드 선택          N    단편 모드          O    설정",Vector2(50,660),Vector2(436,27),15,MUTED)
+
+func show_course_mode(practice: bool) -> void:
+	var score:int=profile.best(Route.INDEX,practice)
+	mode_score.text="최고 %d점"%score if score>=0 else "미완주"
+	for i in mode_buttons.size():
+		var selected:=i==int(practice)
+		var item:=mode_buttons[i]
+		var tint:=Color("#16423e") if selected else Color("#1a2b37")
+		for state in ["normal","hover","pressed"]:
+			var box:=style(tint if state=="normal" else tint.lightened(.10))
+			box.border_color=MINT if selected else Color("#384e5b")
+			box.set_border_width_all(2 if selected else 1)
+			item.add_theme_stylebox_override(state,box)
+		item.add_theme_color_override("font_color",MINT if selected else MUTED)
+	mode_brief.text="정문에서 좌회전해 역 주차장까지 자유롭게 주행하세요.\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
+	if practice:
+		mode_brief.text="차로 변경과 회전 전에 Z / X로 방향을 알리세요.\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL\n앞차 제동등과 교차로 양쪽을 살피세요."
 
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
@@ -620,7 +657,43 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 		hazard_bar.color=MINT if car.hazard_lit else MUTED
 		hazard_button.add_theme_stylebox_override("normal",style(Color("#226555") if car.hazard_lit else Color("#233542")))
 
-func update_course(car,route: Route,s: float,off_road: bool,view_name: String) -> void:
+func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
+	if not practice_panel:
+		help_panel.size.y=249
+		plate(help_panel,Vector2(24,137),Vector2(812,1),Color("#304653"))
+		label(help_panel,"주행연습모드   /   차로 변경 · 회전 전에 Z 또는 X로 알리고, 앞뒤 간격과 교차로 양쪽을 확인하세요.",Vector2(24,144),Vector2(814,30),16,MINT,true)
+		label(help_panel,"과속   제한속도보다 %d km/h 넘게 빠른 상태가 %.1f초 이어지면 실패합니다."%[PracticeRules.OVER_BUFFER,PracticeRules.OVER_SECONDS],Vector2(24,174),Vector2(814,28),16)
+		label(help_panel,"저속   앞이 트인 30 · 50 · 60 구간에서 각각 %d · %d · %d km/h 미만으로 %d초 주행하면 실패합니다."%[PracticeRules.flow_speed(30),PracticeRules.flow_speed(50),PracticeRules.flow_speed(60),int(PracticeRules.SLOW_SECONDS)],Vector2(24,203),Vector2(814,28),16)
+		practice_panel=plate(root,Vector2(77,99),Vector2(340,47),Color("#0b1823ef"))
+		root.move_child(practice_panel,help_panel.get_index())
+		limit_bar=plate(practice_panel,Vector2.ZERO,Vector2(3,47),MINT)
+		limit_label=label(practice_panel,"",Vector2(14,0),Vector2(85,47),19,WHITE,true)
+		limit_hint=label(practice_panel,"",Vector2(103,0),Vector2(232,47),15,MINT,true)
+		guide_hint.text="주행연습  ·  F1"
+	var limit:=route.speed_limit(s)
+	var speed:=roundi(absf(car.speed)*3.6)
+	var drop:=route.next_speed_drop(s)
+	var color:=MINT
+	var notice:="주행연습모드"
+	if rules.over_time>0:
+		color=Color("#ff846b")
+		notice="과속   ·   감속하세요   %.1f초"%maxf(.1,PracticeRules.OVER_SECONDS-rules.over_time)
+	elif rules.slow_time>=3:
+		color=ACCENT
+		notice="저속  ·  %d km/h 미만  ·  %d초 남음"%[PracticeRules.flow_speed(limit),ceili(PracticeRules.SLOW_SECONDS-rules.slow_time)]
+	elif drop.x<=105:
+		color=ACCENT
+		notice="%d m 앞   ·   %d km/h 구간"%[ceili(drop.x),int(drop.y)]
+	elif speed>limit:
+		color=ACCENT
+		notice="제한속도 초과   +%d km/h"%(speed-limit)
+	limit_bar.color=color
+	limit_label.text="제한  %d"%limit
+	limit_hint.text=notice
+	limit_hint.add_theme_color_override("font_color",color)
+
+func update_course(car,route: Route,s: float,off_road: bool,view_name: String,rules: PracticeRules=null) -> void:
+	if rules: update_practice(car,route,s,rules)
 	var step:=route.next(s)
 	var left:=maxf(0,route.length-s)
 	var cue_data:=route.instruction(s)
@@ -665,7 +738,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	var extra:=0 if sections.is_empty() else 56
 	var card:=plate(pause_layer,Vector2(220,141-extra*.5),Vector2(840,438+extra),PANEL)
 	plate(card,Vector2.ZERO,Vector2(840,4),MINT)
-	label(card,"PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
+	label(card,"PAUSED     /     주행연습모드" if practice_panel else "PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
 	label(card,heading,Vector2(34,63),Vector2(660,62),40,WHITE,true)
 	label(card,CONTROLS,Vector2(37,133),Vector2(775,121),16,WHITE)
 	label(card,"패드    RT / LT 전진 · 제동 및 후진      B 급제동      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
@@ -682,7 +755,7 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	button(card,"코스 메뉴" if minimap and minimap.stage>=Route.INDEX else "구간 선택",Vector2(612,342+extra),Vector2(192,56),menu_pressed.emit)
 
 func resume_drive() -> void:
-	guide_hint.text = "F1   전체 조작법"
+	guide_hint.text = "주행연습  ·  F1" if practice_panel else "F1   전체 조작법"
 	if pause_layer:
 		root.remove_child(pause_layer)
 		pause_layer.queue_free()
@@ -747,7 +820,7 @@ func report_card(data: Dictionary,rec) -> void:
 	plate(root,Vector2.ZERO,Vector2(1280,720),Color("#08111b54"))
 	var card:=plate(root,Vector2(36,58),Vector2(534,604),PANEL)
 	plate(card,Vector2.ZERO,Vector2(534,4),tint)
-	var section: String="일반 코스    /    금호어울림 → 병점역"
+	var section: String=("주행연습모드" if data.get("practice",false) else "자유모드")+"    /    금호어울림 → 병점역"
 	if data.stage<Route.INDEX: section="주행 분석     /     0%d    %s"%[data.stage+1,TITLES[data.stage]]
 	label(card,section,Vector2(32,23),Vector2(476,33),16,tint,true)
 	label(card,data.title,Vector2(30,63),Vector2(486,61),36,WHITE,true)
@@ -758,6 +831,11 @@ func report_card(data: Dictionary,rec) -> void:
 	if data.stage>=Route.INDEX:
 		rows[2]=["경로 진행 거리","%.2f km"%(data.distance*.001)]
 		rows[4]=["적색 신호 통과","%d회"%data.violations]
+		if data.get("practice",false):
+			if data.impact_kmh>=0:
+				rows[0]=["충돌 직전 속도","%.1f km/h"%data.impact_kmh]
+			var response: String="제동 기록 없음" if data.responses==0 else "평균 %.2f초"%data.reaction
+			rows[4]=["돌발 상황   /   첫 제동","%d회    /    %s"%[data.hazards,response]]
 	if data.stage==1:
 		var front: String="전방 미확인" if rec.front_return<0 else "전방 %.2f초"%maxf(0.0,rec.front_return-rec.danger_at)
 		rows[2][0]="앞차 제동 후 첫 제동"
@@ -807,6 +885,6 @@ func scrub_input(event: InputEvent) -> void:
 
 func update_replay(rec,view: int,car) -> void:
 	playback_bar.size.x=1144.0*rec.cursor/maxf(rec.span,.001)
-	playback_text.text="REPLAY     /     %s          -%.2f초           %d km/h         %s     %s"%[car.CAMERA_NAMES[view],rec.span-rec.cursor,roundi(absf(car.speed)*3.6),("후진 " if car.reversing else "")+("브레이크" if car.braking else ""),"비상등" if car.hazards_on else ""]
+	playback_text.text="REPLAY     /     %s          -%.2f초           %d km/h         %s     %s"%[car.CAMERA_NAMES[view],rec.span-rec.cursor,roundi(absf(car.speed)*3.6),("후진 " if car.reversing else "")+("브레이크" if car.braking else ""),"비상등" if car.hazards_on else ("좌측 지시등" if car.turn_signal<0 else ("우측 지시등" if car.turn_signal>0 else ""))]
 	playback_toggle.text="일시정지" if rec.going else ("다시 보기" if rec.cursor>=rec.span else "재생")
 	playback_rate.text="%.2fx"%rec.rate

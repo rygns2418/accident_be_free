@@ -11,13 +11,13 @@ func run() -> void:
 	var station:=g.course
 	for key in [KEY_1,KEY_2,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
 		press_key(key)
-	check(g.course==station and g.stage==g.Route.INDEX,"course preview ignores number keys and arrows")
+	check(g.course==station and g.stage==g.Route.INDEX,"changing the drive mode keeps the same course preview")
 	var pad:=InputEventJoypadButton.new()
 	pad.pressed=true
 	for direction in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_B]:
 		pad.button_index=direction
 		g._unhandled_input(pad)
-	check(g.course==station,"gamepad browsing stays on the station preview")
+	check(g.course==station,"gamepad mode selection keeps the same station preview")
 	g.show_menu(6)
 	g.begin(6)
 	check(g.course==station and g.state==Game.State.MENU,"retired course index cannot open or start a drive")

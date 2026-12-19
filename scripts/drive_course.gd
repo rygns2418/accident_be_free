@@ -2,6 +2,8 @@ extends "res://scripts/street.gd"
 
 const DriveRoute = preload("res://scripts/drive_route.gd")
 const Traffic = preload("res://scripts/traffic.gd")
+const PracticeRules = preload("res://scripts/practice_rules.gd")
+var rules:=PracticeRules.new()
 const LAMP_COLORS := [Color("#12eb6e"),Color("#ffb115"),Color("#ff2315")]
 const STOP := 19.0
 var route: DriveRoute
@@ -11,8 +13,22 @@ var violations:=0
 var lamps: Array[Array]=[]
 var vehicles: Array[Traffic]=[]
 var offsets: Array[float]=[]
+# Stationary buses on this side of the street (route offset, lateral, half-length).
+var parked_coaches: Array[Vector3]=[]
 var passed:=0
 var off_route:=0.0
+var practice_enabled:=false
+var practice_seed:=0
+
+func configure_practice(enabled: bool,run_seed: int) -> void:
+	practice_enabled=enabled
+	practice_seed=run_seed
+
+func hazard_active() -> bool:
+	return false
+
+func hazard_vehicle() -> Traffic:
+	return null
 
 func build(stage: int) -> void:
 	stage_index=stage
@@ -93,7 +109,7 @@ func place_car(game,car: Traffic,target: Vector3,heading: Vector3,index:=-1) -> 
 	car.show()
 	car.collision_layer=2
 
-func tick(game,dt: float) -> void:
+func tick(game,dt: float,old_position: Vector3) -> void:
 	var car=game.driver
 	var prev:=distance
 	distance=route.curve.get_closest_offset(car.position)
@@ -120,12 +136,19 @@ func tick(game,dt: float) -> void:
 	if dt>0:
 		for i in route.lights.size():
 			var line:=route.stop_line(route.lights[i])-2.06
-			if prev<line and distance>=line and route.phase(i,game.elapsed)==2: violations+=1
+			if prev<line and distance>=line and route.phase(i,game.elapsed)==2:
+				violations+=1
+				if practice_enabled:
+					rules.fail(game,"신호 위반","적색 신호에 앞범퍼가 정지선을 넘었습니다. 속도를 미리 줄이고 정지선 앞에 멈추세요.")
+					return
 		if passed<route.marks.size()-1 and distance>=route.marks[passed]+4:
 			passed+=1
 	display_distance=distance
 	refresh_lights(game.elapsed)
 	move_traffic(game,dt)
+	if practice_enabled and dt>0:
+		var old_x:=(old_position-route.at(prev)).dot(route.right(prev))
+		if rules.evaluate(game,prev,old_x,distance,side,dt): return
 	car.update_course_shake(dt)
 	game.update_hud()
 	game.recorder.capture(game)
@@ -133,5 +156,5 @@ func tick(game,dt: float) -> void:
 	if distance<=route.length-4.5 or absf(side)>=1.49 or delta.dot(ahead)>=2.6 or absf(car.speed)>=.08 or car.reversing: return
 	game.state=game.State.CLEAR
 	game.record_result("병점역 도착","정문에서 병점역까지 주행을 마쳤습니다.","코스 메뉴",true)
-	game.profile.complete(stage_index,game.report.points)
+	game.profile.complete(stage_index,game.report.points,practice_enabled)
 	game.display_result()

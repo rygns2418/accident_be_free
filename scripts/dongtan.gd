@@ -3,6 +3,7 @@ extends "res://scripts/drive_course.gd"
 const Route = preload("res://scripts/dongtan_route.gd")
 const Scenery = preload("res://scripts/byeongjeom_streets.gd")
 const Vehicle = preload("res://scripts/dongtan_vehicle.gd")
+const Hazards = preload("res://scripts/dongtan_hazards.gd")
 const WHITE := Color("#ece9dd")
 const DARK := Color("#25282c")
 const BLUE := Color("#25557c")
@@ -16,9 +17,20 @@ var gate_arrow: Label3D
 var gate_arm: Node3D
 var scenery: Scenery
 var driver: Node3D
+var hazards: Hazards
 
 func _init() -> void:
 	route=Route.new()
+
+func configure_practice(enabled: bool,run_seed: int) -> void:
+	super.configure_practice(enabled,run_seed)
+	hazards=Hazards.new(run_seed) if enabled else null
+
+func hazard_active() -> bool:
+	return hazards!=null and hazards.active()
+
+func hazard_vehicle() -> Traffic:
+	return hazards.actor(vehicles) if hazards else null
 
 func batch_static() -> void:
 	# Scenery is already batched by CourseScenery. Clustering the remaining
@@ -101,11 +113,13 @@ func refresh_lights(t: float) -> void:
 func snapshot() -> Array:
 	var state:=super.snapshot()
 	state.append(prompt_index)
+	if hazards: state.append(hazards.snapshot())
 	return state
 
 func restore_state(values: Array) -> void:
 	super.restore_state(values)
 	prompt_index=values[5]
+	if hazards: hazards.restore(values[6])
 	display_distance=distance
 
 func advance_guidance(game) -> void:
@@ -123,8 +137,13 @@ func barriers() -> void:
 		var size:=Vector3(Scenery.BUS_WIDTH,spec.w,spec.z)
 		var coach:=Art.solid(self,pose*(Vector3.UP*.5*spec.w),size)
 		coach.basis=pose.basis
-	var parked_bus:=Art.solid(self,route.spot(2602,3.83,1.46),Vector3(2.46,2.92,10.15))
+		coach.add_to_group(&"parked_coach")
+		if spec.y>0: parked_coaches.append(Vector3(spec.x,spec.y,size.z*.5))
+	var bus_size:=Vector3(2.46,2.92,10.15)
+	parked_coaches.append(Vector3(2602,3.83,bus_size.z*.5))
+	var parked_bus:=Art.solid(self,route.spot(2602,3.83,bus_size.y*.5),bus_size)
 	parked_bus.basis=route.frame(2602).basis
+	parked_bus.add_to_group(&"parked_coach")
 	for j in [route.fork,route.bridge-20]:
 		var w: float=route.island_width(j)
 		var nose:=Art.solid(self,route.spot(route.island(j),2.11+w*.5,.45),Vector3(w,.89,2.8))
@@ -246,6 +265,7 @@ func populate(game) -> void:
 		car.hide()
 		car.collision_layer=0
 		crossing.append(car)
+	if hazards: hazards.bind(game)
 	move_traffic(game,0.0)
 
 func indicator(car: Vehicle,s: float) -> int:
@@ -457,6 +477,7 @@ func release_clear(car: Vehicle,s: float) -> bool:
 func move_traffic(game,dt: float) -> void:
 	if dt>0: advance_guidance(game)
 	var player_x: float=(game.driver.position-route.at(distance)).dot(route.right(distance))
+	if hazards and dt>0: hazards.advance(self,game,dt,player_x)
 	for i in vehicles.size():
 		var car: Vehicle=vehicles[i]
 		var s:=offsets[i]
@@ -510,6 +531,8 @@ func move_traffic(game,dt: float) -> void:
 		var x:=track(car,s)
 		var pace:=road_speed(car,s)
 		var clearance:=turn_clearance(car,s)
+		if hazards and hazards.acceleration>0 and hazards.runner.visible:
+			clearance=minf(clearance,hazards.cross_clearance(car,s,x))
 		pace=minf(pace,sqrt(6.0*clearance))
 		# The recorded return lanes serve the street-level crossings.
 		if not (opposite and route.service_road(s) and s>route.bridge+30):
@@ -553,7 +576,10 @@ func move_traffic(game,dt: float) -> void:
 			car.speed=pace
 		var before:=car.speed
 		var acceleration:=car.accel_rate*(1.0-.33*smoothstep(7.0,16.0,before))
-		car.speed=move_toward(before,pace,dt*(5.8 if pace<before else acceleration))
+		if hazards and hazards.brake_remaining>0 and i==hazards.brake_index:
+			car.speed=move_toward(before,0,Hazards.BRAKE_RATE*dt)
+		else:
+			car.speed=move_toward(before,pace,dt*(5.8 if pace<before else acceleration))
 		if dt>0: car.speed=minf(car.speed,clearance/dt)
 		car.set_braking(car.lane!=&"parked" and (car.speed<before-.01 or car.speed<.2))
 		s+=dt*car.speed*dir

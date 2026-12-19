@@ -81,6 +81,9 @@ var flyover_signal: float
 var school: float
 var fork: float
 var prompts: Array=[]
+# Game speeds in km/h. The school gateway, 50 markings and flyover board
+# define the changes. Keep the station approach at its local-street pace.
+var speed_zones: Array[Vector2]=[]
 
 func _init() -> void:
 	directions=DIRECTIONS
@@ -98,6 +101,8 @@ func _init() -> void:
 	# The crossing is 52 m before the span, 7 m before the slip
 	# lane begins. Its stop line and lamp use the common signal datum.
 	flyover_signal=bridge-36
+	speed_zones=[Vector2(0,30),Vector2(marks[1]+13,60),Vector2(710,30),
+		Vector2(1414,50),Vector2(flyover_signal-25,30)]
 	school=marks[5]+264
 	fork=marks[4]+302
 	# The surface decision point is the nose of the divider before the bend.
@@ -121,6 +126,19 @@ func _init() -> void:
 		[marks[4]-182,"surface"],[bridge-132,"bridge"],
 		[marks[6]-300,"left300"],[marks[6]-49,"near"]
 	]
+
+func speed_limit(s: float) -> int:
+	var limit:=30
+	for zone in speed_zones:
+		if s<zone.x: break
+		limit=int(zone.y)
+	return limit
+
+func next_speed_drop(s: float) -> Vector2:
+	var limit:=speed_limit(s)
+	for zone in speed_zones:
+		if zone.x>s and zone.y<limit: return Vector2(zone.x-s,zone.y)
+	return Vector2(INF,0)
 
 func cue_distance(index: int,speed: float) -> float:
 	var cue: Array=prompts[index]
