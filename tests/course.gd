@@ -17,7 +17,27 @@ func run() -> void:
 	await physics_frame
 	var route:=g.course.route
 	print("Route ",route.length," m, junctions ",route.marks)
-	check(route.length>4250 and route.length<4350,"4.3 km from the apartment gate to the station")
+	check(route.length>4390 and route.length<4440,"4.4 km from the apartment gate to the station")
+	check(g.sound.station_course and route.lights.has(route.marks[0]) and route.stop_line(route.marks[0])>7,"gate left signal has a reachable stop line")
+	check(route.lights.size()==18 and route.lights.has(route.fork) and route.lights.has(route.school),"street footage junctions include the slip road and the school")
+	var previous:=-1.0
+	var valid:=true
+	for cue in route.prompts:
+		valid=valid and cue[0]>previous and cue[0]<route.length and g.sound.GUIDANCE.has(cue[1])
+		previous=cue[0]
+	check(valid and route.prompts.size()==21,"ordered navigation events all have synthesized cues")
+	check(route.outer(323)>5 and route.outer(640)<2.3 and route.bus_lane(518),"the work lane tapers before the pedestrian bridge")
+	check(route.at(1276).y>3.1 and route.at(route.bridge).y<.1,"terrain follows the approach to the overpass")
+	check(route.instruction(route.fork-86)[3]==route.fork and route.instruction(route.school-65)[1]=="직진","screen guidance distinguishes both straight crossings")
+	var old:=g.course.snapshot()
+	g.course.distance=205
+	g.course.advance_guidance(g)
+	var played: int=g.course.prompt_index
+	g.course.distance=160
+	g.course.advance_guidance(g)
+	check(played==5 and g.course.prompt_index==played,"backing up does not chatter navigation instructions")
+	g.course.restore_state(old)
+	check(g.course.prompt_index==0,"rewind restores the audio cue cursor")
 	check(g.driver.speed==0 and g.hud.cue.visible and g.hud.guide.visible,"start parked with navigation and controls")
 	check(g.hud.objective_label.text.contains("좌회전"),"leave the gate by turning left")
 	press_key(KEY_ESCAPE)
@@ -44,6 +64,25 @@ func run() -> void:
 	await physics_frame
 	route=g.course.route
 	check(g.course.distance==0 and g.course.violations==0,"restart clears progress")
+	g.driver.transform=route.frame(156)
+	g.elapsed=26.0
+	g.simulate(DT,false,false,true,0,0)
+	await physics_frame
+	var stored_time: float=g.elapsed
+	g.driver.transform=route.frame(458)
+	g.elapsed+=21.0
+	g.simulate(DT,false,false,true,0,0)
+	press_key(KEY_ESCAPE)
+	var practice: Button
+	for item in g.hud.pause_layer.find_children("*","Button",true,false):
+		if item.text=="동탄중앙로": practice=item
+	check(practice and g.recorder.practice_frames.size()==2,"pause offers each visited approach beyond the replay window")
+	if practice: practice.pressed.emit()
+	check(g.state==Game.State.DRIVING and absf(g.course.distance-156)<.1 and g.elapsed==stored_time and g.recorder.frames.size()==1,"revisit restores the checkpoint with a fresh continuous replay")
+	press_key(KEY_R)
+	await physics_frame
+	check(g.recorder.practice_frames.is_empty() and g.course.distance==0,"R remains a full restart")
+	route=g.course.route
 	var crossing:=route.lights[0]-g.course.STOP
 	g.driver.transform=route.frame(crossing-2.2)
 	g.course.distance=crossing-2.2
@@ -94,7 +133,7 @@ func run() -> void:
 	route=g.course.route
 	g.driver.transform=route.frame(route.length-2)
 	g.course.distance=route.length-2
-	g.course.passed=7
+	g.course.passed=route.marks.size()-1
 	g.driver.speed=3
 	g.simulate(DT,false,false,false,0,0)
 	check(g.state==Game.State.DRIVING,"rolling into the pickup bay does not finish the course")
@@ -107,7 +146,7 @@ func run() -> void:
 	route=g.course.route
 	g.driver.transform=route.frame(route.length+3.5)
 	g.course.distance=route.length
-	g.course.passed=7
+	g.course.passed=route.marks.size()-1
 	for i in 68:
 		g.simulate(DT,false,true,false,0,0)
 		await physics_frame
@@ -122,7 +161,7 @@ func run() -> void:
 	check(back!=null,"course result offers a direct return to short drives")
 	if back:
 		back.pressed.emit()
-		check(g.course==null and g.stage==1,"course result returns to selected short drive")
+		check(g.course==null and g.stage==1 and not g.sound.station_course,"course result returns to selected short drive and its original audio")
 	g.begin(g.Route.INDEX)
 	await physics_frame
 	await drive()
@@ -135,22 +174,26 @@ func drive() -> void:
 	var peak:=0.0
 	var previous:=0
 	var max_error:=0.0
+	var max_pitch:=0.0
+	var final_prompt:=0
 	for i in 42000:
 		if g.state!=Game.State.DRIVING: break
 		var s:=g.course.distance
 		var v:=g.driver.speed
 		var goal:=13.3
+		if s>r.length-160: goal=7.4
 		if s<r.marks[1]+12: goal=6
 		for turn in [0,1,2,3,6]:
 			if r.marks[turn]-s<46 and r.marks[turn]-s>-13:
 				goal=minf(goal,3.7 if turn==0 else 4.45)
 		for k in r.lights.size():
-			var gap: float=r.lights[k]-g.course.STOP-s-4
+			var gap: float=r.stop_line(r.lights[k])-s-4
 			if gap<-.5: continue
 			if r.phase(k,g.elapsed)!=0:
 				goal=minf(goal,sqrt(maxf(gap,0)*5.0))
 			break
-		for n in 5:
+		for n in g.course.vehicles.size():
+			if g.course.vehicles[n].lane!=&"local": continue
 			var gap: float=g.course.offsets[n]-s
 			if gap>0 and gap<48:
 				goal=minf(goal,sqrt(maxf(gap-11,0)*4.5))
@@ -161,6 +204,8 @@ func drive() -> void:
 		g.simulate(DT,accel,brake and v>0,false,steer(r.curve),0)
 		max_error=maxf(max_error,g.driver.position.distance_to(r.at(g.course.distance)))
 		peak=maxf(peak,v)
+		max_pitch=maxf(max_pitch,absf(g.driver.slope_pitch))
+		final_prompt=g.course.prompt_index
 		longest=maxi(longest,g.recorder.frames.size())
 		if g.course.passed!=previous or i%3000==0:
 			print("drive t=",snappedf(g.elapsed,.1)," s=",s," v=",v," turns=",g.course.passed," deviation=",max_error)
@@ -168,6 +213,8 @@ func drive() -> void:
 		await physics_frame
 	print("finish ",g.state," ",g.course.distance," ",g.report," ",g.driver.position)
 	check(g.state==Game.State.CLEAR and g.course.passed==7,"continuous pedal and steering run reaches the station and stops")
+	check(g.recorder.practice_frames.size()==5,"all five practice approaches captured on the complete run")
+	check(max_pitch>.03 and final_prompt==r.prompts.size(),"hill physics and final parking guidance are reached")
 	check(g.course.violations==0,"safe run obeys the traffic lights")
 	check(max_error<1.75 and peak>12,"the lane can be driven within the road edges")
 	check(longest<165,"the eight second recorder stays bounded for an entire trip")

@@ -14,6 +14,7 @@ var marks: Array[float] = []
 var length := 0.0
 var junctions: Array[float] = []
 var lights: Array[float] = []
+var practice_points: Array = []
 var overview := PackedVector2Array()
 
 
@@ -89,3 +90,10 @@ func phase(_i: int,_t: float) -> int:
 
 func guidance(s: float) -> Vector3:
 	return at(s)
+
+func stop_line(j: float) -> float:
+	return j-19.0
+
+func instruction(s: float) -> Array:
+	var i:=next(s)
+	return [places[i],directions[i],symbols[i],marks[i]]

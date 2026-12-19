@@ -6,6 +6,7 @@ const LAMP_COLORS := [Color("#12eb6e"),Color("#ffb115"),Color("#ff2315")]
 const STOP := 19.0
 var route: DriveRoute
 var distance:=0.0
+var display_distance:=0.0
 var violations:=0
 var lamps: Array[Array]=[]
 var vehicles: Array[Traffic]=[]
@@ -106,7 +107,7 @@ func tick(game,dt: float) -> void:
 		game.end_route("도착 구역 통과","병점역 앞 민트색 구역 안에 정차하세요. T로 진입 직전부터 다시 운전할 수 있습니다.")
 		return
 	var against_flow:=side<route.median(distance)+.45 and not near_turn
-	if ((outside or against_flow) and not near_turn) or (delta.length()>9 and near_turn) or wrong_way:
+	if ((outside or against_flow) and not near_turn) or (delta.length()>maxf(9.0,-route.median(distance)) and near_turn) or wrong_way:
 		off_route+=dt
 	else:
 		off_route=0
@@ -115,10 +116,11 @@ func tick(game,dt: float) -> void:
 		return
 	if dt>0:
 		for i in route.lights.size():
-			var line:=route.lights[i]-STOP-2.06
+			var line:=route.stop_line(route.lights[i])-2.06
 			if prev<line and distance>=line and route.phase(i,game.elapsed)==2: violations+=1
 		if passed<route.marks.size()-1 and distance>=route.marks[passed]+4:
 			passed+=1
+	display_distance=distance
 	refresh_lights(game.elapsed)
 	move_traffic(game,dt)
 	car.update_course_shake(dt)

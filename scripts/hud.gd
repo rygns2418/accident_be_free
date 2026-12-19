@@ -14,6 +14,7 @@ signal replay_seek(fraction: float)
 var pause_layer: ColorRect
 signal rewind_requested
 signal retry_pressed
+signal practice_requested(section: String)
 const Route = preload("res://scripts/dongtan_route.gd")
 const DriveRoute = preload("res://scripts/drive_route.gd")
 const TestRoute = preload("res://scripts/test_route.gd")
@@ -548,7 +549,7 @@ func course_menu(stage: int,route: DriveRoute) -> void:
 	label(card,"%.1f km    ·    연속 주행"%(route.length*.001),Vector2(21,210),Vector2(228,32),17,MINT,true)
 	var score:int=profile.best(stage)
 	if score>=0: label(card,"최고 %d"%score,Vector2(288,210),Vector2(102,32),15,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var brief:="앞차를 따라 출발하고 분홍색 분기에서 직진하세요.\n고가교를 지나 마지막 합류 구간을 통과하면 완주입니다." if test else "정문에서 좌회전해 출발하세요. 교차로 신호를 살피고 병점역 앞 민트색 구역에 정차하면 완주입니다."
+	var brief:="앞차를 따라 출발하고 분홍색 분기에서 직진하세요.\n고가교를 지나 마지막 합류 구간을 통과하면 완주입니다." if test else "정문에서 좌회전하세요. 음성 안내와 노면 표시를 따라\n역 주차장 차단기를 지나 표시 구역에 정차하세요."
 	wrapped(root,brief,Vector2(50,512),Vector2(424,70),16,WHITE)
 	button(root,"코스 출발                                    Enter   →",Vector2(48,589),Vector2(414,57),primary_pressed.emit,true)
 	label(root,"1 · 2    코스 선택      N    단편 모드      M    주행 지도",Vector2(50,660),Vector2(436,27),15,MUTED)
@@ -634,12 +635,15 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 func update_course(car,route: DriveRoute,s: float,off_road: bool,view_name: String) -> void:
 	var step:=route.next(s)
 	var left:=maxf(0,route.length-s)
-	var dist:=maxf(0,route.marks[step]-s)
-	var action: String=route.directions[step]
-	var instruction:="%s   ·   %d m   %s"%[route.places[step],roundi(dist),action]
+	var cue_data:=route.instruction(s)
+	var dist:=maxf(0,cue_data[3]-s)
+	var instruction:="%s   ·   %d m   %s"%[cue_data[0],roundi(dist),cue_data[1]]
 	if route.stop_required and step==route.marks.size()-1: instruction="병점역   ·   민트색 구역에 정차"
 	if off_road: instruction="경로 이탈 주의   ·   차도로 복귀"
 	var hint:="%s    /    남은 거리  %.2f km"%[route.roads[step],left*.001]
+	if route is Route:
+		var side: float=(car.position-route.at(s)).dot(route.right(s))
+		hint="%s   /   %.2f km 남음"%[route.lane_hint(s,side),left*.001]
 	update_drive(car.speed,view_name,instruction,hint,left,car.hazards_on,car.hazard_lit)
 	minimap.route=route
 	dash.route=route
@@ -665,7 +669,7 @@ func update_minimap(player_pos: Vector3, player_forward: Vector3, look_forward: 
 		minimap.clock = clock
 		minimap.queue_redraw()
 
-func show_result(heading: String,_message: String,action: String,_success: bool,_paused: bool) -> void:
+func show_result(heading: String,_message: String,action: String,_success: bool,_paused: bool,sections: Array=[]) -> void:
 	if start_banner:
 		start_banner.hide()
 		start_banner.queue_free()
@@ -673,16 +677,24 @@ func show_result(heading: String,_message: String,action: String,_success: bool,
 	guide_hint.text = "키보드 · 마우스"
 	pause_layer=plate(root,Vector2.ZERO,Vector2(1280,720),Color("#050d17ae"))
 	pause_layer.mouse_filter=Control.MOUSE_FILTER_STOP
-	var card:=plate(pause_layer,Vector2(220,141),Vector2(840,438),PANEL)
+	var extra:=0 if sections.is_empty() else 56
+	var card:=plate(pause_layer,Vector2(220,141-extra*.5),Vector2(840,438+extra),PANEL)
 	plate(card,Vector2.ZERO,Vector2(840,4),MINT)
 	label(card,"PAUSED     /     주행 메뉴",Vector2(36,22),Vector2(680,32),15,MINT,true)
 	label(card,heading,Vector2(34,63),Vector2(660,62),40,WHITE,true)
 	label(card,CONTROLS,Vector2(37,133),Vector2(775,121),16,WHITE)
 	label(card,"패드    RT / LT 전진 · 제동 및 후진      B 급제동      A 비상등      Y 시점      LB / RB 좌우 확인",Vector2(37,259),Vector2(774,38),15,MUTED)
-	button(card,action+"   Esc",Vector2(36,342),Vector2(220,56),primary_pressed.emit,true)
-	button(card,"재시작",Vector2(268,342),Vector2(165,56),retry_pressed.emit)
-	button(card,"설정",Vector2(445,342),Vector2(155,56),show_settings)
-	button(card,"코스 메뉴" if minimap and minimap.stage>=Route.INDEX else "구간 선택",Vector2(612,342),Vector2(192,56),menu_pressed.emit)
+	if not sections.is_empty():
+		label(card,"다시 연습",Vector2(36,312),Vector2(103,44),16,MINT,true)
+		for i in sections.size():
+			var section: String=sections[i]
+			var item:=button(card,section,Vector2(138+134*i,312),Vector2(128,44),practice_requested.emit.bind(section))
+			item.add_theme_font_size_override("font_size",16)
+			item.tooltip_text="해당 구간을 처음 지났을 때의 차량과 신호를 복원합니다."
+	button(card,action+"   Esc",Vector2(36,342+extra),Vector2(220,56),primary_pressed.emit,true)
+	button(card,"재시작",Vector2(268,342+extra),Vector2(165,56),retry_pressed.emit)
+	button(card,"설정",Vector2(445,342+extra),Vector2(155,56),show_settings)
+	button(card,"코스 메뉴" if minimap and minimap.stage>=Route.INDEX else "구간 선택",Vector2(612,342+extra),Vector2(192,56),menu_pressed.emit)
 
 func resume_drive() -> void:
 	guide_hint.text = "F1   전체 조작법"

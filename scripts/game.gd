@@ -191,6 +191,7 @@ func _ready() -> void:
 	hud.replay_action.connect(replay_command)
 	hud.replay_seek.connect(seek_replay)
 	hud.retry_pressed.connect(func(): begin(stage))
+	hud.practice_requested.connect(revisit)
 	world_view.add_child(preview)
 	add_child(hud)
 	hud.stage_chosen.connect(show_menu)
@@ -205,6 +206,7 @@ func load_stage(index: int) -> void:
 	if pending and pending.is_valid(): pending.kill()
 	report.clear()
 	sound.activate(false)
+	sound.station_course=index==Route.INDEX
 	mouse_drag=false
 	mouse_yaw=0
 	recorder=Recorder.new()
@@ -436,13 +438,20 @@ func toggle_hazards() -> void:
 		hazard_enabled_at = elapsed if driver.hazards_on else -10.0
 		update_hud()
 
+func revisit(section: String) -> void:
+	if state!=State.PAUSED or not recorder.practice_frames.has(section): return
+	recorder.revisit(self,section)
+	driver.set_view(preferred_view)
+	driver.update_camera(0,0,true)
+	toggle_pause()
+
 func toggle_pause() -> void:
 	if state == State.DRIVING:
 		state = State.PAUSED
 		sound.activate(false)
 		mouse_drag=false
 		mouse_yaw=0
-		hud.show_result("잠시 정차", "Enter 또는 Esc를 누르면 주행을 이어갑니다.", "계속 주행", false, true)
+		hud.show_result("잠시 정차", "Enter 또는 Esc를 누르면 주행을 이어갑니다.", "계속 주행", false, true, recorder.practice_frames.keys())
 	elif state == State.PAUSED:
 		state = State.DRIVING
 		sound.activate(true)
@@ -1638,7 +1647,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 			vehicle.odometer+=vehicle.speed*dt
 			if vehicle.position.distance_squared_to(driver.position)<1024: Street.Art.animate_wheels(vehicle,vehicle.odometer)
 	var hit := driver.drive(dt, gas, service_brake, brake, turn, hold_speed)
-	if stage == TestRoute.INDEX:
+	if course:
 		var s:=course.route.curve.get_closest_offset(driver.position)
 		driver.apply_ground(course.route.at(s).y,asin(course.route.forward(s).y))
 	elif stage == 2:

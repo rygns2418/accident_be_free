@@ -183,9 +183,10 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([origin+Vector2(0,-10),origin+Vector2(9,9),origin+Vector2(0,5),origin+Vector2(-9,9)]),ice)
 	draw_line(Vector2(1133,531),Vector2(1133,696),Color("#34454a"),1.6)
 	var i:=route.next(progress)
-	var symbol: String=route.symbols[i]
+	var cue:=route.instruction(progress)
+	var symbol: String=cue[2]
 	var parking:=route.stop_required and i==route.marks.size()-1
 	txt(symbol,1194,575,38,accent,true,true)
-	txt("정차" if parking else route.directions[i],1194,615,16 if str(route.directions[i]).length()>4 else 20,ice,true,true)
+	txt("정차" if parking else cue[1],1194,615,16 if str(cue[1]).length()>4 else 20,ice,true,true)
 	txt("병점역 앞" if parking else "다음 안내",1194,641,15,mid,false,true)
 	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

@@ -8,6 +8,7 @@ const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","whe
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
 var frames: Array[Dictionary] = []
 var actors: Array[Node3D] = []
+var practice_frames: Dictionary = {}
 var span := 0.0
 var cursor := 0.0
 var rate := .65
@@ -108,8 +109,24 @@ func capture(g,force:=false) -> void:
 	for car in g.traffic:
 		f.cars.append([car,fields(car,CAR_FIELDS)])
 	frames.append(f)
+	# Keep a single frame per visited approach, independently of the rolling
+	# replay buffer. Restoring one also restores vehicles, clock and prompts.
+	if g.course and g.course.off_route==0 and g.driver.shake_left<=0 and not g.driver.reversing:
+		for point in g.course.route.practice_points:
+			if practice_frames.has(point[1]): continue
+			var past: float=g.course.distance-point[0]
+			if past>=0 and past<12: practice_frames[point[1]]=f
 	while frames.size()>2 and g.elapsed-float(frames[0].t)>SECONDS: frames.pop_front()
 	span=g.elapsed-float(frames[0].t)
+
+func revisit(g,section: String) -> void:
+	if not practice_frames.has(section): return
+	frames.clear()
+	frames.append(practice_frames[section])
+	index=0
+	span=0.0
+	apply(g,0.0,true)
+	g.driver.clear_course_shake()
 
 func start() -> void:
 	active=true
@@ -155,7 +172,9 @@ func apply(g, t: float, rewind:=false) -> void:
 		car.braking=not car.braking
 		car.set_braking(not car.braking)
 		g.Street.Art.animate_wheels(car,car.odometer)
-	if g.course: g.course.refresh_lights(stamp)
+	if g.course:
+		g.course.display_distance=f.course[0]
+		g.course.refresh_lights(stamp)
 	g.street.set_signal(f.red)
 	g.s3_cycle_time=f.phase
 	if g.stage==2:
