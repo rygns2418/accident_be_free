@@ -483,9 +483,8 @@ func browse_step(step: int) -> void:
 		show_menu(posmod(stage+step,STAGE_COUNT))
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and state==State.DRIVING:
-		mouse_drag=event.pressed
-		if not mouse_drag: mouse_yaw=0
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and event.pressed and state==State.DRIVING:
+		mouse_drag=true
 	if event is InputEventMouseMotion and mouse_drag and state==State.DRIVING:
 		mouse_yaw=clampf(mouse_yaw+event.relative.x*.0035,-1.38,1.38)
 		driver.free_pitch=clampf(driver.free_pitch-event.relative.y*.002,-.33,.32)
@@ -520,6 +519,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index==JOY_BUTTON_BACK and state==State.DRIVING: begin(stage)
 
 func _input(event: InputEvent) -> void:
+	# A drag can end over a HUD control that consumes the release.
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and not event.pressed:
+		mouse_drag=false
+		mouse_yaw=0
 	if not event is InputEventKey or not event.pressed or event.echo: return
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed: return
 	var key: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
@@ -1953,6 +1956,8 @@ func end_route(title: String,detail: String,allow_auto_replay:=true) -> void:
 	display_result(allow_auto_replay)
 
 func record_result(title: String,detail: String,action: String,success: bool) -> void:
+	mouse_drag=false
+	mouse_yaw=0
 	sound.activate(false)
 	recorder.capture(self,true)
 	recorder.can_resume=course!=null and not success and recorder.span>1.0

@@ -21,6 +21,8 @@ func run() -> void:
 	var road:=g.course
 	var r:=road.route
 	var signalled:={}
+	var checked:={}
+	var glance_until:=0.0
 	var slowest:=0.0
 	var last_danger:=-1.0
 	var max_speed:=0.0
@@ -33,14 +35,23 @@ func run() -> void:
 		if drop.x<70: goal=minf(goal,sqrt(pow(drop.y/3.6,2)+3.8*maxf(0,drop.x-8)))
 		if s>r.length-160: goal=minf(goal,7.4)
 		if s<r.marks[0 if home else 1]+12: goal=6
+		var glance:=0
 		for turn in r.signal_turns:
 			var ahead:=r.marks[turn]-s
 			if ahead<46 and ahead> -13:
 				goal=minf(goal,3.7 if turn==0 else 4.45)
+				var side:=signi(r.signal_turns[turn])
 				if not signalled.has(turn):
-					var side:=signi(r.signal_turns[turn])
 					if g.driver.turn_signal!=side: g.driver.signal_turn(side)
 					signalled[turn]=s
+				# Briefly look into the turn on approach. Recheck when
+				# pulling away after a light or a long wait behind traffic.
+				var entry:=ahead-absf(r.signal_turns[turn])
+				if g.practice_mode and entry>0 and entry<12 and v>.8:
+					if g.elapsed>=glance_until+2.3 or not checked.has(turn):
+						checked[turn]=s
+						glance_until=g.elapsed+.32
+					if g.elapsed<glance_until: glance=side
 		for k in r.lights.size():
 			var gap:=r.stop_line(r.lights[k])-s-4
 			if gap>=-.5 and gap<=68 and r.phase(k,g.elapsed)!=0:
@@ -65,7 +76,7 @@ func run() -> void:
 		if not crossing_now: reacted_at=-1.0
 		goal=minf(goal,sqrt(maxf(r.length-s-1.2,0)*4))
 		var brake:=v>goal+.25 or goal<.6 or s>r.length-3.9
-		g.simulate(DT,v<goal-.08,brake and v>0,false,steer(r.curve),0)
+		g.simulate(DT,v<goal-.08,brake and v>0,false,steer(r.curve),glance)
 		slowest=maxf(road.rules.slow_time,slowest)
 		max_speed=maxf(max_speed,v)
 		if g.recorder.danger_at!=last_danger:
@@ -76,6 +87,8 @@ func run() -> void:
 	print("Finish ",Game.State.keys()[g.state]," at ",road.distance," seed=",run_seed," peak=",max_speed*3.6," ",g.report)
 	check(g.state==Game.State.CLEAR and road.passed==7,r.start_label+" to "+r.end_label+" complete")
 	check(road.violations==0 and signalled.size()==5,"signalled all five turns and obeyed lights")
+	if g.practice_mode:
+		check(checked.size()==5,"looked toward each of the five turns")
 	check(g.recorder.practice_frames.size()==5,"saved all five revisit points")
 	if g.practice_mode and run_seed==1 and target_kmh==48:
 		check(road.rules.hazard_count>=2 and road.rules.responses>=2,"braked for both a crossing vehicle and a stopping lead")

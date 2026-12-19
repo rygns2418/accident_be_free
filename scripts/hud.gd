@@ -24,6 +24,8 @@ var practice_panel: ColorRect
 var limit_label: Label
 var limit_hint: Label
 var limit_bar: ColorRect
+var glance_labels: Array[Label]=[]
+var glance_bars: Array[ColorRect]=[]
 const Route = preload("res://scripts/dongtan_route.gd")
 const PracticeRules=preload("res://scripts/practice_rules.gd")
 const Instruments=preload("res://scripts/instruments.gd")
@@ -397,6 +399,8 @@ func clear() -> void:
 	limit_label=null
 	limit_hint=null
 	limit_bar=null
+	glance_labels.clear()
+	glance_bars.clear()
 	pause_layer=null
 	settings_open=false
 	modal=null
@@ -586,7 +590,7 @@ func show_course_mode(practice: bool) -> void:
 	var brief:="역 주차장에서 우회전해 금호어울림 정문 안에 정차하세요." if course_index>Route.INDEX else "정문에서 좌회전해 역 주차장까지 자유롭게 주행하세요."
 	mode_brief.text=brief+"\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
 	if practice:
-		mode_brief.text="차로 변경과 회전 전에 Z / X로 방향을 알리세요.\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL\n앞차 제동등과 교차로 양쪽을 살피세요."
+		mode_brief.text="차로 변경과 회전 전에는 방향지시등을 켜고 옆을 확인하세요.\n왼쪽   Z 깜빡이 · Q 확인         오른쪽   X 깜빡이 · E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
 
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
@@ -658,7 +662,7 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 	dash.read(car,stage,remaining,turned,right_lane,cross_z)
 	meter.visible=not dash.visible or absf(car.look_yaw)>.3
 	map_panel.visible=show_map or car.active_view!=0
-	if stage>=Route.INDEX: hazard_button.position.y=161
+	if stage>=Route.INDEX: hazard_button.position.y=193 if practice_panel else 161
 	if meter.visible and car.turn_signal!=0 and stage>=Route.INDEX:
 		hazard_button.visible=true
 		hazard_ui_state=-1
@@ -670,7 +674,7 @@ func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
 	if not practice_panel:
 		help_panel.size.y=249
 		plate(help_panel,Vector2(24,137),Vector2(812,1),Color("#304653"))
-		label(help_panel,"주행연습모드   /   차로 변경 · 회전 전에 Z 또는 X로 알리고, 앞뒤 간격과 교차로 양쪽을 확인하세요.",Vector2(24,144),Vector2(814,30),16,MINT,true)
+		label(help_panel,"차로 변경과 회전 전에는 방향지시등(Z / X)을 켜고 이동할 쪽을 보세요(Q / E). 확인은 %d초간 한 번만 유효합니다."%int(PracticeRules.CHECK_WINDOW),Vector2(24,144),Vector2(814,30),16,MINT,true)
 		label(help_panel,"과속   제한속도보다 %d km/h 넘게 빠른 상태가 %.1f초 이어지면 실패합니다."%[PracticeRules.OVER_BUFFER,PracticeRules.OVER_SECONDS],Vector2(24,174),Vector2(814,28),16)
 		label(help_panel,"저속   앞이 트인 30 · 50 · 60 구간에서 각각 %d · %d · %d km/h 미만으로 %d초 주행하면 실패합니다."%[PracticeRules.flow_speed(30),PracticeRules.flow_speed(50),PracticeRules.flow_speed(60),int(PracticeRules.SLOW_SECONDS)],Vector2(24,203),Vector2(814,28),16)
 		practice_panel=plate(root,Vector2(77,99),Vector2(340,47),Color("#0b1823ef"))
@@ -678,7 +682,17 @@ func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
 		limit_bar=plate(practice_panel,Vector2.ZERO,Vector2(3,47),MINT)
 		limit_label=label(practice_panel,"",Vector2(14,0),Vector2(85,47),19,WHITE,true)
 		limit_hint=label(practice_panel,"",Vector2(103,0),Vector2(232,47),15,MINT,true)
+		for i in 2:
+			var tag:=label(practice_panel,["좌측 확인","우측 확인"][i],Vector2(i*173,53),Vector2(167,34),15,WHITE,true)
+			tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			tag.add_theme_stylebox_override("normal",style(practice_panel.color))
+			glance_labels.append(tag)
+			glance_bars.append(plate(tag,Vector2(0,32),Vector2(167,2),MINT))
 		guide_hint.text="주행연습  ·  F1"
+	for i in 2:
+		var remaining:=rules.left_check if i==0 else rules.right_check
+		glance_labels[i].visible=remaining>0
+		glance_bars[i].size.x=glance_labels[i].size.x*remaining/PracticeRules.CHECK_WINDOW
 	var limit:=route.speed_limit(s)
 	var speed:=roundi(absf(car.speed)*3.6)
 	var drop:=route.next_speed_drop(s)

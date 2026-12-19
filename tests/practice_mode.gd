@@ -17,21 +17,17 @@ func run() -> void:
 	press_key(KEY_ENTER)
 	await physics_frame
 	check(g.course.practice_enabled and g.hud.practice_panel.visible and g.hud.limit_label.text.contains("30"),"practice starts with the gate speed display")
-	for i in 300:
-		if g.state!=Game.State.DRIVING: break
-		g.simulate(DT,true,false,false,0,0)
+	approach_turn()
 	check(g.state==Game.State.CRASHED and g.report.title.contains("방향지시등") and not g.recorder.active,"missing gate signal fails before the turn, even with auto replay")
-	press_key(KEY_T)
-	press_key(KEY_Z)
-	for i in 300:
-		g.simulate(DT,true,false,false,0,0)
-		if g.course.distance>12: break
-	check(g.state==Game.State.DRIVING and g.course.distance>12,"rewind and correct left signal allow gate entry")
+	await check_first_turns()
+	scan(1)
 	press_key(KEY_R)
 	await physics_frame
-	check(g.course.practice_enabled and g.course.rules.slow_time==0 and g.driver.turn_signal==0,"restart retains mode but resets assessment")
+	check(g.course.practice_enabled and g.course.rules.slow_time==0 and g.driver.turn_signal==0 and not g.course.rules.side_checked(1),"restart retains mode but resets assessment and side checks")
 	check_signal_history()
 	await check_lane_changes()
+	await check_side_history()
+	await check_mouse_look()
 	await check_contacts()
 	await check_red()
 	g.show_menu(g.Route.INDEX)
@@ -40,10 +36,11 @@ func run() -> void:
 	press_key(KEY_ENTER)
 	await physics_frame
 	check(not g.course.practice_enabled and not g.hud.practice_panel,"free drive restores ungraded controls")
-	for i in 300:
-		g.simulate(DT,true,false,false,0,0)
-		if g.course.distance>12: break
-	check(g.state==Game.State.DRIVING and g.course.distance>12,"free drive permits gate entry without a signal")
+	approach_turn()
+	check(g.state==Game.State.DRIVING and g.course.distance>12,"free drive permits gate entry without a signal or glance")
+	await clean_road(2330,-1.72)
+	cross_lane(-1)
+	check(g.state==Game.State.DRIVING,"free drive permits a lane change without a signal or glance")
 	var profile:=g.Profile.new()
 	var cfg:=ConfigFile.new()
 	cfg.set_value("score","practice",{5:94})
@@ -52,6 +49,37 @@ func run() -> void:
 	check(profile.best(5)==69 and profile.best(5,true)==94,"practice and legacy free drive scores load separately")
 	g.sound.shutdown()
 	quit(1 if failed else 0)
+
+func approach_turn() -> void:
+	for i in 300:
+		if g.state!=Game.State.DRIVING or g.course.distance>12: break
+		g.simulate(DT,true,false,false,0,0)
+
+# Feed the real camera input while stopped. Let the view centre before moving.
+func scan(side: float,ticks:=20) -> void:
+	for i in ticks: g.simulate(DT,false,false,true,0,side)
+	for i in 20: g.simulate(DT,false,false,true,0,0)
+
+func missed_side(side: int) -> bool:
+	var title:="좌측 미확인" if side<0 else "우측 미확인"
+	return g.state==Game.State.CRASHED and g.report.title.contains(title) and g.report.detail.contains("Q" if side<0 else "E")
+
+func check_first_turns() -> void:
+	for side in [-1,1]:
+		if side<0:
+			press_key(KEY_T)
+		else:
+			g.begin(g.HOME_INDEX,42)
+			await physics_frame
+		var key:=KEY_Z if side<0 else KEY_X
+		press_key(key)
+		approach_turn()
+		check(missed_side(side) and not g.recorder.active,"signal alone fails on first turn, side %d"%side)
+		press_key(KEY_T)
+		press_key(key)
+		scan(side)
+		approach_turn()
+		check(g.state==Game.State.DRIVING and g.course.distance>12 and not g.course.rules.side_checked(side),"rewind, signal and check allow first turn and consume check, side %d"%side)
 
 func check_signal_history() -> void:
 	var car:=g.driver
@@ -75,8 +103,8 @@ func check_signal_history() -> void:
 	rules.update_signal(car,DT)
 	check(not rules.signalled(car,1),"manual cancellation has no grace")
 
-func clean_road(s: float,x: float) -> void:
-	g.begin(g.Route.INDEX,42)
+func clean_road(s: float,x: float,home:=false) -> void:
+	g.begin(g.HOME_INDEX if home else g.Route.INDEX,42)
 	await physics_frame
 	var road:=g.course
 	g.driver.transform=road.route.frame(s).translated_local(Vector3(x,0,0))
@@ -100,23 +128,33 @@ func place_traffic(gap: float,x: float,v: float) -> void:
 	other.speed=v
 	road.place_car(g,other,road.route.spot(s,x),road.route.forward(s),2)
 
+func cross_lane(direction: int,glance:=0.0) -> void:
+	g.driver.speed=10
+	g.driver.rotate_y(-direction*.18)
+	for tick in 7: g.simulate(DT,false,false,false,0,glance)
+
 func check_lane_changes() -> void:
 	for direction in [-1,1]:
+		for glance in [0,-direction,direction]:
+			await clean_road(2330,-1.8-.08*direction)
+			g.driver.signal_turn(direction)
+			# A short tap reaches the correct angle but cannot meet the dwell time.
+			scan(glance,6 if glance==direction else 20)
+			cross_lane(direction)
+			check(missed_side(direction),"signalled lane change %d rejects missing, opposite or brief glance %d"%[direction,glance])
 		for signal_side in [0,-direction,direction,2]:
 			await clean_road(2330,-1.8-.08*direction)
 			if signal_side==2: g.driver.set_hazards(true)
 			elif signal_side!=0: g.driver.signal_turn(signal_side)
-			g.driver.speed=10
-			g.driver.rotate_y(-direction*.18)
-			for tick in 7: g.simulate(DT,false,false,false,0,0)
+			scan(direction)
+			cross_lane(direction)
 			var accepted: bool=signal_side==direction
 			check((accepted and g.state==Game.State.DRIVING) or (not accepted and g.state==Game.State.CRASHED and g.report.title.contains("방향지시등")),"actual lane crossing direction %d, signal %d"%[direction,signal_side])
 	await clean_road(2330,-1.72)
+	scan(-1)
 	place_traffic(-11,-3.6,17)
 	g.driver.signal_turn(-1)
-	g.driver.speed=10
-	g.driver.rotate_y(.18)
-	for tick in 7: g.simulate(DT,false,false,false,0,0)
+	cross_lane(-1)
 	check(g.state==Game.State.CRASHED and g.report.title.contains("간격") and g.report.detail.contains("뒤차"),"fast overtaking car makes even a signalled cut-in unsafe")
 	await clean_road(2330,0)
 	place_traffic(10,-3.6,2)
@@ -124,6 +162,72 @@ func check_lane_changes() -> void:
 	check(g.course.rules.merge_risk(g.course,2330,3.6,13).is_empty(),"other lanes do not interfere")
 	place_traffic(-28,-3.6,14)
 	check(g.course.rules.merge_risk(g.course,2330,-3.6,12).is_empty(),"adequate rear gap permits lane change")
+
+func check_side_history() -> void:
+	await clean_road(2330,-1.72)
+	var rules:=g.course.rules
+	scan(-.35)
+	check(not rules.side_checked(-1),"a shallow camera adjustment is not a shoulder check")
+	scan(-.8)
+	scan(1)
+	check(rules.side_checked(-1) and rules.side_checked(1),"checking both sides retains both recent glances")
+	g.driver.signal_turn(-1)
+	g.recorder.capture(g,true)
+	var stamp:=g.recorder.span
+	cross_lane(-1)
+	check(g.state==Game.State.DRIVING and not rules.side_checked(-1) and not rules.side_checked(1),"a lane change consumes both checks")
+	g.recorder.apply(g,stamp,true)
+	check(rules.side_checked(-1) and rules.side_checked(1),"rewind restores checks present at the selected frame")
+	scan(0,240)
+	cross_lane(-1)
+	check(missed_side(-1),"waiting more than four seconds requires a fresh glance")
+	# Cross both dividers of the three-lane homebound road without rechecking.
+	await clean_road(2470,1.72,true)
+	g.driver.signal_turn(1)
+	for i in 20: g.simulate(DT,false,false,true,0,1)
+	cross_lane(1,1)
+	check(g.state==Game.State.DRIVING and not g.course.rules.side_checked(1),"a held glance covers the first divider")
+	g.recorder.capture(g,true)
+	var after_first:=g.recorder.span
+	g.change_view(1)
+	for i in 20: g.simulate(DT,false,false,false,0,1)
+	check(not g.course.rules.side_checked(1),"switching the camera during a held glance does not grant another check")
+	for i in 160: g.simulate(DT,false,false,false,0,1)
+	check(missed_side(1),"holding the camera sideways cannot authorize a second divider")
+	press_key(KEY_P)
+	g.seek_replay(after_first/g.recorder.span)
+	press_key(KEY_T)
+	for i in 180: g.simulate(DT,false,false,false,0,1 if i>=20 and i<40 else 0)
+	var road:=g.course
+	var x:=(g.driver.position-road.route.at(road.distance)).dot(road.route.right(road.distance))
+	check(g.state==Game.State.DRIVING and x>5.4 and not road.rules.side_checked(1),"rechecking after the first divider permits the second change")
+
+func check_mouse_look() -> void:
+	await clean_road(2330,-1.72)
+	g.change_view(0)
+	g.driver.signal_turn(-1)
+	var press:=InputEventMouseButton.new()
+	press.button_index=MOUSE_BUTTON_RIGHT
+	press.pressed=true
+	g._unhandled_input(press)
+	var drag:=InputEventMouseMotion.new()
+	drag.relative=Vector2(-280,0)
+	g._unhandled_input(drag)
+	for i in 75: g._physics_process(DT)
+	var hud:=g.hud
+	check(g.course.rules.side_checked(-1) and hud.glance_labels[0].visible and not hud.glance_labels[1].visible,"mouse look earns only the left check")
+	check(hud.hazard_button.visible and not hud.hazard_button.get_global_rect().intersects(hud.glance_labels[0].get_global_rect()),"turn indicator and side check remain readable together")
+	press.pressed=false
+	g._input(press)
+	check(not g.mouse_drag and g.mouse_yaw==0,"releasing over the HUD ends mouse look")
+	press.pressed=true
+	g._unhandled_input(press)
+	drag.relative=Vector2(280,0)
+	g._unhandled_input(drag)
+	g.end_route("FAIL","",false)
+	press_key(KEY_T)
+	for i in 20: g._physics_process(DT)
+	check(g.state==Game.State.DRIVING and not g.mouse_drag and not g.course.rules.side_checked(1),"rewinding cannot inherit a mouse drag from the failed attempt")
 
 func check_contacts() -> void:
 	await clean_road(2330,0)
