@@ -103,7 +103,7 @@ func tick(game,dt: float) -> void:
 	var near_turn:=absf(route.signed_distance(distance))<15
 	var outside:=side<route.inner(distance)+.64 or side>route.driving_edge(distance)-.64
 	var wrong_way: bool=-car.basis.z.dot(ahead)<-.05
-	if route.stop_required and distance>=route.length-.2 and delta.dot(ahead)>5:
+	if distance>=route.length-.2 and delta.dot(ahead)>5:
 		game.end_route("도착 구역 통과","병점역 앞 민트색 구역 안에 정차하세요. T로 진입 직전부터 다시 운전할 수 있습니다.")
 		return
 	var against_flow:=side<route.median(distance)+.45 and not near_turn
@@ -127,13 +127,8 @@ func tick(game,dt: float) -> void:
 	game.update_hud()
 	game.recorder.capture(game)
 	if passed!=route.marks.size()-1 or wrong_way: return
-	if route.stop_required:
-		if distance<=route.length-4.5 or absf(side)>=1.49 or delta.dot(ahead)>=2.6 or absf(car.speed)>=.08 or car.reversing: return
-		game.state=game.State.CLEAR
-		game.record_result("병점역 도착","정문에서 병점역까지 주행을 마쳤습니다.","코스 메뉴",true)
-	else:
-		if distance<route.length-.1 or outside or against_flow: return
-		game.state=game.State.CLEAR
-		game.record_result("(TEST) 완주","공사 구간부터 마지막 합류 지점까지 녹화된 구간을 모두 통과했습니다.","코스 메뉴",true)
+	if distance<=route.length-4.5 or absf(side)>=1.49 or delta.dot(ahead)>=2.6 or absf(car.speed)>=.08 or car.reversing: return
+	game.state=game.State.CLEAR
+	game.record_result("병점역 도착","정문에서 병점역까지 주행을 마쳤습니다.","코스 메뉴",true)
 	game.profile.complete(stage_index,game.report.points)
 	game.display_result()

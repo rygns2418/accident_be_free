@@ -54,8 +54,6 @@ const S5_STRAGGLER_STOP_X := -12.5
 const STAGE_COUNT := 5
 const Dongtan = preload("res://scripts/dongtan.gd")
 const Route = preload("res://scripts/dongtan_route.gd")
-const TestDrive = preload("res://scripts/test_drive.gd")
-const TestRoute = preload("res://scripts/test_route.gd")
 const Course = preload("res://scripts/drive_course.gd")
 var course: Course
 var last_short := 0
@@ -297,10 +295,7 @@ func load_stage(index: int) -> void:
 	elapsed = 0
 	used_right_lane = stage == 0 or stage == 3 or stage == 4
 	turned = false
-	match stage:
-		Route.INDEX: course=Dongtan.new()
-		TestRoute.INDEX: course=TestDrive.new()
-		_: course=null
+	course=Dongtan.new() if stage==Route.INDEX else null
 	street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
@@ -353,6 +348,7 @@ func add_car(at: Vector3, direction: Vector3, pace: float, color_index: int, lan
 	return car
 
 func show_menu(index: int) -> void:
+	if index<0 or index>Route.INDEX: return
 	state = State.MENU
 	if index<STAGE_COUNT: last_short=index
 	load_stage(index)
@@ -373,7 +369,6 @@ func menu_camera() -> void:
 	var offset := Vector3(-1.86+orbit,1.52+sin(orbit_clock*.16)*.12,6.1)
 	if stage in [1,3,4]: offset.x=-2.45+orbit
 	if course: offset=Vector3(-3.1+orbit,2.35,7.4)
-	if stage==TestRoute.INDEX: offset=Vector3(-2.1+orbit,2.44,7.7)
 	if stage==2: offset.x=-2.0+orbit
 	preview.position=base+offset
 	preview.look_at(base+Vector3(-.86,1.22,-1.7))
@@ -393,6 +388,7 @@ func apply_settings() -> void:
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int) -> void:
+	if index<0 or index>Route.INDEX: return
 	load_stage(index)
 	state = State.DRIVING
 	if course: course.populate(self)
@@ -469,9 +465,7 @@ func _notification(what: int) -> void:
 		toggle_pause()
 
 func browse_step(step: int) -> void:
-	if course:
-		show_menu(TestRoute.INDEX if stage==Route.INDEX else Route.INDEX)
-	else:
+	if not course:
 		show_menu(posmod(stage+step,STAGE_COUNT))
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -544,7 +538,6 @@ func _input(event: InputEvent) -> void:
 		match key:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
 				if not course: show_menu(key-KEY_1)
-				elif key in [KEY_1,KEY_2]: show_menu(Route.INDEX if key==KEY_1 else TestRoute.INDEX)
 			KEY_UP,KEY_LEFT: browse_step(-1)
 			KEY_DOWN,KEY_RIGHT: browse_step(1)
 			KEY_N: show_menu(last_short if course else Route.INDEX)

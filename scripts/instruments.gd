@@ -12,9 +12,8 @@ var brake_on := false
 var lit := false
 var blink_side := 0
 var wheel := 0.0
-const Route=preload("res://scripts/drive_route.gd")
 const City=preload("res://scripts/dongtan_route.gd")
-var route: Route
+var route: City
 var progress:=0.0
 var car_pos:=Vector3.ZERO
 var facing:=Vector3.FORWARD
@@ -141,7 +140,7 @@ func _draw() -> void:
 	# Compact in-dash route display
 	box(957,508,352,216,24,shade("#11191e"),shade("#596468"),2)
 	box(970,520,323,190,14,Color("#112027") if not night else Color("#0d191e"))
-	if route is City:
+	if route:
 		course_screen(ice,accent,mid)
 		return
 	var x=1065
@@ -150,9 +149,6 @@ func _draw() -> void:
 	for i in [0,1,2]:
 		draw_line(Vector2(1008+i*57,525),Vector2(1008+i*57,700),Color("#293941"),5,true)
 
-	if route:
-		course_screen(ice,accent,mid)
-		return
 	var line_points=[Vector2(x,700),Vector2(x,617),Vector2(x,592),Vector2(x+5,584),Vector2(x+12,580),Vector2(1133,580)] if is_turn else [Vector2(x,700),Vector2(x,523)]
 	stroke(line_points,Color("#33474d"),16)
 	stroke(line_points,accent,5)
@@ -217,14 +213,14 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var points:=PackedVector2Array()
 	var origin:=Vector2(1054,657)
 	var axis:=facing.cross(Vector3.UP)
-	if route is City: road_map(route,origin,axis)
+	road_map(route,origin,axis)
 	for i in range(-16,70):
 		var delta:=route.guidance(progress+i*1.25)-car_pos
 		var p:=origin+Vector2(axis.dot(delta),-facing.dot(delta))*1.88
 		if i>0 and not NAV_BOUNDS.has_point(p): break
 		if NAV_BOUNDS.has_point(p): points.append(p)
 	if points.size()>1:
-		draw_polyline(points,Color("#33474d"),12 if route is City else 16,true)
+		draw_polyline(points,Color("#33474d"),12,true)
 		draw_polyline(points,accent,4,true)
 	draw_circle(origin,15,Color("#365a61"),true,-1,true)
 	draw_colored_polygon(PackedVector2Array([origin+Vector2(0,-10),origin+Vector2(9,9),origin+Vector2(0,5),origin+Vector2(-9,9)]),ice)
@@ -232,9 +228,9 @@ func course_screen(ice: Color,accent: Color,mid: Color) -> void:
 	var i:=route.next(progress)
 	var cue:=route.instruction(progress)
 	var symbol: String=cue[2]
-	var parking:=route.stop_required and i==route.marks.size()-1
+	var parking:=i==route.marks.size()-1
 	txt(symbol,1194,575,38,accent,true,true)
 	txt("정차" if parking else cue[1],1194,615,16 if str(cue[1]).length()>4 else 20,ice,true,true)
-	var label: String=cue[0] if route is City else "다음 안내"
+	var label: String=cue[0]
 	txt("병점역 앞" if parking else label,1194,641,14 if label.length()>6 else 15,mid,false,true)
 	txt("지금" if km<=3 else str(km)+" m",1194,680,21,accent,true,true)

@@ -5,7 +5,6 @@ var directions: Array
 var symbols: Array
 var places: Array
 var roads: Array
-var stop_required:=false
 var start_label: String
 var end_label: String
 const LANE := 3.6

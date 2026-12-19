@@ -71,7 +71,7 @@ func run() -> void:
 	old.set_value("settings","training",false)
 	old.set_value("score","sim",{0:99})
 	old.set_value("score","lesson",{0:83})
-	old.set_value("score","course",{g.Route.INDEX:92})
+	old.set_value("score","course",{g.Route.INDEX:92,6:99})
 	g.profile.apply_config(old)
 	check(not g.profile.values.has("training") and g.profile.best(0)==83 and g.profile.best(g.Route.INDEX)==92,"legacy mode selection is ignored and existing scores remain separate")
 	var preview:=g.driver
@@ -139,7 +139,7 @@ func run() -> void:
 	g._physics_process(DT)
 	check(g.elapsed==stamp,"pause freezes motion")
 	g.toggle_pause()
-	await start(g.TestRoute.INDEX)
+	await start(g.Route.INDEX)
 	var origin:=g.driver.position
 	g.change_view(1)
 	g.driver.analog_brake=.55

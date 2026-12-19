@@ -34,7 +34,6 @@ var fork: float
 var prompts: Array=[]
 
 func _init() -> void:
-	stop_required=true
 	directions=DIRECTIONS
 	places=PLACES
 	roads=ROADS

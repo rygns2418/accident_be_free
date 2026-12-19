@@ -16,8 +16,6 @@ signal rewind_requested
 signal retry_pressed
 signal practice_requested(section: String)
 const Route = preload("res://scripts/dongtan_route.gd")
-const DriveRoute = preload("res://scripts/drive_route.gd")
-const TestRoute = preload("res://scripts/test_route.gd")
 const Instruments=preload("res://scripts/instruments.gd")
 var profile
 var settings_open := false
@@ -76,7 +74,7 @@ class NavMap extends Control:
 	var used_right_lane := true
 	var clock := 0.0
 	var label_font: Font
-	var route: DriveRoute
+	var route: Route
 	var overview_only:=false
 
 	func to_map(world: Vector2) -> Vector2:
@@ -139,7 +137,7 @@ class NavMap extends Control:
 				draw_circle(route.overview[i],5,INK)
 				draw_circle(route.overview[i],3.6,ACCENT if i==-1 else MINT)
 			draw_string(label_font,Vector2(14,98),route.end_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
-			draw_string(label_font,Vector2(168,18) if route.stop_required else Vector2(191,98),route.start_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
+			draw_string(label_font,Vector2(168,18),route.start_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
 			if not overview_only:
 				var p:=route.map_point(player_pos)
 				var v:=(route.map_point(player_pos+player_forward)-p).normalized()
@@ -472,7 +470,7 @@ func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,t
 	v.size=dims
 	return v
 
-func show_menu(stage: int, route: DriveRoute=null, previous:=0) -> void:
+func show_menu(stage: int, route: Route=null, previous:=0) -> void:
 	clear()
 	var grad:=Gradient.new()
 	grad.offsets=PackedFloat32Array([0.0,.38,.77,1.0])
@@ -497,7 +495,7 @@ func show_menu(stage: int, route: DriveRoute=null, previous:=0) -> void:
 	var opt:=button(root,"설정    O",Vector2(1130,38),Vector2(104,42),show_settings)
 	opt.add_theme_font_size_override("font_size",15)
 	if route:
-		course_menu(stage,route)
+		course_menu(route)
 		return
 	label(root,"단편 모드    /    위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,214),Vector2(300,28),15,MUTED,true)
@@ -522,37 +520,27 @@ func show_menu(stage: int, route: DriveRoute=null, previous:=0) -> void:
 	plate(tag,Vector2.ZERO,Vector2(3,54),ACCENT)
 	label(tag,"0%d     %s"%[stage+1,AREA[stage]],Vector2(19,0),Vector2(280,54),16,WHITE,true)
 
-func course_menu(stage: int,route: DriveRoute) -> void:
-	var test:=stage==TestRoute.INDEX
-	label(root,"일반 코스    /    코스 선택",Vector2(50,151),Vector2(425,30),16,MINT,true)
-	for i in 2:
-		var idx:=Route.INDEX if i==0 else TestRoute.INDEX
-		var pick:=button(root,"1    병점역" if i==0 else "2    (TEST)",Vector2(48+i*211,193),Vector2(203,44),stage_chosen.emit.bind(idx),false,stage==idx)
-		pick.add_theme_font_size_override("font_size",17)
-		if idx==stage:
-			pick.add_theme_stylebox_override("normal",style(Color("#203d46f6")))
-			plate(pick,Vector2(0,41),Vector2(203,3),MINT)
-	var card:=plate(root,Vector2(48,249),Vector2(414,252),PANEL)
-	var title:="(TEST)    블랙박스 주행" if test else Route.NAME+"  →  병점역"
-	var places:="공사 구간    /    방음벽    /    고가교 합류" if test else "동탄중앙로    /    10용사로    /    떡전골로"
-	label(card,title,Vector2(19,8),Vector2(390,40),22,WHITE,true)
-	label(card,places,Vector2(20,47),Vector2(386,23),15,MUTED)
+func course_menu(route: Route) -> void:
+	label(root,"일반 코스    /    연속 주행",Vector2(50,158),Vector2(425,30),16,MINT,true)
+	var card:=plate(root,Vector2(48,211),Vector2(414,290),PANEL)
+	label(card,Route.NAME+"  →  병점역",Vector2(19,12),Vector2(390,40),22,WHITE,true)
+	label(card,"동탄중앙로    /    10용사로    /    떡전골로",Vector2(20,54),Vector2(386,23),15,MUTED)
+	var score:int=profile.best(Route.INDEX)
+	if score>=0: label(card,"최고 %d"%score,Vector2(288,244),Vector2(102,32),15,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var preview:=NavMap.new()
-	preview.position=Vector2(21,80)
+	preview.position=Vector2(21,95)
 	preview.size=Vector2(264,109)
-	preview.scale=Vector2(1.41,1.13)
+	preview.scale=Vector2(1.41,1.24)
 	preview.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	preview.label_font=bold
 	preview.overview_only=true
 	preview.route=route
 	card.add_child(preview)
-	label(card,"%.1f km    ·    연속 주행"%(route.length*.001),Vector2(21,210),Vector2(228,32),17,MINT,true)
-	var score:int=profile.best(stage)
-	if score>=0: label(card,"최고 %d"%score,Vector2(288,210),Vector2(102,32),15,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var brief:="앞차를 따라 출발하고 분홍색 분기에서 직진하세요.\n고가교를 지나 마지막 합류 구간을 통과하면 완주입니다." if test else "정문에서 좌회전하세요. 음성 안내와 노면 표시를 따라\n역 주차장 차단기를 지나 표시 구역에 정차하세요."
+	label(card,"%.1f km    ·    신호 %d곳"%[route.length*.001,route.lights.size()],Vector2(21,244),Vector2(228,32),17,MINT,true)
+	var brief:="정문에서 좌회전하세요. 음성 안내와 노면 표시를 따라\n역 주차장 차단기를 지나 표시 구역에 정차하세요."
 	wrapped(root,brief,Vector2(50,512),Vector2(424,70),16,WHITE)
 	button(root,"코스 출발                                    Enter   →",Vector2(48,589),Vector2(414,57),primary_pressed.emit,true)
-	label(root,"1 · 2    코스 선택      N    단편 모드      M    주행 지도",Vector2(50,660),Vector2(436,27),15,MUTED)
+	label(root,"N    단편 모드          M    주행 중 지도",Vector2(50,660),Vector2(436,27),15,MUTED)
 
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
@@ -632,17 +620,15 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 		hazard_bar.color=MINT if car.hazard_lit else MUTED
 		hazard_button.add_theme_stylebox_override("normal",style(Color("#226555") if car.hazard_lit else Color("#233542")))
 
-func update_course(car,route: DriveRoute,s: float,off_road: bool,view_name: String) -> void:
+func update_course(car,route: Route,s: float,off_road: bool,view_name: String) -> void:
 	var step:=route.next(s)
 	var left:=maxf(0,route.length-s)
 	var cue_data:=route.instruction(s)
 	var dist:=maxf(0,cue_data[3]-s)
 	var instruction:="%s   ·   %d m   %s"%[cue_data[0],roundi(dist),cue_data[1]]
-	if route.stop_required and step==route.marks.size()-1: instruction="병점역   ·   민트색 구역에 정차"
+	if step==route.marks.size()-1: instruction="병점역   ·   민트색 구역에 정차"
 	if off_road: instruction="경로 이탈 주의   ·   차도로 복귀"
-	var hint:="%s    /    남은 거리  %.2f km"%[route.roads[step],left*.001]
-	if route is Route:
-		hint="%s   /   %.2f km 남음"%[route.lane_hint(s),left*.001]
+	var hint:="%s   /   %.2f km 남음"%[route.lane_hint(s),left*.001]
 	update_drive(car.speed,view_name,instruction,hint,left,car.hazards_on,car.hazard_lit)
 	minimap.route=route
 	dash.route=route
@@ -761,7 +747,7 @@ func report_card(data: Dictionary,rec) -> void:
 	plate(root,Vector2.ZERO,Vector2(1280,720),Color("#08111b54"))
 	var card:=plate(root,Vector2(36,58),Vector2(534,604),PANEL)
 	plate(card,Vector2.ZERO,Vector2(534,4),tint)
-	var section: String="일반 코스    /    (TEST)" if data.stage==TestRoute.INDEX else "일반 코스    /    금호어울림 → 병점역"
+	var section: String="일반 코스    /    금호어울림 → 병점역"
 	if data.stage<Route.INDEX: section="주행 분석     /     0%d    %s"%[data.stage+1,TITLES[data.stage]]
 	label(card,section,Vector2(32,23),Vector2(476,33),16,tint,true)
 	label(card,data.title,Vector2(30,63),Vector2(486,61),36,WHITE,true)
