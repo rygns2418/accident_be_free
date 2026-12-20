@@ -1,6 +1,7 @@
 extends "res://scripts/drive_course.gd"
 
 const Route = preload("res://scripts/dongtan_route.gd")
+const ForkSignal = preload("res://scripts/fork_signal.gd")
 const Scenery = preload("res://scripts/byeongjeom_streets.gd")
 const Vehicle = preload("res://scripts/dongtan_vehicle.gd")
 const StationBus = preload("res://scripts/city_bus.gd")
@@ -107,6 +108,7 @@ func refresh_lights(t: float) -> void:
 	super.refresh_lights(t)
 	if not scenery: return
 	refresh_gate(t)
+	if not scenery.fork_lamps.is_empty(): ForkSignal.set_phase(scenery,route.ramp_phase(t))
 	scenery.animate(t,display_distance)
 	if not driver: return
 	scenery.show_speed(display_distance,driver.speed)
@@ -294,11 +296,12 @@ func populate(game) -> void:
 		var paint: Color=[Color("#893334"),DARK,WHITE][i]
 		add_vehicle(game,&"opposite",&"box" if i==2 else &"sedan",route.fork+137+i*19,-3.6,paint,14.6,route.fork-170)
 	# Separate waiting pocket between the ramp and the through carriageway.
-	# The stationary city bus on its outside lane occupies 3424–3438 m.
-	add_vehicle(game,&"opposite",&"sedan",3415,-1.8,WHITE,0)
-	add_vehicle(game,&"opposite",&"sedan",3414,-5.4,WHITE,0)
-	add_vehicle(game,&"opposite",&"sedan",3422,-1.8,Color("#903838"),0)
-	add_vehicle(game,&"opposite",&"box",3441,-5.4,WHITE,0)
+	# The bus waits behind the white car in the outer lane.
+	add_vehicle(game,&"opposite",&"sedan",3404,-1.8,WHITE,0)
+	add_vehicle(game,&"opposite",&"sedan",3403,-5.4,WHITE,0)
+	add_vehicle(game,&"opposite",&"sedan",3411,-1.8,Color("#903838"),0)
+	add_vehicle(game,&"opposite",&"city_bus",Route.WAITING_BUS,-5.4,Color("#bed7d6"),0)
+	add_vehicle(game,&"opposite",&"box",3430,-5.4,WHITE,0)
 	# The median service comes from the left of the gate and carries
 	# straight on at Geumgok after the blue line ends.
 	add_vehicle(game,&"bus_lane",&"city_bus",68,-12.8,WHITE,13.4,71)
@@ -383,7 +386,7 @@ func track(car: Vehicle,s: float) -> float:
 		return outside+turn_x(s,car)
 	if car.lane==&"slip": return route.exit_offset(s,route.fork)
 	if car.lane==&"exit": return route.exit_offset(s,route.bridge-20)
-	if car.lane==&"surface" and s>route.marks[5]-14: return route.ramp_offset(s)
+	if car.lane==&"surface" and s>route.marks[5]+Route.RAMP_START: return route.ramp_offset(s)
 	if car.lane==&"left": return -3.6-turn_x(s,car)
 	if car.lane==&"kerb":
 		return 3.6*(1.0-smoothstep(3972,4030,s))
@@ -670,6 +673,12 @@ func move_traffic(game,dt: float) -> void:
 		var pace:=road_speed(car,s)
 		var clearance:=turn_clearance(car,s)
 		var overhang:=extra_half_length(car)
+		if car.lane==&"surface":
+			var bar:=route.marks[5]+Route.RAMP_BAR-s-2.85
+			if bar>=Traffic.CAR_LENGTH*.5-2.85 and bar<68:
+				var ramp_light: int=route.ramp_phase(game.elapsed)
+				if ramp_light==2 or (ramp_light==1 and car.speed*car.speed<=8.0*maxf(0,bar+dt*car.speed)):
+					clearance=minf(clearance,maxf(0,bar))
 		if car.lane==&"bus_lane":
 			clearance=minf(clearance,bus_stop_clearance(s,game.elapsed))
 		if hazards and hazards.acceleration>0 and hazards.runner.visible:

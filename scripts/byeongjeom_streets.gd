@@ -537,6 +537,9 @@ func avenue() -> void:
 			var color:=Color("#cdc6bc") if k!=1 else Color("#a6afb0")
 			var p:=Vector3(route.inner(s)-56.0-5*k,-1.5,35-k*35)
 			var height: float=59.0+(s+7*k)%25
+			if s==3482:
+				p.x-=74
+				height=16.0+3.5*k
 			tower(p,21,22,height,color)
 			block(p+Vector3(8,height*.5,11.1),Vector3(1.92,height,.65),CHARCOAL)
 			block(p+Vector3(11,height*.5,0),Vector3(1.77,height,4.13),STEEL)
@@ -553,13 +556,215 @@ func avenue() -> void:
 	arcade(1952,1,16,"NH   농협",Color("#137450"),"내과  ·  건강검진",4)
 	arcade(1968,1,15,"동탄 부동산",Color("#98482f"),"학원",5)
 	# Utility cabinets beside the bus road.
-	for d in [1057,1315,1758,2065,2270,3448]:
+	for d in [1057,1315,1758,2065,2270]:
 		mount=route.frame(d).translated_local(Vector3(route.outer(d)+.94,0,0))
 		block(Vector3(0,1.32,0),Vector3(.94,2.43,.86),CHARCOAL)
 		block(Vector3(0,1.7,.44),Vector3(.73,1.49,.04),STEEL)
 		block(Vector3(0,2.63,0),Vector3(1.31,.22,1.11),YELLOW)
 		block(Vector3(0,.58,.02),Vector3(1,1.04,.94),YELLOW)
 		for i in 3: span(Vector3(-.49+i*.37,.1,.51),Vector3(-.24+i*.37,1.07,.51),.06,.19,INK)
+
+# The abutment meets the curb here. Follow the outer edge of each
+# three-metre section so the panel joints meet through the bend.
+func retaining_wall(d: float) -> void:
+	if d<city.bridge-20:
+		super.retaining_wall(d)
+		return
+	var saved:=mount
+	var a:=route.spot(d-1.5,route.outer(d-1.5)+.1)
+	var b:=route.spot(d+1.5,route.outer(d+1.5)+.1)
+	mount=Transform3D(Basis.looking_at(a.direction_to(b)).scaled_local(Vector3(1,1,a.distance_to(b)/3)),(a+b)*.5)
+	var sun:=smoothstep(city.bridge+4,city.bridge+17,d)
+	var stone:=Color("#9c9383").lerp(Color("#cabea7"),sun)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=int(d)
+	# Recessed relief, a wide frame and contrasting formwork joints.
+	block(Vector3(.43,2.38,0),Vector3(.82,4.76,3.13),stone)
+	block(Vector3(.33,4.76,0),Vector3(.86,.16,3.1),stone.darkened(.14))
+	block(Vector3(.26,.21,0),Vector3(.57,.4,3.04),Color("#948771"))
+	for row in 3:
+		var y:=1.06+1.38*row
+		block(Vector3(.006,y,0),Vector3(.042,1.22,2.75),stone.darkened(.34))
+		for col in 5:
+			var z:=(col-2)*.546
+			var notch:=rng.randf_range(.34,.86)
+			for pair: Vector2 in [Vector2(0,notch),Vector2(notch,1.2)]:
+				var c:=stone.darkened(rng.randf_range(.01,.09))
+				block(Vector3(-.017,y-.60+(pair.x+pair.y)*.5,z),Vector3(.048,pair.y-pair.x-.02,.528),c)
+	if d<city.bridge+15:
+		block(Vector3(-.049,2.19,.51),Vector3(.04,.154,.16),CHARCOAL,0,true)
+	# Leaf litter below the creepers and a narrow drainage strip below
+	# the kerb. Keep both recessed outside the continuous yellow stripe.
+	block(Vector3(-.085,.163,0),Vector3(.205,.041,3.02),Color("#715744"))
+	block(Vector3(-.293,.009,0),Vector3(.15,.012,3.04),Color("#665c4f"))
+	if int(d)%12==0:
+		for k in 9: block(Vector3(-.296,.019,k*.069-.28),Vector3(.14,.006,.043),CHARCOAL)
+	if sun>.08:
+		var cover:=smoothstep(city.bridge+4,city.bridge+14,d)*(1.0-smoothstep(3367,3380,d))
+		for n in roundi(cover*9):
+			wall_vine(rng,4.76,-1,rng.randi_range(8,15))
+		for n in 5:
+			wall_vine(rng,.18,1,rng.randi_range(2,7))
+		for n in 14:
+			block(Vector3(-.118,.19,rng.randf_range(-1.5,1.5)),Vector3(.146,rng.randf_range(.021,.093),.34),Color("#705336").darkened(rng.randf_range(0,.26)),0,true)
+	mount=saved
+
+# A separate per-panel seed keeps the rest of the town independent of
+# the small details on this wall.
+func wall_vine(rng: RandomNumberGenerator,y: float,dir: int,steps: int) -> void:
+	var bark:=Color("#533e30").lightened(rng.randf_range(.0,.09))
+	var p:=Vector3(rng.randf_range(-.106,-.072),y,rng.randf_range(-1.44,1.44))
+	for i in steps:
+		var q:=p+Vector3(rng.randf_range(-.007,.007),dir*rng.randf_range(.18,.33),rng.randf_range(-.18,.18))
+		if q.y<.21 or absf(q.z)>1.6: break
+		var w:=lerpf(.022,.008,float(i)/steps)
+		span(p,q,w,w,bark)
+		var side:=1 if rng.randf()>.5 else -1
+		var tip:=q+Vector3(-.009,dir*rng.randf_range(.08,.24),side*rng.randf_range(.14,.44))
+		if tip.y>.18:
+			span(q,tip,.011,.013,bark)
+			span(tip,tip+Vector3(.006,dir*.17,side*rng.randf_range(-.11,.28)),.008,.008,bark)
+		p=q
+
+func winter_tree(x: float,base: float,h: float) -> void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=int(h*100)
+	var bark:=Color("#534438")
+	var root:=Vector3(x,base,0)
+	var top:=root+Vector3(-1.25,h*.29,.17) if base>4 else root+Vector3(-.28,h*.42,.17)
+	span(root,top,.29,.27,bark)
+	for i in 7:
+		var a:=i*2.4+h
+		var v:=Vector3(cos(a),0,sin(a))
+		var fork:=top.lerp(root,rng.randf_range(.01,.29))
+		var elbow:=fork+(v*rng.randf_range(.12,.24)+Vector3.UP*rng.randf_range(.09,.23))*h
+		span(fork,elbow,.108,.114,bark)
+		for side in [-1,1]:
+			var limb:=v.rotated(Vector3.UP,rng.randf_range(.24,.89)*side)
+			var p:=elbow+(limb*.166+Vector3.UP*rng.randf_range(.052,.22))*h
+			span(elbow,p,.05,.056,bark)
+			for j in [-1,1]:
+				var twig:=limb.rotated(Vector3.UP,j*.82)
+				var q:=p+(twig*rng.randf_range(.074,.19)+Vector3.UP*rng.randf_range(.02,.17))*h
+				span(p,q,.024,.023,bark)
+				for k in [-1,1]:
+					var tip:=(twig.rotated(Vector3.UP,k*.66)*.082+Vector3.UP*rng.randf_range(-.01,.14))*h
+					span(q,q+tip,.014,.012,bark)
+
+# Overhead direction board seen beyond the oncoming bus at 15:24:29.
+func station_approach_signs() -> void:
+	var s:=3457.0
+	mount=route.frame(s).translated_local(Vector3(route.outer(s)+.71,0,0))
+	block(Vector3(0,4.07,0),Vector3(.21,8.14,.21),STEEL)
+	for h in [5.38,7.14]:
+		block(Vector3(-3.47,h,0),Vector3(7.12,.114,.15),STEEL)
+		block(Vector3(0,h,0),Vector3(.29,.27,.29),INK)
+	mount=mount.translated_local(Vector3(-3.96,6.3,.13))
+	var enamel:=Color("#164677")
+	block(Vector3.ZERO,Vector3(6.64,3.06,.14),LINE)
+	block(Vector3(0,0,.077),Vector3(6.55,2.97,.042),enamel)
+	block(Vector3(2.22,-.31,.106),Vector3(1.94,.42,.021),Color("#226248"))
+	block(Vector3(2.28,.32,.112),Vector3(.96,.59,.05),LINE,0,true)
+	block(Vector3(2.28,.32,.14),Vector3(.9,.53,.04),enamel,0,true)
+	text("1",Vector3(2.28,.32,.174),.39)
+	text("병점(한신대)역",Vector3(0,1.19,.114),.37)
+	text("Byeongjeom (Hanshin Univ.) Stn",Vector3(0,.819,.114),.144)
+	text("화 성 시 청",Vector3(-2.21,-.39,.114),.355)
+	text("Hwaseong City Hall",Vector3(-2.21,-.735,.114),.167)
+	text("한신대학교",Vector3(-2.21,-1.157,.114),.34)
+	text("수 원 Suwon",Vector3(2.22,-.31,.128),.29)
+	text("병점구청",Vector3(2.22,-.851,.114),.375)
+	text("Byeongjeom District Ofc",Vector3(2.22,-1.2,.114),.143)
+	text("100m",Vector3(0,-1.204,.114),.317)
+	block(Vector3(0,-.24,.12),Vector3(.137,1.38,.019),LINE)
+	block(Vector3(0,-.56,.12),Vector3(2.3,.137,.018),LINE)
+	for i in [-1,1]:
+		span(Vector3(0,.55,.126),Vector3(i*.16,.302,.126),.082,.094,LINE)
+		for dy in [-.16,.16]:
+			span(Vector3(i*1.18,-.56,.126),Vector3(i*.95,-.56+dy,.126),.082,.094,LINE)
+	s+=16
+	mount=route.frame(s).translated_local(Vector3(route.outer(s)+.76,0,0))
+	block(Vector3(0,3.3,0),Vector3(.153,6.6,.16),STEEL)
+	block(Vector3(-1.57,5.47,0),Vector3(2.7,1.87,.14),INK)
+	block(Vector3(-1.57,5.47,.075),Vector3(2.62,1.79,.071),YELLOW)
+	text("어린이보호구역",Vector3(-1.57,6.0,.12),.334,INK)
+	text("SCHOOL ZONE",Vector3(-1.57,5.59,.12),.247,INK)
+	text("어린이 안전을 위해\n속도를 줄이세요",Vector3(-1.57,4.98,.12),.239,INK)
+
+# At the signal the retaining wall steps back from the kerb, revealing
+# a painted recess, a fenced footway and the entrance beside the brick house.
+func fork_frontage() -> void:
+	station_approach_signs()
+	for d in range(3344,3382,4):
+		mount=route.frame(d)
+		block(Vector3(7.7,2.12,0),Vector3(9.85,4.51,4.19),Color("#705e43"))
+		if d%8==0 or d==3380: winter_tree(3.61+.51*cos(d),4.26,5.56+sin(d))
+	mount=route.frame(3382.38)
+	block(Vector3(3.6,1.87,0),Vector3(2.56,3.77,.33),CONCRETE)
+	for d in range(3384,3413,3):
+		mount=route.frame(d)
+		if city.rail_clear(d,1.56) and not city.curb_open(d):
+			for i in range(1,12):
+				block(Vector3(route.outer(d)+.38,.62,i*.25-1.5),Vector3(.041,.865,.045),INK)
+		var painted:=d<3391
+		var h:=3.06 if painted else 1.74
+		var x:=4.71 if painted else 5.6
+		var color:=Color("#199dcc") if painted else Color("#b8ae9c")
+		block(Vector3(x+4,h*.43,0),Vector3(7.64,h*.91,3.18),Color("#715d43"))
+		block(Vector3(x+.1,h*.5,0),Vector3(.23,h,3.14),color)
+		block(Vector3(x-.022,h-.02,0),Vector3(.16,.105,3.13),color.darkened(.21))
+		for i in 5:
+			block(Vector3(x-.034,h*.5,(i-2)*.546),Vector3(.057,h-.42,.53),color.darkened(.06))
+		if painted:
+			for j in 3:
+				block(Vector3(x-.075,2.25+.117*(j%2),j*.26-.9),Vector3(.034,.245,.43),LINE,0,true)
+			for j in 7:
+				var z:=(j-3)*.414
+				var y:=1.03+.24*cos(d+j*4.5)
+				block(Vector3(x-.087,y*.5,z),Vector3(.052,y,.106),Color("#4c8046"))
+				block(Vector3(x-.101,y,z),Vector3(.039,.37,.388),YELLOW,0,true)
+				block(Vector3(x-.121,y,z),Vector3(.027,.177,.162),BRICK,0,true)
+		else:
+			block(Vector3(5.14,.198,0),Vector3(.94,.25,3.2),Color("#7c6043"))
+			if d%6==0: winter_tree(7.53,1.24,8.84+cos(d))
+	for d in [3393,3402,3408]:
+		mount=route.frame(d)
+		winter_tree(3.79,.13,9.6+sin(d))
+	# The cabinet has a small yellow pitched roof and a striped kick plate.
+	mount=route.frame(3397).translated_local(Vector3(3.47,0,0))
+	block(Vector3(0,1.43,0),Vector3(.88,2.54,.81),CHARCOAL)
+	block(Vector3(0,1.91,.421),Vector3(.69,1.27,.057),STEEL)
+	for side in [-1,1]:
+		span(Vector3(.68*side,2.71,0),Vector3(0,2.96,0),1.2,.11,YELLOW)
+	block(Vector3(0,.7,.04),Vector3(.95,1.09,.91),YELLOW)
+	for i in 3: span(Vector3(-.46+i*.34,.16,.52),Vector3(-.22+i*.34,1.22,.52),.07,.158,INK)
+	# Two small roadside banners, one tied to the rail and one to the trees.
+	for d in [3385,3405]:
+		mount=route.frame(d)
+		var p:=Vector3(2.434,.681,0) if d==3385 else Vector3(3.29,2.04,0)
+		block(p,Vector3(.056,.744,4.39),Color("#252a42"))
+		block(p+Vector3(-.026,.191,0),Vector3(.029,.346,4.37),YELLOW)
+		text("병점역 생활권" if d==3385 else "방문 예약 접수",p+Vector3(-.059,.191,0),.272,INK,-PI*.5)
+		text("신규 분양 안내" if d==3385 else "견본주택 개관",p+Vector3(-.05,-.177,0),.299,LINE,-PI*.5)
+		if d==3405:
+			for side in [-1,1]:
+				for y in [-.33,.33]: span(p+Vector3(0,y,2.18*side),p+Vector3(.43,y,3*side),.014,.014,TAUPE)
+	mount=route.frame(3416.5)
+	block(Vector3(11.16,.018,0),Vector3(18.04,.08,7.15),Color("#746e66"))
+	block(Vector3(10.05,-.02,-8.58),Vector3(6.08,.15,10.08),Color("#706a62"))
+	roadside_vehicle(Vector3(9.4,.057,-6.15),1.49,LINE)
+	roadside_vehicle(Vector3(9.4,.057,-9.21),1.68,CHARCOAL)
+	mount=route.frame(3424)
+	block(Vector3(17.7,4.15,0),Vector3(9.6,8.3,13.68),Color("#955f4d"))
+	block(Vector3(17.7,8.3,0),Vector3(10,.34,14.11),CHARCOAL)
+	block(Vector3(12.7,2.68,4.48),Vector3(2.6,.24,4.17),INK)
+	block(Vector3(12.77,1.22,4.36),Vector3(.21,2.48,1.56),CHARCOAL)
+	for z in [2.65,6.27]: block(Vector3(11.58,1.3,z),Vector3(.15,2.6,.15),CHARCOAL)
+	for j in 3:
+		for i in range(-2,3):
+			block(Vector3(12.89,1.47+j*2.54,i*2.73),Vector3(.17,1.39,1.49),CHARCOAL)
+			block(Vector3(12.831,1.47+j*2.54,i*2.73),Vector3(.11,1.19,1.32),GLASS)
+		block(Vector3(16.53,1.47+j*2.54,6.84),Vector3(1.68,1.35,.17),GLASS)
 
 # The east side of the flyover encloses the diverging lane. Behind the
 # ramp, align the bank to the exit heading instead of the blue through line.
@@ -576,18 +781,11 @@ func flyover_banks() -> void:
 		block(Vector3(2.31,4.26,0),Vector3(1.65,.22,4.21),CONCRETE)
 		for y in [.93,2,3.07]: block(Vector3(1.73,y,0),Vector3(.106,.073,4.2),CHARCOAL)
 		if k>2: tree_detail(5,9.42+sin(k))
-	# Delineate the fenced top of the close wall as it leaves the viaduct.
-	for d in range(3346,3430,4):
-		mount=route.frame(d)
-		block(Vector3(2.49,5.41,0),Vector3(.089,1.22,.097),CHARCOAL)
-		for y in [5.24,5.93]:
-			block(Vector3(2.49,y,0),Vector3(.089,.083,4.22),STEEL)
-		block(Vector3(7.65,2,0),Vector3(9.98,4.45,4.9),Color("#695d42"))
-		if d%8==2: tree_detail(6.3,9.9+sin(d))
+	fork_frontage()
 	# The distant towers are viewed obliquely from the curve under the span.
 	mount=route.frame(3394)
 	for i in range(-1,4):
-		tower(Vector3(-64-i*12,-2,4-i*29),16.2,22,37+6.43*(i%3),Color("#c4beac"))
+		tower(Vector3(-108-i*12,-2,-72-i*29),16.2,22,14+3.43*(i%3),Color("#c4beac"))
 	mount=route.frame(city.bridge).rotated_local(Vector3.UP,-.34)
 	for z in [-6,8]:
 		for side in [-1,1]:

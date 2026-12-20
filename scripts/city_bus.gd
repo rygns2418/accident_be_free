@@ -20,7 +20,15 @@ func build_body(paint: Color) -> void:
 	Art.box(self,Vector3(0,2.04,HALF),Vector3(2.33,1.14,.07),GLASS)
 	Art.box(self,Vector3(0,1.97,-HALF),Vector3(2.31,1.54,.07),GLASS)
 	Art.box(self,Vector3(0,2.61,-5.12),Vector3(1.68,.32,.02),BLACK)
-	Art.sign_text(self,"시내버스" if lane==&"bus_lane" else "병점역",Vector3(0,2.6,-5.14),.23,gold).rotation.y=PI
+	var incoming:=lane==&"opposite"
+	var display:=Color("#67f1bb") if incoming else gold
+	Art.sign_text(self,"시내버스" if incoming or lane==&"bus_lane" else "병점역",Vector3(0,2.6,-5.14),.23,display).rotation.y=PI
+	if incoming:
+		Art.box(self,Vector3(.92,2.6,-5.14),Vector3(.37,.18,.04),Color("#de4124"))
+		Art.box(self,Vector3(0,.89,-5.08),Vector3(2.37,.37,.08),blue)
+		Art.box(self,Vector3(0,.54,-5.13),Vector3(.54,.157,.05),gold)
+		for side in [-1,1]:
+			Art.box(self,Vector3(side*.91,.81,-5.13),Vector3(.43,.18,.083),SILVER)
 	Art.box(self,Vector3(0,.49,HALF),Vector3(2.39,.37,.11),gold)
 	Art.box(self,Vector3(0,.52,5.15),Vector3(.55,.15,.034),BLACK)
 	Art.box(self,Vector3(0,3.09,.4),Vector3(1.67,.19,3.2),SILVER)

@@ -27,8 +27,8 @@ static func _divider(route: City, s: float, line: float) -> bool:
 		if s >= route.stop_line(route.school) and s < route.school: return false
 	elif line < -5.4 and s > 2568:
 		return false # separate underpass
-	elif line == -1.8 and s >= 3361 and s <= 3411:
-		return false # ramp peeling off the left of the blue guide
+	elif line < 0 and route.ramp_approach(s):
+		return false # the two through lanes have their own curved divider
 	var bus := route.bus_lane(s)
 	var left := route.bus_edge_x(s, 1) if bus else route.median(s)
 	return route.outer(s) - line > .88 and line - left >= (1.18 if bus else .88)
@@ -41,6 +41,13 @@ static func event(route: City, prev_s: float, prev_x: float, s: float, x: float)
 		var trigger := turn_at(route, index)
 		if prev_s < trigger and s >= trigger:
 			return -2 if route.signal_turns[index]<0 else 2
+	if route.ramp_approach(s) or route.ramp_approach(prev_s):
+		# Follow the same divider as the paint. It bends with both through
+		# lanes while the shared right lane opens into the station road.
+		var before := prev_x - route.ramp_divider(prev_s)
+		var after := x - route.ramp_divider(s)
+		if before < 0 and after >= 0: return 1
+		if before > 0 and after <= 0: return -1
 	if x == prev_x: return 0
 	# Test at the crossing itself. Neither a new pocket opening beside a
 	# car nor a change in heading on a bend is a lateral crossing.

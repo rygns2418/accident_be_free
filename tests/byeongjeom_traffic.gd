@@ -72,7 +72,7 @@ func run() -> void:
 		var x: float=(car.position-r.at(s)).dot(r.right(s))
 		if car.braking and absf(car.position.y-r.at(s).y)<.02 and x<r.median(s)-1.5 and x>r.median(s)-r.opposing_width(s)+1.2:
 			waiting+=1
-	check(waiting==4,"four vehicles line up on the opposite side of the ramp")
+	check(waiting==5,"four vehicles and a city bus line up on the opposite side of the ramp")
 	var school: float=r.school
 	var merge:=school+245
 	var lorry:=road.vehicles[truck]

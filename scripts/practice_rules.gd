@@ -34,7 +34,7 @@ func movement(game,previous: float,old_x: float,s: float,x: float) -> bool:
 	if not turn:
 		# Repeated crossings within centimetres of the same paint are a
 		# single manoeuvre. A second divider is always a fresh decision.
-		var line:=snappedf(x-1.8,3.6)+1.8
+		var line:=route.ramp_divider(s) if route.ramp_approach(s) else snappedf(x-1.8,3.6)+1.8
 		if absf(line-crossed_line)<.1 and game.elapsed-last_crossing<.7: return false
 		crossed_line=line
 		last_crossing=game.elapsed
@@ -60,7 +60,11 @@ func merge_risk(course,s: float,lane_x: float,speed: float) -> String:
 		var gap:=at-s
 		if absf(gap)>45: continue
 		var lateral: float=(other.position-r.at(at)).dot(r.right(at))
-		if absf(lateral-lane_x)>1.62 or other.direction.dot(r.forward(at))<.72: continue
+		# Project the destination lane to the other vehicle's position
+		# so an approaching car stays in that lane through the flare.
+		var target:=lane_x
+		if r.ramp_approach(s): target+=r.ramp_divider(at)-r.ramp_divider(s)
+		if absf(lateral-target)>1.62 or other.direction.dot(r.forward(at))<.72: continue
 		var body: BoxShape3D=other.get_child(0).shape
 		var space:=absf(gap)-Driver.HALF_LENGTH-body.size.z*.5
 		var closing:=speed-other.speed if gap>=0 else other.speed-speed

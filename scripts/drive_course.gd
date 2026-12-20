@@ -131,6 +131,9 @@ func tick(game,dt: float,old_position: Vector3) -> void:
 	else:
 		off_route=0
 	if off_route>.85 or (outside and not near_turn and (side>route.driving_edge(distance)+.3 or side<route.inner(distance)-.3)):
+		if route.ramp_departure(distance,side):
+			game.end_route("경로 이탈","고가도로 방면으로 진입했습니다. 병점역은 분리봉 오른쪽의 파란 유도선을 따라가세요. T로 분기 전부터 다시 운전할 수 있습니다.")
+			return
 		game.end_route("중앙선 침범" if against_flow else "경로 이탈","주행 차로를 벗어났습니다. T로 직전부터 다시 운전할 수 있습니다.")
 		return
 	if dt>0:

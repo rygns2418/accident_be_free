@@ -13,8 +13,9 @@ const POINTS := [
 	Vector3(902,-778,37), Vector3(1174,-752,37), Vector3(1251,-760,35),
 	Vector3(1321,-783,35), Vector3(1460,-856,42), Vector3(1543,-887,38),
 	Vector3(1684,-911,49), Vector3(1840,-929,57), Vector3(1956,-905,46),
-	Vector3(2059,-902,40), Vector3(2140,-885,21), Vector3(2184,-879,18),
-	Vector3(2229,-859,21), Vector3(2417,-771,58), Vector3(2538,-712,39),
+	Vector3(2059,-902,40), Vector3(2140,-885,21), Vector3(2184,-879,14),
+	# The slip bends around the retaining wall, then back past the bus.
+	Vector3(2207,-862.5,13), Vector3(2234,-854,13), Vector3(2417,-771,58), Vector3(2538,-712,39),
 	Vector3(2602,-663,35), Vector3(2689,-538,35), Vector3(2736,-481,34),
 	Vector3(2816,-414,23), Vector3(2851,-308,32), Vector3(2908,-216,11),
 	Vector3(2929,-227,0)
@@ -22,12 +23,18 @@ const POINTS := [
 const DIRECTIONS := ["좌회전","우회전","우회전","우회전","우측 차로","직진","좌회전","도착"]
 const PLACES := ["어울림 정문","동탄중앙로","금곡초교사거리","휴먼시아사거리","병점고 방면","병점역 방면","역 주차장","병점역"]
 const ROADS := ["단지 출구","정문 앞 생활도로","동탄중앙로","서동탄역 방면","10용사로","10용사로","떡전골로","병점역 앞"]
-const TURNS := [1,2,7,8,19,26,35,36]
+const TURNS := [1,2,7,8,19,26,36,37]
 const WORK := [323,518]
 # The crossing on the far side of the coach row is 124 m before the
 # single crossing between the two bus platforms.
 const COACH_JUNCTION:=1620.0
 const SURFACE:=2581.0
+# Distances relative to the painted nose at the station fork.
+const RAMP_START:=-34.0
+const RAMP_BAR:=-.75
+const POST_END:=26.0
+const FORK_GUARD_END:=94.0
+const WAITING_BUS:=3420.0
 # The school crossing to the speed table measures about 54–57 m in
 # the two directions. The white crossing is 51 m beyond the table.
 const SCHOOL_TABLE:=3794.0
@@ -181,21 +188,42 @@ func exit_offset(s: float,j: float) -> float:
 # Road deck next to the local road. The wall and moving traffic use
 # this same profile. The opposing pocket is only visible at the ramp.
 func opposing_width(s: float) -> float:
-	return 7.2*(smoothstep(bridge+54,bridge+81,s)-smoothstep(3445,3493,s))
+	return 2*LANE*(smoothstep(marks[5]+5,marks[5]+25,s)-smoothstep(3445,3493,s))
 
+# Both through lanes fan left together. Under the bridge the right
+# lane is shared with the blue path, which stays on the route axis.
 func ramp_offset(s: float) -> float:
-	return -3.6-13.2*smoothstep(marks[5]-14,marks[5]+61,s)
+	var k:=s-marks[5]
+	return -LANE-(LANE+.45)*smoothstep(RAMP_START,4,k)-13.2*smoothstep(-4,50,k)
+
+func ramp_lane(s: float,lane: int) -> float:
+	return ramp_offset(s)+lane*LANE
 
 func ramp_height(s: float) -> float:
-	var rise:=3.35*smoothstep(marks[5]+9,marks[5]+75,s)
-	return lerpf(rise,main_height(s),smoothstep(3440,3496,s))
+	var rise:=3.35*smoothstep(marks[5]+15,marks[5]+78,s)
+	return lerpf(rise,main_height(s),smoothstep(3456,3496,s))
+
+# The signal controls the two straight lanes, separate from the
+# station bypass. Do not put its bar in the station stop list.
+func ramp_phase(t: float) -> int:
+	var cycle_time:=fposmod(t,34.0)
+	return 0 if cycle_time<20 else (1 if cycle_time<23 else 2)
+
+func ramp_approach(s: float) -> bool:
+	return not homebound and s>=marks[5]+RAMP_START and s<marks[5]
+
+func ramp_departure(s: float,x: float) -> bool:
+	return not homebound and s>=marks[5] and s<marks[5]+60 and absf(x-ramp_offset(s)-LANE*.5)<LANE
+
+func ramp_divider(s: float) -> float:
+	return ramp_offset(s)+LANE*.5
 
 func main_edge(s: float) -> float:
 	var edge:=-5.4 if s<SURFACE else median(s)-opposing_width(s)-7.2*smoothstep(3546,3610,s)
 	# Leave space between the ramp and the return lanes at its mouth.
-	if s>marks[5]-17 and s<marks[5]+99:
-		edge=minf(edge,ramp_offset(s)-1.79)
-		edge=lerpf(edge,median(s)-opposing_width(s),smoothstep(marks[5]+62,marks[5]+99,s))
+	if s>marks[5]+RAMP_START and s<marks[5]+119:
+		edge=minf(edge,ramp_offset(s)-LANE*.5)
+		edge=lerpf(edge,median(s)-opposing_width(s),smoothstep(marks[5]+79,marks[5]+119,s))
 	return edge
 
 # The return drive stays at street level beyond the far parapet. The two
@@ -218,11 +246,11 @@ func main_height(s: float) -> float:
 
 func curb_open(s: float) -> bool:
 	return ((s>=60 and s<=72) or (s>=537 and s<=552) or (s>=596 and s<=618)
-		or (s>=879 and s<=893) or (s>=2401 and s<=2414)
+		or (s>=879 and s<=893) or (s>=2401 and s<=2414) or (s>=3413 and s<=3420)
 		or absf(s-GARAGE_ENTRY)<=6 or absf(s-4125)<4 or absf(s-4195)<7.5 or absf(s-4315)<5.5)
 
 func has_wall(s: float) -> bool:
-	return s>bridge-116 and s<marks[5]+55 and split_at(s)<0
+	return s>bridge-116 and s<marks[5]+6.4 and split_at(s)<0
 
 # One outbound lane continues alongside two return lanes. Near the
 # interchange, the outside return lane is a separate boarding pocket.
@@ -233,13 +261,12 @@ func station_access(s: float) -> bool:
 	return s>=4257 and s<4270
 
 func center_rail(s: float) -> bool:
-	if s>marks[5]-16 and s<marks[5]+24: return false
+	if s>marks[5]+RAMP_START and s<marks[5]+POST_END: return false
 	# Station railings have measured gaps of their own in plan_bus_edges.
 	return (service_road(s) and s>2640 and s<stop_line(school)) or (s>school and s<length-345)
 
 func center_posts(s: float) -> bool:
-	return ((s>GARAGE_SIGNAL and s<length-344) or (s>bridge+21 and s<3470)
-		or (s>fork-90 and s<fork-18) or (s>=3109 and s<3166))
+	return ((s>GARAGE_SIGNAL and s<length-344) or (s>fork-90 and s<fork-18) or (s>=3109 and s<3166))
 
 func map_point(p: Vector3) -> Vector2:
 	return Vector2(230,23)-Vector2(p.x,p.z).rotated(.18)*.068
@@ -564,7 +591,7 @@ func right_bay(s: float) -> float:
 			+smoothstep(2078,2135,s)-smoothstep(2191,2230,s)
 			+smoothstep(2250,2294,s)-smoothstep(2506,2534,s)
 			+smoothstep(2534,2574,s)-smoothstep(2612,2640,s))
-	return smoothstep(3472,3508,s)-smoothstep(4147,4180,s)
+	return smoothstep(3423,3451,s)-smoothstep(4147,4180,s)
 
 func driving_edge(s: float) -> float:
 	var j:=split_at(s)
@@ -585,7 +612,8 @@ func median(s: float) -> float:
 		var pocket:=smoothstep(1294,1322,s)-smoothstep(1386,1414,s)
 		pocket+=smoothstep(1484,1510,s)-smoothstep(1638,1672,s)
 		return -5.4-2.0*bus_widen(s,1)-LANE*(pocket+smoothstep(1776,1797,s)+smoothstep(2280,2395,s))
-	if s<school: return -5.4+LANE*smoothstep(marks[5]+4,marks[5]+28,s)
+	if s<marks[5]: return ramp_offset(s)-LANE*.5
+	if s<school: return -LANE*.5
 	# The extra left pocket by the public car park ends in a painted taper.
 	return -1.8-LANE*(smoothstep(GARAGE_WALK+3,GARAGE_WALK+19,s)-smoothstep(GARAGE_ENTRY-9,GARAGE_ENTRY+37,s))
 

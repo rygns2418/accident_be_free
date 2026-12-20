@@ -81,6 +81,9 @@ func outer(_s: float) -> float:
 func driving_edge(s: float) -> float:
 	return outer(s)
 
+func ramp_departure(_s: float,_x: float) -> bool:
+	return false
+
 func invades_bus_lane(_s: float,_side: float,_pose: Transform3D,_half: Vector2) -> bool:
 	return false
 

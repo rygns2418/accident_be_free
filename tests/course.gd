@@ -65,7 +65,7 @@ func run() -> void:
 		for word in ["작업","주의","공사","합류","차단기","단속"]:
 			if words.contains(word): hints_clean=false
 	check(hints_clean and not g.sound.GUIDANCE.has("work") and not g.sound.GUIDANCE.has("merging"),"navigation cannot reveal road events")
-	check(not city.lights.has(city.marks[4]) and city.lights.has(3835.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled ramp")
+	check(not city.lights.has(city.marks[4]) and city.lights.has(3835.0) and city.lights.has(3160.0) and not city.lights.has(city.marks[5]+7),"surface junction signals match the approach, the garage and the unsignalled station bypass")
 	check(city.instruction(city.bridge-70)[2]=="↑" and city.lane_hint(city.bridge-70)=="우측 차로에서 직진" and city.lane_hint(city.bridge-5)=="파란색 유도선","keep the through lane before following the blue line under the flyover")
 	check(city.split_at(city.flyover_signal-16)<0 and city.island(city.bridge-20)>city.bridge-25 and city.lanes(3100)==2,"two lanes stay open to the flyover crossing before the right fork")
 	check(city.marks[4]==city.SURFACE and city.instruction(2550)[3]==city.SURFACE and city.instruction(2586)[3]==city.fork and city.prompts[6][0]==city.SURFACE-182,"the spoken cue, HUD and divided roadway use the same decision point")

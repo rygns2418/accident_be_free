@@ -11,8 +11,10 @@ const MINT := Color("#74f2c4")
 const STEEL := Color("#788083")
 const GLASS := Color("#395a68")
 const City = preload("res://scripts/dongtan_route.gd")
+const ForkSignal = preload("res://scripts/fork_signal.gd")
 var city: City
 var boom: Node3D
+var fork_lamps: Array[MeshInstance3D]=[]
 var speed_displays: Dictionary={}
 var walkers: Array=[]
 var route: Route
@@ -125,8 +127,6 @@ func graded_quad(surface: SurfaceTool,s: float,e: float,x1: float,x2: float,x3: 
 		surface.set_uv(pair[1])
 		surface.add_vertex(pair[0])
 
-# In the footage the blue path runs on the right of the lettering
-# alongside a pale green path. The latter peels away at the fork.
 func return_street(surface: SurfaceTool,s: float,e: float) -> void:
 	var a:=city.return_edge(s)
 	var b:=city.return_edge(e)
@@ -158,51 +158,75 @@ func parallel_decks(surface: SurfaceTool,s: float,e: float) -> void:
 	if int(s/4)%2==0:
 		for x in [-3.6,-12.6]:
 			graded_quad(surface,s,e,left+x-.067,left+x+.067,right+x-.067,right+x+.067,h+.004,h2+.004,LINE)
-	if e<route.marks[5]-17 or s>3496: return
-	# Keep the space under and between the rising and returning roads
-	# paved. Avoid independent rotated blocks exposing wedges of ground.
-	var edge:=route.median(s)
-	var far:=route.median(e)
-	quad(surface,s,e,left-.1,edge,right-.1,far,-.014,Color("#545456"))
-	if city.opposing_width(s)>5.2 and int(s/4)%2==0:
-		quad(surface,s,e,edge-3.67,edge-3.53,far-3.67,far-3.53,.004,LINE)
-	var x1:=city.ramp_offset(s)
-	var x2:=city.ramp_offset(e)
-	var begin:=city.ramp_height(s)
-	var end:=city.ramp_height(e)
-	graded_quad(surface,s,e,x1-1.91,x1+1.91,x2-1.91,x2+1.91,begin-.006,end-.006,Color("#595758"))
+	if e<=route.marks[5]+City.RAMP_START or s>=3496: return
+	var k:=(s+e)*.5-route.marks[5]
+	var u:=city.ramp_divider(s)
+	var v:=city.ramp_divider(e)
+	if k>=0:
+		# Lower apron and returning lanes stay at grade as the deck rises.
+		quad(surface,s,e,minf(left,u-3.75),-1.8,minf(right,v-3.75),-1.8,-.014,Color("#545456"))
+		if k>City.POST_END:
+			quad(surface,s,e,-1.6,-1.49,-1.6,-1.49,.017,Color("#e8ac42"))
+		if k>City.POST_END and city.opposing_width(s)>5.2 and int(s/4)%2==0:
+			quad(surface,s,e,-5.47,-5.33,-5.47,-5.33,.004,LINE)
+		if k<City.POST_END:
+			var a:=island_border(s)
+			var b:=island_border(e)
+			var ochre:=Color("#dfac57")
+			quad(surface,s,e,a,-1.78,b,-1.78,.008,Color("#827565"))
+			quad(surface,s,e,a-.065,a+.065,b-.065,b+.065,.017,ochre)
+			quad(surface,s,e,-1.83,-1.71,-1.83,-1.71,.017,ochre)
+		var h1:=city.ramp_height(s)
+		var end_h:=city.ramp_height(e)
+		graded_quad(surface,s,e,u-3.72,u+3.72,v-3.72,v+3.72,h1-.006,end_h-.006,Color("#595758"))
+		if k<15 or k>City.FORK_GUARD_END: return
+		for offset in [-3.54,0,3.54]:
+			if offset==0 and int(k/4)%2==1: continue
+			graded_quad(surface,s,e,u+offset-.066,u+offset+.066,v+offset-.066,v+offset+.066,h1+.012,end_h+.012,LINE)
+	elif k<City.RAMP_BAR:
+		quad(surface,s,e,u-.067,u+.067,v-.067,v+.067,.015,LINE)
+
+# The painted refuge closes back to a narrow crash cushion before
+# the first two cars waiting opposite the station-bound lane.
+func island_border(s: float) -> float:
+	var k:=maxf(s-route.marks[5],0)
+	return -2.0-minf(.14*k,2.1)*(1.0-smoothstep(14,24,k))
+
+# Green goes to the two climbing lanes. Blue stays beside the wall.
+# The ribbon and chevrons share the breaks for road lettering and arrows.
+func guide_visible(s: float,line: int) -> bool:
+	if s>city.bridge+1 and s<city.bridge+21: return false
+	var k:=s-route.marks[5]
+	if line<2: return s>=city.bridge-11 and k<=-12
+	return s>=city.bridge-14 and (k<=3 or k>=17 and k<=32)
+
+func guide_offset(s: float,line: int) -> float:
+	var k:=s-route.marks[5]
+	if line==0: return city.ramp_lane(s,0)
+	if line==1: return city.ramp_lane(s,1)-.72*(1.0-smoothstep(City.RAMP_START,-13,k))
+	return .73*(1.0-smoothstep(-30,-4,k))
 
 func bridge_ribbons(lane: SurfaceTool,s: float,e: float) -> void:
 	var mid:=(s+e)*.5
-	var start:=city.bridge
-	var turn:=route.marks[5]
-	if mid<start-14 or mid>turn+104: return
-	if mid>start-6 and mid<start+23: return
-	if mid>turn+26 and mid<turn+46: return
-	if mid>=start-11 and mid<=turn+7:
-		quad(lane,s,e,-3.83,-3.37,-3.83,-3.37,.021,Color("#809c90"))
-	for side in [-1,1]:
-		if side<0 and (mid>turn+7 or mid<start-11): continue
-		var x1:=guide_offset(s,turn,side)
-		var x2:=guide_offset(e,turn,side)
-		var tint:=Color("#3898cb") if side>0 else Color("#8ec7a5")
-		quad(lane,s,e,x1-.24,x1+.24,x2-.24,x2+.24,.021,tint)
-
-func guide_offset(s: float,turn: float,side: int) -> float:
-	if side<0: return lerpf(-.76,city.ramp_offset(s),smoothstep(turn-11,turn+7,s))
-	return .76*(1.0-smoothstep(turn+6,turn+28,s))
+	if mid<city.bridge-14 or mid>route.marks[5]+32: return
+	for line in 3:
+		if not guide_visible(mid,line): continue
+		var x1:=guide_offset(s,line)
+		var x2:=guide_offset(e,line)
+		var tint:=Color("#3898be") if line==2 else Color("#81b69e")
+		quad(lane,s,e,x1-.23,x1+.23,x2-.23,x2+.23,.021,tint)
 
 func guide_arrows() -> void:
-	for k in range(-12,148,8):
+	for k in range(-12,79,5):
 		var s:=city.bridge+k
-		if k>-7 and k<24 or absf(s-route.marks[5]-36)<11 or not city.paint_clear(s,.8): continue
-		for side in [-1,1]:
-			if side<0 and (k< -11 or s>route.marks[5]+6): continue
-			var x:=guide_offset(s,route.marks[5],side)
-			var next:=guide_offset(s+1,route.marks[5],side)
-			mount=route.frame(s).translated_local(Vector3(x,.034,0)).rotated_local(Vector3.UP,-atan(next-x))
-			for sign_x in [-1,1]:
-				span(Vector3(0,0,-.19),Vector3(sign_x*.202,0,.14),.088,.013,LINE)
+		if not city.paint_clear(s,.8): continue
+		for line in 3:
+			if not guide_visible(s-.3,line) or not guide_visible(s+.3,line): continue
+			var a:=route.spot(s,guide_offset(s,line),.034)
+			var b:=route.spot(s+1,guide_offset(s+1,line),.034)
+			mount=Transform3D(Basis.looking_at(a.direction_to(b)),a)
+			for side in [-1,1]:
+				span(Vector3(0,0,-.09),Vector3(side*.204,0,.066),.094,.013,LINE)
 
 func road() -> void:
 	var cuts:=city.cut_points.duplicate()
@@ -213,7 +237,10 @@ func road() -> void:
 		cuts.append(float(nose[1]))
 	for k in [-38,-26,-20.2,-8,8,14.2,20,84,101]: cuts.append(city.school+k)
 	for k in [-37,-19]: cuts.append(city.flyover_signal+k)
-	for k in [-14,-11,-6,23,53,72,92,150]: cuts.append(city.bridge+k)
+	for k in [-14,-11,1,21]: cuts.append(city.bridge+k)
+	for k in [City.RAMP_START,-12,City.RAMP_BAR,0,3,14,15,17,24,City.POST_END,32,City.FORK_GUARD_END]:
+		cuts.append(route.marks[5]+k)
+	for k in [3413,3420,3496]: cuts.append(float(k))
 	for j in [city.fork,city.bridge-20]:
 		cuts.append(city.split_start(j))
 		cuts.append(city.island(j))
@@ -346,7 +373,7 @@ func road() -> void:
 			if d>2568 and x< -5.4: continue
 			if d>city.school-33 and d<city.school and j==0: continue
 			var boundary:=city.bus_edge_x(d,1) if city.bus_lane(d) else route.median(d)
-			if (d>=2576 and d<=2637 and j==0) or (d>=3361 and d<=3411 and j==-1): continue
+			if (d>=2576 and d<=2637 and j==0) or (city.ramp_approach(d) and x<0): continue
 			var gap:=minf(x-boundary,route.outer(d)-x)
 			# A wider bus bay moves its island left. The original divider
 			# stays suppressed all the way along the platform and the gore.
@@ -377,8 +404,8 @@ func road() -> void:
 				else: fence(route.outer(d)+.38,INK,d<1000)
 		if d>city.school and d<city.school+95: fence(route.outer(d)+.38,YELLOW,true)
 		if city.center_rail(d) and rails:
-			if d>3470 and d<city.school-14:
-				steel_guard(route.median(d),true)
+			if d>route.marks[5]+City.POST_END and d<city.school-14:
+				steel_guard(route.median(d),d>City.WAITING_BUS+3)
 			elif (d>3030 and d<3109) or (d>3166 and d<city.flyover_signal-21):
 				steel_guard(route.median(d),false)
 			elif city.center_posts(d):
@@ -392,12 +419,14 @@ func road() -> void:
 			# pedestrian rail from the recessed retaining wall behind it.
 			flyover_rail(d)
 			mount=mount.translated_local(Vector3(2.55,0,0))
-		if city.has_wall(d):
-			block(Vector3(2.6,2.45,0),Vector3(.86,4.9,3.07),Color("#998f81"))
-			for k in 6: block(Vector3(2.16,k*.8+.1,0),Vector3(.1,.06,3.06),Color("#696764"))
-			for k in 6:
-				block(Vector3(2.15,k*.8+.48,k%2*.84),Vector3(.09,.76,.051),Color("#726e68"))
-			block(Vector3(2.65,4.94,0),Vector3(1.1,.18,3.08),Color("#b5b4a7"))
+		if city.has_wall(d): retaining_wall(d)
+
+func retaining_wall(_d: float) -> void:
+	block(Vector3(2.6,2.45,0),Vector3(.86,4.9,3.07),Color("#998f81"))
+	for k in 6: block(Vector3(2.16,k*.8+.1,0),Vector3(.1,.06,3.06),Color("#696764"))
+	for k in 6:
+		block(Vector3(2.15,k*.8+.48,k%2*.84),Vector3(.09,.76,.051),Color("#726e68"))
+	block(Vector3(2.65,4.94,0),Vector3(1.1,.18,3.08),Color("#b5b4a7"))
 
 func flyover_rail(d: float) -> void:
 	var x:=route.outer(d)+.07
@@ -1168,40 +1197,77 @@ func surface_entry() -> void:
 		mount=route.frame(s).translated_local(Vector3(3.51,0,0)).rotated_local(Vector3.UP,.34)
 		lane_arrow(0,0)
 
+# The bridge median has its own nose and keep-right disc. The two
+# stationary rows to its right face the player from the lower road.
+func ramp_furniture(turn: float) -> void:
+	var start:=turn+10.0
+	mount=route.frame(start).translated_local(Vector3(city.ramp_divider(start)-4.06,0,0))
+	block(Vector3(0,1.26,0),Vector3(.099,2.52,.099),STEEL)
+	block(Vector3(0,2.27,.07),Vector3(.93,.93,.084),LINE,0,true)
+	block(Vector3(0,2.27,.108),Vector3(.88,.88,.072),BLUE,0,true)
+	text("↘",Vector3(0,2.28,.154),.57)
+	for d in range(10,15):
+		mount=Transform3D.IDENTITY
+		var a:=route.spot(turn+d,city.ramp_divider(turn+d)-4.06,.35)
+		var b:=route.spot(turn+d+1,city.ramp_divider(turn+d+1)-4.06,.35)
+		span(a,b,.58,.7,Color("#8f8984"))
+		span(a+Vector3.UP*.42,b+Vector3.UP*.42,.21,.17,STEEL)
+	# Paired luminaires follow the high road beyond the blue sign.
+	for d in range(20,95,25):
+		var s:=turn+d
+		mount=route.frame(s).translated_local(Vector3(city.ramp_divider(s)-4.06,city.ramp_height(s),0))
+		block(Vector3(0,4.15,0),Vector3(.14,8.3,.14),STEEL)
+		for side in [-1,1]:
+			span(Vector3(0,7.71,0),Vector3(side*2.78,8.19,0),.094,.095,STEEL)
+			block(Vector3(side*2.78,8.17,0),Vector3(1.14,.14,.32),INK)
+			block(Vector3(side*2.78,8.09,0),Vector3(1.04,.046,.27),LINE)
+	# The opposite stop bar lies behind the end of the painted wedge.
+	var wait:=turn+24.3
+	mount=route.frame(wait)
+	block(Vector3(-5.6,.021,0),Vector3(6.84,.018,.35),LINE)
+	for x in [-3.6,-7.2]:
+		mount=route.frame(wait+4).rotated_local(Vector3.UP,PI)
+		lane_arrow(-x,0)
+
 func ramp() -> void:
-	# The left lane climbs away. Its edge follows the car's branch, while
-	# the blue line and the returning cars stay on the lower deck.
+	var turn:=route.marks[5]
+	var bar:=turn+City.RAMP_BAR
+	mount=route.frame(bar)
+	block(Vector3(city.ramp_divider(bar),.025,0),Vector3(7.18,.02,.4),LINE)
+	for lane in 2:
+		var s:=turn-4.5
+		var a:=route.spot(s,city.ramp_lane(s,lane))
+		var b:=route.spot(s+1,city.ramp_lane(s+1,lane))
+		mount=Transform3D(Basis.looking_at(a.direction_to(b)).scaled_local(Vector3(.8,1,.88)),a)
+		lane_arrow(0,0)
+	for k in range(-26,0):
+		var s:=turn+k
+		mount=route.frame(s)
+		bollard(city.ramp_divider(s)-3.6)
+	for k in range(0,int(City.POST_END),2):
+		var s:=turn+k+.72
+		mount=route.frame(s)
+		bollard(-1.86)
+		if k>0 and k<22: bollard(island_border(s)+.09)
+	mount=route.frame(turn+City.POST_END)
+	block(Vector3(-1.89,.42,0),Vector3(.67,.84,1.14),YELLOW,0,true)
+	for y in [.23,.57]:
+		block(Vector3(-1.89,y,.574),Vector3(.6,.115,.04),INK)
 	mount=Transform3D.IDENTITY
-	for k in range(-14,107):
-		var s:=route.marks[5]+k
-		var a:=route.spot(s,city.ramp_offset(s),city.ramp_height(s))
-		var b:=route.spot(s+1,city.ramp_offset(s+1),city.ramp_height(s+1))
-		var side:=a.direction_to(b).cross(Vector3.UP).normalized()
-		if k>15 and k<94:
-			var h:=city.ramp_height(s)
-			var ground:=city.ramp_height(s+1)
-			span(a+side*1.66-Vector3.UP*(h*.5+.045),b+side*1.66-Vector3.UP*(ground*.5+.045),.37,h+.055,Color("#958e82"))
-		if k==12:
-			var base:=Transform3D(Basis.looking_at(a.direction_to(b)),a)
-			mount=base
-			block(Vector3(0,.022,0),Vector3(3.38,.018,.39),LINE)
-			mount=Transform3D.IDENTITY
-		if k<4: continue
-		for sign_x in [-1,1]:
-			var edge: Vector3=side*sign_x*1.74
-			span(a+edge+Vector3.UP*.009,b+edge+Vector3.UP*.009,.13,.011,LINE)
-			if k>19 and k<88:
-				span(a+edge+Vector3.UP*.47,b+edge+Vector3.UP*.47,.17,.31,STEEL)
-				if k%3==0: block(a+edge+Vector3.UP*.34,Vector3(.15,.68,.16),STEEL)
-		if k==17:
-			var base:=Transform3D(Basis.looking_at(a.direction_to(b)),a)
-			mount=base
-			block(Vector3(-1.95,2.86,0),Vector3(.16,5.72,.16),STEEL)
-			block(Vector3(.14,5.65,0),Vector3(4.22,.14,.16),STEEL)
-			block(Vector3(0,5.4,.06),Vector3(2.11,.67,.25),INK)
-			for x in [-.61,0,.61]:
-				block(Vector3(x,5.4,.22),Vector3(.44,.44,.14),Color("#2cdc8a") if x>0 else Color("#212629"),0,true)
-			mount=Transform3D.IDENTITY
+	for k in range(15,int(City.FORK_GUARD_END)):
+		var s:=turn+k
+		var h:=city.ramp_height(s)
+		var h2:=city.ramp_height(s+1)
+		for side in [-1,1]:
+			var a:=route.spot(s,city.ramp_divider(s)+side*3.77,h)
+			var b:=route.spot(s+1,city.ramp_divider(s+1)+side*3.77,h2)
+			if side>0:
+				span(a-Vector3.UP*(h*.5+.06),b-Vector3.UP*(h2*.5+.06),.37,(h+h2)*.5+.22,Color("#958e82"))
+			span(a+Vector3.UP*.28,b+Vector3.UP*.28,.39,.55,Color("#908e88"))
+			span(a+Vector3.UP*.8,b+Vector3.UP*.8,.17,.17,STEEL)
+			if k%3==0: block(a+Vector3.UP*.64,Vector3(.15,.4,.16),STEEL)
+	ramp_furniture(turn)
+	ForkSignal.build(self,turn+12)
 
 func exit_lane() -> void:
 	surface_entry()
@@ -1211,6 +1277,7 @@ func exit_lane() -> void:
 	for s in range(int(City.SURFACE)+2,int(city.school)-26,4):
 		mount=route.frame(s)
 		if s>=2829 and s<city.flyover_signal: continue
+		if s>route.marks[5]-26 and s<route.marks[5]+15: continue
 		var edge:=city.main_edge(s)
 		var h:=city.main_height(s)
 		var start_edge:=city.main_edge(s-2)
@@ -1557,8 +1624,6 @@ func roadside_vehicle(pos: Vector3,yaw: float,tint: Color,bus:=false) -> void:
 	mount=parent
 
 func district() -> void:
-	mount=route.frame(3431)
-	roadside_vehicle(Vector3(route.median(3431)-5.4,0,0),PI,Color("#52959d"),true)
 	# Carry the overhead wires across the side street, with poles on the kerb.
 	var poles:=range(3668,4350,31)
 	poles[poles.find(4195)]=4210
@@ -1732,11 +1797,15 @@ func streetscape() -> void:
 				var h:=random.randf_range(35,64) if s<3500 else random.randf_range(11,30)
 				# Around the right turn this tower faced the 866 m speed display.
 				var setback:=10.0 if s==769 and side>0 else 0.0
+				if side<0 and s>city.bridge-40 and s<city.school:
+					x-=56
+					h*=.39
 				tower(Vector3(x,-3,setback),24,27,h,Color("#b8bec1") if s%4==1 else Color("#d5d1c7"))
 	for s in range(2558,3620,12):
 		mount=route.frame(s)
 		var x:=-29.0 if s<3000 else -25.0
 		if s<city.flyover_signal: x=city.return_edge(s)-14.7-city.return_bay(s)
+		elif s>city.bridge: x=city.main_edge(s)-22.0
 		tree_detail(x,random.randf_range(5,10))
 		block(Vector3(x,-.36,0),Vector3(6,3.6,12.25),Color("#687052"))
 		if s%24==14:
@@ -1853,8 +1922,9 @@ func road_details() -> void:
 	guide_arrows()
 	for x in [-3.6,0.0]: arrow(city.bridge+17,x)
 	for k in 3:
-		surface_text(city.bridge+11-k*3,.62,"병점역"[k],.94)
-		surface_text(route.marks[5]+37-k*3,0,"병점역"[k],.94)
+		surface_text(city.bridge+11-k*3,.73,"병점역"[k],.94)
+		surface_text(route.marks[5]+11-k*3,0,"병점역"[k],.94)
+	arrow(route.marks[5]+14.5,0)
 	# Lane splits beside the exclusive bus road, chevrons around the first bend.
 	bus_details()
 	for d in range(1028,1190,14):
