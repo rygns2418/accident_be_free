@@ -132,6 +132,9 @@ func flow(pace: float) -> void:
 	var red_runs:={}
 	var sensor:=road.vehicles[0]
 	var bus_at_stop:=false
+	var service:=road.vehicles.find_custom(func(car): return car.lane==&"bus_lane")
+	var dwell:={2124:0.0,2596:0.0}
+	var turned:=false
 	var departure_time:=-1.0
 	for tick in 8500:
 		g.elapsed+=dt
@@ -162,6 +165,12 @@ func flow(pace: float) -> void:
 			if car==sensor:
 				if road.offsets[i]>=road.STATION_STOP-.05 and car.braking: bus_at_stop=true
 				continue
+			if i==service:
+				for stop in dwell:
+					if absf(road.offsets[i]-stop)<.05 and car.speed<.1 and car.braking:
+						dwell[stop]+=dt
+				if road.offsets[i]>r.marks[3]+30 and absf(road.track(car,road.offsets[i]))<.5:
+					turned=true
 			if car.speed<.1 and car.braking: stopped[i]=true
 			if stopped.has(i) and car.speed>2: released[i]=true
 			for k in r.lights.size():
@@ -189,6 +198,8 @@ func flow(pace: float) -> void:
 	check(s>r.marks[6],"traffic clears through the apartment turn, %.0f m / %.1f s"%[s,g.elapsed])
 	check(absf(departure_time-2.5)<.2,"grey SUV passes left to right in front of the exit after %.1f seconds"%departure_time)
 	check(bus_at_stop,"city bus brakes into the station-side stop")
+	check(dwell[2124]>=4.9 and dwell[2596]>=4.9 and turned,
+		"reserved-lane bus serves both platforms before joining the protected left, dwell %s"%[dwell])
 	check(released.size()>=10,"moving queues stop then release on green (%d actors)"%released.size())
 	check(crossed.size()>=4,"side traffic moves through several intersections (%d)"%crossed.size())
 	check(red_runs.is_empty(),"no red stop-bar crossings %s"%[red_runs])

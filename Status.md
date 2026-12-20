@@ -6,6 +6,7 @@ Windows와 웹에서 **일반 코스**와 여섯 구간의 **단편 모드**를 
 
 - [Windows x64 실행 파일](build/AccidentBefree.exe)과 [배포용 ZIP](build/AccidentBefree.zip)은 리소스를 포함한다. [웹 폴더](build/web/)는 HTTP 서버로 제공한다. 로컬 내보내기와 [GitHub Pages 배포](.github/workflows/deploy-pages.yml)는 별도 작업이다.
 - **버스전용차로 침범** · 동탄중앙로와 10용사로에서 차체가 파란 경계선 안쪽으로 들어가는 순간 **FAIL**이 표시된다. 교차로 안과 고가 아래의 파란 유도선은 제외한다. 자동 리플레이를 켜도 실패 화면이 먼저 열리며 기록이 있으면 P로 확인하고 T로 복귀할 수 있다.
+- **중앙버스전용차로** · 양방향 일반 차량은 승강장이 넓어지는 곳에서도 일반 차로를 따라간다. 휴먼시아사거리에서 건너오는 차량은 학교 앞 대기열 뒤에 합류한다. 동탄중앙로와 귀가 코스의 10용사로에는 중앙 승강장에서 승객을 기다리는 시내버스가 있다.
 - **주변 차량** · 큰길에서 앞이 트이면 승용차마다 다른 속도로 주행한다. 신호 대기열은 앞차의 출발에 반응하고 교차로와 분기점에서 각자 갈라진다. 직진차와 회전차의 감속 지점을 구분하고 지상 차로에서는 뒤에서 다가오는 옆 차도 볼 수 있다.
 - **주행연습모드** · 코스 출발 옆에서 선택한다. 양쪽 코스에서 회전과 차로 변경 시 방향지시등과 시선을 검사한다. 우회전은 양쪽 모두, 좌회전과 차로 변경은 이동할 쪽을 살핀다. 진입할 차로의 앞뒤 간격, 신호·차량 충돌, 과속과 지속적인 저속도 검사한다. 제동등과 교차로 양쪽을 살피며 앞차 급정거와 신호 위반 차량에 대응한다. 옆을 확인하면 제한속도 아래에 좌측 또는 우측 확인 표시와 남은 시간이 뜬다. F1에서 [시선과 속도 판정 기준](plan.md#병점역-주행연습모드)을 확인할 수 있다. 최고 기록은 자유모드와 분리한다.
 - **단편 1~6구간** · 차로를 바꾸거나 회전할 때 방향에 맞는 깜빡이가 필요하다. 좌회전은 Z로 알리고 Q로 왼쪽을 살핀다. 우회전은 X로 알리고 회전 직전 4초 안에 왼쪽(Q)과 오른쪽(E)을 모두 확인한다. 순서는 자유다. 화면 왼쪽 위의 확인 표시 아래에 남은 시간이 줄어든다. 차로를 바꾸면 이전 확인이 사라진다. 2구간에서는 3차로에 들어간 뒤 교차로를 앞두고 양쪽을 다시 살핀다. 미사용이나 미확인 시 FAIL 사유와 필요한 키가 표시된다.
@@ -62,6 +63,7 @@ Windows와 웹에서 **일반 코스**와 여섯 구간의 **단편 모드**를 
 | [driver.gd](scripts/driver.gd) | 가감속과 조향, 차체 충돌, 카메라, 조명, 거울과 진동 |
 | [sedan_cabin.gd](scripts/sedan_cabin.gd), [sedan_wheel.gd](scripts/sedan_wheel.gd) | 실내 마감과 조향 휠, 미러 하우징, 계기판과 내비게이션 화면 배치 |
 | [traffic.gd](scripts/traffic.gd), [bay_car.gd](scripts/bay_car.gd) | 주변 차량의 주행과 제동, 합류차 이동 |
+| [dongtan.gd](scripts/dongtan.gd), [home_traffic.gd](scripts/home_traffic.gd), [city_bus.gd](scripts/city_bus.gd) | 양방향 일반 코스 교통, 시내버스 차체와 승강장 정차, 교차로 양보와 합류 |
 | [street.gd](scripts/street.gd), [art.gd](scripts/art.gd), [셰이더](shaders/) | 도로와 건물, 차체·바퀴, 노면과 그림자, 정적 물체 묶음 렌더링 |
 | [instruments.gd](scripts/instruments.gd), [hud.gd](scripts/hud.gd) | 계기판, 경로 안내, 메뉴, 설정, 분석과 재생 화면 |
 | [soundscape.gd](scripts/soundscape.gd), [음원 생성기](tools/sound_design.py) | 회전수·속도에 맞춘 사운드, 공간 음향, 원본 8개 WAV 생성 |
@@ -85,6 +87,8 @@ godot --headless --path . --fixed-fps 60 --script res://tests/course.gd
 godot --headless --path . --script res://tests/byeongjeom_scenery.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/byeongjeom_edges.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/byeongjeom_traffic.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/bus_traffic.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/turn_traffic.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/practice_mode.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/practice_lanes.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/practice_speed.gd
@@ -97,6 +101,8 @@ godot --headless --path . --fixed-fps 60 --script res://tests/practice_drive.gd 
 godot --headless --path . --export-release "Windows Desktop" build/AccidentBefree.exe
 godot --headless --path . --export-release Web build/web/index.html
 ```
+
+[전용차로 검사](tests/bus_traffic.gd)는 양방향 코스를 주행하면서 주변 차체와 전용차로가 겹치는지 확인한다. 정류장 정차 중 되감기와 휴먼시아사거리 대기열 합류도 검사한다. [교차로 검사](tests/turn_traffic.gd)는 앞선 좌회전 차량이 늦게 빠져나가는 상황에서 실제 회전 속도와 교차 차량의 통과 순서를 확인한다.
 
 [단편 검사](tests/drive_smoke.gd)는 1~5구간과 6구간 진입을 검사한다. [6구간 검사](tests/crossing.gd)는 차량에 가린 보행자의 동선, 충돌과 양보, 정지선, 우회전 완주와 리플레이를 검사한다. [조작 검사](tests/controls.gd)는 메뉴 입력, 이전 버전 설정, 소리, 조작 안내, 제동과 전후진 전환, 후진등과 리플레이를 검사한다. [일반 코스 검사](tests/course.gd)는 모드 전환, 신호 위반, 옹벽 접촉과 교차 차량의 재출발, 교통 복원, 후진 주차 판정, 합성음 안내와 연습 지점 복원, 전 구간 페달·조향 완주를 검사한다. [교통 검사](tests/byeongjeom_traffic.gd)는 교차로와 분기의 차량 동선, 줄지어 정차한 차량의 출발 순서와 화물차 합류를 확인한다. [경관 검사](tests/byeongjeom_scenery.gd)는 0.5m 간격으로 기준 주행선의 정적 시설물 간섭을 확인한다. 노면표시를 생성한 뒤 횡단보도 정렬, 차선과 정지선 간격, 회전 구간의 점선 위치도 검사한다. [경계 검사](tests/byeongjeom_edges.gd)는 블랙박스에서 확인한 지점별로 파란 선, 실제 구조물과 충돌체가 맞는지 검증한다. 연습 검사는 모드 선택과 기록 분리, 좌우 시선의 방향·유효시간·연속 변경, 방향지시등과 진입 간격, 노면 차선 대조, 속도 판정과 예외, 돌발 회피와 충돌, 되감기 및 완주를 포함한다. 검사에서는 실제 사용자 저장 파일을 변경하지 않는다.
 
@@ -191,3 +197,4 @@ godot --headless --path . --export-release Web build/web/index.html
 - 2026-12-20 · 여섯 단편에 방향지시등과 회전 전 시선 판정을 추가했다. 단편에서 60 km/h로 달리며 기본 감도로 방향키를 0.1초 누른 뒤 복원했을 때 차체 방향 변화량이 3.98도에서 1.82도로 줄었다. 1구간의 본선 차량과 2구간의 거울 속 차량을 확인하고 양방향 일반 코스를 완주했다.
 - 2026-12-20 · 단편과 일반 코스 주행연습에서 우회전 전에 왼쪽과 오른쪽을 모두 살펴야 한다. 왼쪽만 확인한 경우, 오른쪽만 확인한 경우, 양쪽을 모두 놓친 경우와 한쪽 확인 시간이 지난 경우를 구분해 검사했다. 자유모드와 좌회전·차로 변경 판정은 유지했다.
 - 2026-12-20 · 단편과 일반 코스의 운전석, 조향과 구동음을 하이브리드 세단에 맞춰 변경했다. 기본 감도에서 단편 2구간의 60 km/h 주행 중 0.1초 조향 후 방향 변화는 0.40도였다. 좌우 시야, 핸들 복귀, 정차·후진, 모터·엔진 전환, 회생제동과 리플레이 복원을 검사했다. 양방향 주행연습을 각각 0회 위반으로 완주했고, 자동 검사 943개를 통과했다.
+- 2026-12-20 · 휴먼시아 직진 차량과 맞은편 차량의 전용차로 침범을 고쳤다. 금곡초교·휴먼시아에서 늦은 좌회전 차량에 양보하도록 하고 중앙 시내버스의 정차와 합류를 구현했다. 자동 검사 972개를 통과했다. 양방향 주행연습을 60Hz로 한 번씩 완주한 결과 위반은 0회였다. 이때 근접한 주변 차량 쌍을 프레임별로 303,862회 비교해 충돌 영역이 겹치지 않는 것을 확인했다.

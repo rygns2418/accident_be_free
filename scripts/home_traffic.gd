@@ -1,64 +1,15 @@
 extends "res://scripts/dongtan.gd"
 
+const Inbound = preload("res://scripts/home_route.gd")
+
 # One continuous stream per direction. Each actor keeps a fixed route and
 # a distance along it. Speeds, actual poses and distances are recorded by
 # DriveCourse, including the turns, stop at the bus bay and cross traffic.
 const STATION_STOP:=537.0
 const OPPOSITE_TURN:=15.8
+const BUS_YIELD:=Inbound.BUS_FINISH-StationBus.HALF-.5
 const SILVER_CAR:=Color("#a1a8ae")
 const GREY_CAR:=Color("#48525d")
-
-class StationBus extends Vehicle:
-	const HALF:=5.08
-	func build_body(paint: Color) -> void:
-		if kind==&"shuttle":
-			super.build_body(paint)
-			if DisplayServer.get_name()!="headless": rear_lights(.704,3.651,.95)
-			return
-		var hit: CollisionShape3D=get_child(0)
-		hit.shape.size=Vector3(2.44,2.87,HALF*2)
-		hit.position.y=1.58
-		if DisplayServer.get_name()=="headless": return
-		var blue:=Color("#145086")
-		var gold:=Color("#e7af23")
-		Art.shell(self,[Vector4(1.12,.25,4.98,0),Vector4(1.22,.41,HALF,0),
-			Vector4(1.22,1.55,HALF,0),Vector4(1.2,2.89,5.01,0),
-			Vector4(1.13,3.04,4.94,.02)],paint)
-		Art.box(self,Vector3(0,1.09,HALF),Vector3(2.33,.86,.06),blue)
-		Art.box(self,Vector3(0,2.04,HALF),Vector3(2.33,1.14,.07),GLASS)
-		Art.box(self,Vector3(0,1.97,-HALF),Vector3(2.31,1.54,.07),GLASS)
-		Art.box(self,Vector3(0,2.61,-5.12),Vector3(1.68,.32,.02),BLACK)
-		Art.sign_text(self,"병점역",Vector3(0,2.6,-5.14),.23,gold).rotation.y=PI
-		Art.box(self,Vector3(0,.49,HALF),Vector3(2.39,.37,.11),gold)
-		Art.box(self,Vector3(0,.52,5.15),Vector3(.55,.15,.034),BLACK)
-		Art.box(self,Vector3(0,3.09,.4),Vector3(1.67,.19,3.2),SILVER)
-		rear_lights(1.067,5.14,.97)
-		for side in [-1,1]:
-			Art.box(self,Vector3(side*1.213,2.04,.04),Vector3(.036,1.16,9.95),GLASS)
-			for z in range(-4,5):
-				Art.box(self,Vector3(side*1.24,2.04,z),Vector3(.026,1.17,.061),BLACK)
-			Art.box(self,Vector3(side*1.222,1.23,0),Vector3(.03,.41,10.08),blue)
-			Art.box(self,Vector3(side*1.222,.51,0),Vector3(.03,.26,10.08),gold)
-			Art.box(self,Vector3(side*1.32,2.06,-4.87),Vector3(.21,.39,.12),BLACK)
-			for z in [-3.14,2.87]:
-				Art.wheel(self,Vector3(side*1.154,.5,z),.5,.23,BLACK)
-				Art.wheel(self,Vector3(side*1.272,.5,z),.295,.037,SILVER)
-
-	func rear_lights(x: float,z: float,y: float) -> void:
-		for side in [-1,1]:
-			lamps.append(Art.box(self,Vector3(side*x,y,z),Vector3(.16,.35,.038),STOP_LIGHT))
-			var led:=Art.box(self,Vector3(side*x,y+.28,z),Vector3(.16,.108,.038),Color("#b05113"))
-			led.material_override=Art.emissive(Color("#ff9e0b"),2.3)
-			led.hide()
-			indicators.append(led)
-
-func make_vehicle(kind: StringName) -> Vehicle:
-	return StationBus.new() if kind in [&"city_bus",&"shuttle"] else super.make_vehicle(kind)
-
-func extra_half_length(car: Vehicle) -> float:
-	if car.kind==&"city_bus": return StationBus.HALF-Traffic.CAR_LENGTH*.5
-	if car.kind==&"shuttle": return (7.2-Traffic.CAR_LENGTH)*.5
-	return 0.0
 
 func configure_practice(enabled: bool,run_seed: int) -> void:
 	super.configure_practice(enabled,run_seed)
@@ -69,6 +20,12 @@ func configure_practice(enabled: bool,run_seed: int) -> void:
 	hazards.brake_after-=720.0
 	hazards.brake_until=route.marks[4]-155
 	hazards.zebra_signals.clear()
+
+func bus_stops() -> PackedFloat32Array:
+	var stops:=PackedFloat32Array()
+	for bay in Inbound.BAYS:
+		if bay.side==1: stops.append(bay.stop)
+	return stops
 
 func populate(game) -> void:
 	driver=game.driver
@@ -100,6 +57,9 @@ func populate(game) -> void:
 		add_vehicle(game,&"through",&"suv" if i%3==1 else &"sedan",s,3.6,paint,14.7+.51*(i%4),s-184)
 	for s in [2126,2251,2607,2719]:
 		add_vehicle(game,&"through",&"box" if s==2126 else &"sedan",s,7.2,WHITE if s%2 else BLUE,14.6,s-133)
+	# A different service uses the centre platforms on 10용사로. It is
+	# already on the reserved carriageway when it comes into view.
+	add_vehicle(game,&"bus_lane",&"city_bus",2052,-3.6,WHITE,12.8,1800)
 	# The yellow minibus leaves just before the park underpass.
 	add_vehicle(game,&"kerb",&"shuttle",2881,3.6,Color("#efb823"),11.6,2731,3183.0)
 	add_vehicle(game,&"kerb",&"sedan",2975,3.6,DARK,12.4,2818,3183.0)
@@ -135,13 +95,13 @@ func traffic_active(car: Vehicle,s: float,horizon: float) -> bool:
 		return s>route.marks[0]-42 and s<route.marks[6]+52
 	return s<car.right_at+42 and s<straight_exit(car)+51
 
-func traffic_merging(_car: Vehicle,_s: float) -> bool:
-	return false
+func traffic_merging(car: Vehicle,s: float) -> bool:
+	return car.lane==&"bus_lane" and s>Inbound.BUS_FINISH-10 and s<route.marks[3]+25
 
 func indicator(car: Vehicle,s: float) -> int:
 	if car.lane==&"station_bus": return int(s>STATION_STOP-65)
 	if car.right_at<INF and s>=car.right_at-58: return 1
-	if car.lane!=&"local": return 0
+	if car.lane not in [&"local",&"bus_lane"]: return 0
 	for i in [3,4,5]:
 		if s>route.marks[i]-56 and s<route.marks[i]+10: return -1 if i==3 else 1
 	return 0
@@ -152,9 +112,11 @@ func turn_start(car: Vehicle) -> float:
 func track(car: Vehicle,s: float) -> float:
 	if car.lane==&"opposite":
 		s=clampf(s,route.marks[0]+15,route.marks[6]-14)
-		# Leave the two centre bus lanes and both pairs of platforms clear.
-		var bus:=smoothstep(1970,2030,s)-smoothstep(2750,2798,s)
-		return route.median(s)-1.86-3.6*bus-route.bus_widen(s,-1)
+		return (route as Inbound).opposite_lane_edge(s)-1.86
+	if car.lane==&"bus_lane":
+		if s<route.marks[3]+25: return route.median(s)+Route.LANE*.5
+		# The park underpass has a raised plinth around the centre piers.
+		return .36*(smoothstep(3248,3277,s)-smoothstep(3323,3352,s))
 	if car.lane==&"station_bus":
 		return 3.6+.31*smoothstep(STATION_STOP-42,STATION_STOP,s)
 	if car.right_at<INF: return car.track+turn_x(s,car)
@@ -199,6 +161,10 @@ func road_speed(car: Vehicle,s: float) -> float:
 	if car.lane==&"opposite":
 		pace=minf(pace,bend_speed(s,route.school-8,5.4,9))
 		pace=minf(pace,bend_speed(s,1901+8,5.4,9))
+		# Slow down at the short tapers either side of the crossing.
+		pace=minf(pace,bend_speed(s,2146,10.6,12))
+		pace=minf(pace,bend_speed(s,2208,9.2,10))
+		pace=minf(pace,bend_speed(s,2640,11.7,32))
 	var start:=turn_start(car)
 	if s>start-60: pace=minf(pace,bend_speed(s,start+TURN_RADIUS*PI*.25,5.5,TURN_RADIUS*PI*.25))
 	for i in [3,4,5]:
@@ -211,6 +177,22 @@ func turn_clearance(car: Vehicle,s: float) -> float:
 	if car.lane==&"station_bus":
 		if distance<5 and s<44: return 0
 		return maxf(0,STATION_STOP-s)
+	# Both streams turn left into one lane after the reserved section.
+	# Give the ordinary queue priority until the bus commits on green.
+	if car.lane==&"bus_lane" and s>BUS_YIELD-60 and s<=BUS_YIELD:
+		if distance<BUS_YIELD+32 and distance>BUS_YIELD-maxf(18,driver.speed*5.0+9):
+			if absf((driver.position-route.at(distance)).dot(route.right(distance)))<2.1:
+				return BUS_YIELD-s
+		for k in vehicles.size():
+			var other:=vehicles[k]
+			if not other.visible or other.lane!=&"local": continue
+			if offsets[k]<BUS_YIELD+32 and offsets[k]>BUS_YIELD-maxf(18,other.speed*5.0+9):
+				return BUS_YIELD-s
+	if car.lane==&"local" and s>Inbound.BUS_FINISH-60 and s<Inbound.BUS_FINISH-3:
+		for k in vehicles.size():
+			if not vehicles[k].visible or vehicles[k].lane!=&"bus_lane": continue
+			if offsets[k]>BUS_YIELD and offsets[k]<BUS_YIELD+32:
+				return Inbound.BUS_FINISH-3-s
 	if car.lane==&"opposite":
 		var gate:=route.marks[6]
 		if s>=gate+7 and s<gate+44 and distance<gate+10 and distance>gate-14:

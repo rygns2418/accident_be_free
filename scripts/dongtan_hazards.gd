@@ -197,11 +197,11 @@ func drive_across(road,game,dt: float) -> void:
 
 # Keep through traffic out of the red runner's swept path. Cars which
 # have time to clear it continue, including those beyond the intersection.
-func cross_clearance(car: Traffic,s: float,x: float) -> float:
+func cross_clearance(car: Traffic,s: float,x: float,overhang:=0.0) -> float:
 	var dir: float=-1 if car.lane==&"opposite" else 1
-	var gap: float=(junction+CROSS_LANE-s)*dir-4.6
+	var gap: float=(junction+CROSS_LANE-s)*dir-4.6-overhang
 	if gap<-.03 or gap>80 or x>runner_x+3.6: return INF
 	var free:=maxf(runner_x-x-3.2,0)
 	var eta: float=(sqrt(runner.speed*runner.speed+2*acceleration*free)-runner.speed)/acceleration
-	if (gap+9)/maxf(car.speed,.1)<eta: return INF
+	if (gap+9+2*overhang)/maxf(car.speed,.1)<eta: return INF
 	return maxf(0,gap)

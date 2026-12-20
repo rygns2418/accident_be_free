@@ -1,6 +1,5 @@
 extends "res://scripts/home_station.gd"
 
-const Inbound = preload("res://scripts/home_route.gd")
 const TAR := Color("#525152")
 const KERB := Color("#b9b4ab")
 const SOIL := Color("#766e5a")
@@ -38,7 +37,7 @@ func road() -> void:
 	for j in home.junctions:
 		cuts.append(j-13.5)
 		cuts.append(j+13.5)
-	for start in [2030.0,2748.0]: cuts.append(start)
+	for start in [Inbound.BUS_START,Inbound.BUS_FINISH]: cuts.append(start)
 	cuts.sort()
 	var cut:=0
 	var s:=-28.0
@@ -88,7 +87,7 @@ func road() -> void:
 			if home.home_divider(i,line) and home.paint_clear(i,2) and home.clear_of_junction(i,2):
 				paint(i,line,.135,3.75,LINE)
 		if home.service_road(i) or not home.rail_clear(i,2): continue
-		var x:=home.median(i)-Route.LANE*(2.0 if home.bus_lane(i) else 1.0)-home.bus_widen(i,-1)
+		var x:=home.opposite_lane_edge(i)-Route.LANE
 		while x>home.inner(i)+1.6:
 			paint(i,x,.135,3.75,LINE)
 			x-=Route.LANE

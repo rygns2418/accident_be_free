@@ -17,8 +17,14 @@ const AXIS := [
 	Vector3(1066.6,-2495.2,15), Vector3(1095.2,-2509.8,15), Vector3(1139.7,-2554.3,11),
 	Vector3(1222.5,-2487.2,9), Vector3(1239.9,-2508.8,0)
 ]
-const BAYS := [[2086,2107,2145,2154,1],[2200,2215,2243,2260,-1],
-	[2568,2583,2613,2632,1],[2648,2663,2696,2712,-1]]
+# Taper start, full platform, end of platform and taper end. Allow the
+# bus and opposing traffic to move out and back without a sharp swerve.
+const BAYS := [
+	{side=1,stop=2124,arches=1,taper=Vector4i(2072,2106,2134,2158)},
+	{side=-1,stop=2228,arches=2,taper=Vector4i(2198,2218,2242,2276)},
+	{side=1,stop=2596,arches=1,taper=Vector4i(2548,2582,2608,2636)},
+	{side=-1,stop=2680,arches=1,taper=Vector4i(2644,2670,2696,2730)}
+]
 const BUS_START := 2030.0
 const BUS_FINISH := 2748.0
 const CROSSINGS := [562.0,672.0,958.0,1245.0,2344.0,2653.0,3919.0,4203.0]
@@ -142,14 +148,23 @@ func plan_markings() -> void:
 func bus_lane(s: float) -> bool:
 	return s>=BUS_START and s<BUS_FINISH
 
+func bus_width(s: float) -> float:
+	return LANE*(smoothstep(1970,BUS_START,s)-smoothstep(2750,2798,s))
+
 func bus_widen(s: float,side: int) -> float:
 	for bay in BAYS:
-		if side==bay[4] and s>bay[0] and s<bay[3]:
-			return 2.2*(smoothstep(bay[0],bay[1],s)-smoothstep(bay[2],bay[3],s))
+		var t: Vector4i=bay.taper
+		if side==bay.side and s>t.x and s<t.w:
+			return 2.2*(smoothstep(t.x,t.y,s)-smoothstep(t.z,t.w,s))
 	return 0.0
 
 func bus_edge_x(s: float,side: int) -> float:
 	return median(s)+side*LANE
+
+# Shared by oncoming traffic and its lane divider, including the tapers
+# before and after the blue paint and the back edge of each island.
+func opposite_lane_edge(s: float) -> float:
+	return median(s)-bus_width(s)-bus_widen(s,-1)
 
 func plan_bus_edges() -> void:
 	var ends: Array[float]=[BUS_START,BUS_FINISH]
@@ -168,9 +183,8 @@ func red_surface(s: float) -> bool:
 	return (s>=605 and s<736) or (s>=745 and s<830) or (s>=3350 and s<3511) or (s>=3550 and s<3625) or (s>=4344 and s<4410)
 
 func median(s: float) -> float:
-	var bus:=smoothstep(1970,2030,s)-smoothstep(2750,2798,s)
 	var left_lane:=smoothstep(3520,3580,s)-smoothstep(4310,4334,s)
-	return -1.8-LANE*(bus+left_lane)-bus_widen(s,1)
+	return -1.8-bus_width(s)-LANE*left_lane-bus_widen(s,1)
 
 func outer(s: float) -> float:
 	var first:=smoothstep(21,32,s)-smoothstep(3518,3581,s)
@@ -183,8 +197,7 @@ func driving_edge(s: float) -> float:
 func inner(s: float) -> float:
 	var other:=smoothstep(785,850,s)-smoothstep(1850,1900,s)
 	var width:=1.0+smoothstep(318,383,s)-smoothstep(4310,4335,s)
-	width+=2.0*(smoothstep(1960,2030,s)-smoothstep(2750,2798,s))
-	return median(s)-lerpf(LANE*width+.34+bus_widen(s,-1),.38,other)
+	return median(s)-lerpf(LANE*width+.34+2.0*bus_width(s)+bus_widen(s,-1),.38,other)
 
 func lanes(s: float) -> int:
 	return maxi(1,roundi((outer(s)-median(s)-bus_widen(s,1)-.37)/LANE))

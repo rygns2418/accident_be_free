@@ -1,6 +1,5 @@
 extends "res://scripts/home_traffic.gd"
 
-const Inbound = preload("res://scripts/home_route.gd")
 const Streets = preload("res://scripts/home_scenery.gd")
 
 func _init() -> void:

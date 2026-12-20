@@ -1,5 +1,7 @@
 extends "res://scripts/course_scenery.gd"
 
+const Inbound = preload("res://scripts/home_route.gd")
+
 # The return drive leaves 10용사로 at the tyre shops. The school, park
 # bridge, retail streets and final right turn are on a different road.
 const HD_BASALT := Color("#484946")
@@ -336,10 +338,8 @@ func hd_boulevard() -> void:
 	hd_store(2676,1,22,2,"LIVING",HD_BASALT,"전시장",9.4)
 	hd_store(2702,1,21,3,"가구",Color("#79534a"))
 	hd_tyres()
-	hd_stop(2086,2154,2124,1,1)
-	hd_stop(2200,2260,2228,-1,2)
-	hd_stop(2568,2632,2596,1,1)
-	hd_stop(2648,2712,2680,-1,1)
+	for bay in Inbound.BAYS:
+		hd_stop(bay.taper.x,bay.taper.w,bay.stop,bay.side,bay.arches)
 	for d in [2838,2896,2951]:
 		hd_crown(d,1,84+d%28,127+d%19)
 	hd_crown(2815,1,118,191)

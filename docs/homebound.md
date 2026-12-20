@@ -22,6 +22,7 @@
 
 - 고가 출구 이후 파일 5~6 사이 약 8.2초(약 89 m), 학동초사거리 진입 전 파일 15~16 사이 약 8.3초(약 87 m)가 비어 있다. 이 두 구간은 전후 차로와 속도를 연결해 추정했다.
 - 도로 폭, 경사, 회전 반경, 건물 외관과 속도 구간 경계는 영상으로 추정했다. 신호 주기와 교통 흐름은 게임에서 계산한다. 현장 신호 대기 시간이나 특정 차량의 출현 시각은 달라질 수 있다.
+- 10용사로의 시내버스는 게임 내 2,124m와 2,596m 지점의 중앙 정류장에서 각각 약 5초간 정차한다. 전용차로가 끝나면 마당뫼사거리에서 일반 차량과 간격을 확보하고 좌회전한다. 버스의 도착 시각과 정차 시간은 주행 연습을 위해 설정했다.
 - 두 모드 모두 중앙 버스전용차로를 침범하면 즉시 실패한다. 교차로 안의 열린 구간은 제외한다. 고가 아래의 분홍색 선은 경로 유도선이다.
 - 주행연습은 방향지시등과 신호, 속도, 차로 변경 간격과 충돌을 평가한다. 역 주차장을 나설 때는 X로 우회전을 알리고 E로 오른쪽을 확인한다. 이후에도 차로를 바꾸거나 회전하기 전 4초 안에 이동할 쪽을 확인해야 한다. 교차 차량과 앞차 급정거를 내비가 미리 알려주지 않는다. 학교 앞, 지상 차로, 마당뫼, 은행사거리, 단지 진입까지 다섯 곳에서 다시 연습할 수 있다.
 - 안내 음성은 직접 쓴 문장을 합성했다. 원본 영상, 음성, 위치 기록과 게임 화면 대조 자료는 배포하지 않는다.
@@ -33,6 +34,7 @@ Godot 4.6.1에서 아래 순서로 메뉴, 도로, 교통과 전 구간 주행�
 ```powershell
 godot --headless --fixed-fps 60 --path . --script res://tests/home_route.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/home_traffic.gd -- --extended
+godot --headless --fixed-fps 60 --path . --script res://tests/bus_traffic.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/practice_drive.gd -- 1 48 home
 godot --headless --fixed-fps 60 --path . --script res://tests/practice_drive.gd -- 3 49 home free
 ```
