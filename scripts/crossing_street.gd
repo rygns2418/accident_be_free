@@ -40,6 +40,11 @@ func build(stage: int) -> void:
 	start = Vector3(0, 0, START_Z)
 	goal = Vector3(GOAL_X, 0, EXIT_Z)
 	cross_z = EXIT_Z
+	turn_entry=RoadSpan.new(Vector2(0,START_Z),Vector2(0,NORTH))
+	for x in [-LANE*.5,-LANE*1.5]:
+		lane_dividers.append(RoadSpan.new(Vector2(x,START_Z),Vector2(x,WALK_Z+2)))
+	var exit_line:=EXIT_Z-LANE*.5
+	lane_dividers.append(RoadSpan.new(Vector2(CROSS_X+2,exit_line),Vector2(GOAL_X,exit_line)))
 	signal_red = true
 	build_sky(135)
 	road(Vector3(MEDIAN_X,-.05,MEDIAN_Z),Vector3(330,.1,330))

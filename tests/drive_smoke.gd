@@ -832,7 +832,7 @@ func make_s3_path() -> Curve3D:
 	path.add_point(Vector3(game.street.goal.x + 2.0, 0.0, game.street.goal.z))
 	return path
 
-func step_s3_along(path: Curve3D, max_speed: float, brake := false, glance := 0.0) -> void:
+func step_s3_along(path: Curve3D, max_speed: float, brake := false) -> void:
 	var flat_pos := Vector3(game.driver.position.x, 0.0, game.driver.position.z)
 	var progress := path.get_closest_offset(flat_pos)
 	var target := path.sample_baked(minf(progress + 3.8, path.get_baked_length()))
@@ -844,28 +844,41 @@ func step_s3_along(path: Curve3D, max_speed: float, brake := false, glance := 0.
 	var curvature := 2.0 * lx / maxf(lx * lx + lz * lz, 0.01)
 	var turn := clampf(curvature * (1.0 + game.driver.speed * 0.037) / 0.204, -1.0, 1.0)
 	var gas := not brake and game.driver.speed < max_speed
-	game.simulate(DT, gas, false, brake, turn, glance)
+	game.simulate(DT, gas, false, brake, turn, 0.0)
 
 func drive_s3_to_yield(path: Curve3D) -> float:
 	var peak_pitch := 0.0
-	game.driver.signal_turn(1)
 	while game.state == Game.State.DRIVING and game.driver.position.z > 3.1 and game.elapsed < 22.0:
 		var spd := 4.4 if game.driver.position.z < 9.5 else 6.8
-		var z := game.driver.position.z
-		var look := -1.0 if z < 42 and z >= 39 else (1.0 if z < 39 and z > 35 else 0.0)
-		step_s3_along(path, spd, false, look)
+		step_s3_along(path, spd)
 		peak_pitch = maxf(peak_pitch, game.driver.slope_pitch)
 		await physics_frame
 	for i in range(45):
 		if game.state != Game.State.DRIVING:
 			break
-		step_s3_along(path, 0.0, true, -1.0)
+		step_s3_along(path, 0.0, true)
 		await physics_frame
 	return peak_pitch
 
+# Check what can be seen while stopped at the yield line, separately from
+# the safe run that uses steering and pedals throughout.
+func check_s3_left_view() -> void:
+	for i in range(45):
+		game.simulate(DT, false, false, true, 0.0, -1.0)
+		await physics_frame
+	var space := game.street.get_world_3d().direct_space_state
+	var eye := game.driver.camera.global_position
+	var low_left_car := Vector3(1.5, 0.45, game.street.cross_z + 1.0)
+	var low_ray := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, low_left_car, 1))
+	check(not low_ray.is_empty(), "uphill angle and low island planter obscure the lower body of turning traffic")
+	var ns_sig := Vector3(-0.3, 4.18, game.street.cross_z - 5.7)
+	var ns_ray := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, ns_sig, 1))
+	check(game.driver.camera.is_position_in_frustum(ns_sig) and ns_ray.is_empty(), "far-side north-south overhead signal remains clearly unobstructed")
+
 func check_stage3() -> void:
-	# 1. Start elevation, ramp sync hold, indirect hint, uphill pitch, occluded low intersection, clear pedestrian/overhead signals
+	# 1. Start elevation, ramp sync hold, indirect hint, uphill pitch and pedestrian signal
 	game.begin(2)
+	game.change_view(0)
 	await physics_frame
 	var path := make_s3_path()
 	var s3_map_rect := Rect2(Vector2.ZERO, game.hud.minimap.size)
@@ -877,17 +890,11 @@ func check_stage3() -> void:
 		await physics_frame
 	check(not game.s3_entered_ramp and game.s3_phase() == &"left", "waiting before the uphill slip lane holds the initial left-turn phase")
 	var peak_pitch := await drive_s3_to_yield(path)
-	check(game.short_rules.turn_side == 1, "the uphill approach validates the right turn before the merge wait")
+	check(game.short_rules.turn_side == 0 and game.short_rules.move_failure.is_empty(), "the approach follows the uphill lane without a separate turn")
 	check(game.state == Game.State.DRIVING and game.s3_entered_ramp and game.used_right_lane and peak_pitch > deg_to_rad(3.5), "climbing the dedicated slip lane tilts the car uphill (peak %.1f deg)" % rad_to_deg(peak_pitch))
+	if game.state != Game.State.DRIVING: return
 	check(not game.hud.hint_label.text.contains("초록") and not game.hud.objective_label.text.contains("초록"), "stage 3 HUD keeps the indirect signal hint without spoiling the answer")
 	var space := game.street.get_world_3d().direct_space_state
-	var eye := game.driver.camera.global_position
-	var low_left_car := Vector3(1.5, 0.45, game.street.cross_z + 1.0)
-	var low_ray := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, low_left_car, 1))
-	check(not low_ray.is_empty(), "uphill angle and low island planter obscure the lower body of turning traffic")
-	var ns_sig := Vector3(-0.3, 4.18, game.street.cross_z - 5.7)
-	var ns_ray := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, ns_sig, 1))
-	check(game.driver.camera.is_position_in_frustum(ns_sig) and ns_ray.is_empty(), "far-side north-south overhead signal remains clearly unobstructed")
 	for i in range(45):
 		game.simulate(DT, false, false, true, 0.0, 0.0)
 		await physics_frame
@@ -900,8 +907,8 @@ func check_stage3() -> void:
 	var seen_green := false
 	var walker_crossed := false
 	var wait_start := game.elapsed
-	while game.elapsed - wait_start < 22.0 and not (seen_through and seen_green and walker_crossed):
-		game.simulate(DT, false, false, true, 0.0, -1.0)
+	while game.state == Game.State.DRIVING and game.elapsed - wait_start < 22.0 and not (seen_through and seen_green and walker_crossed):
+		game.simulate(DT, false, false, true, 0.0, 0.0)
 		if game.s3_phase() == &"through":
 			seen_through = true
 		elif game.s3_phase() == &"ped_green" and seen_through:
@@ -911,14 +918,16 @@ func check_stage3() -> void:
 		await physics_frame
 	check(seen_through and seen_green and walker_crossed, "stage 3 advances cleanly left -> through -> ped_green with pedestrians crossing")
 	# 3. Wait for a fresh ped_green with no clearing vehicle, merge smoothly, and drive straight to goal
-	while game.state == Game.State.DRIVING and (game.s3_phase() != &"ped_green" or game.s3_phase_remaining() < 3.5 or game.s3_has_clearing_car(game.driver.position.x)):
-		game.simulate(DT, false, false, true, 0.0, -1.0)
+	while game.state == Game.State.DRIVING and game.elapsed < 60 and (game.s3_phase() != &"ped_green" or game.s3_phase_remaining() < 3.5 or game.s3_has_clearing_car(game.driver.position.x)):
+		game.simulate(DT, false, false, true, 0.0, 0.0)
 		await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 60.0:
 		var spd := 5.8 if game.driver.position.x < 24.0 else 9.5
 		step_s3_along(path, spd)
 		await physics_frame
 	check(game.state == Game.State.CLEAR and game.s3_safe_committed and game.driver.position.x > 58.0, "merging on main-road crosswalk green and driving straight clears stage 3")
+	check(not game.recorder.used_signal and not game.recorder.checked_left and not game.recorder.checked_right
+		and game.report.get("safe_merge", false) and not game.report.has("move_failure"), "safe ramp run needs no blinker or forced side inputs")
 	game.primary()
 	check(game.state == Game.State.DRIVING and game.stage == 3, "clearing stage 3 advances to stage 4 via primary action")
 	# 4. Unsafe merges during left-turn, west-east through, and late blink all trigger third-person crashes with matching reasons
@@ -926,18 +935,25 @@ func check_stage3() -> void:
 		game.begin(2)
 		game.change_view(0)
 		await physics_frame
+		if target_phase == &"through": game.driver.signal_turn(1)
 		await drive_s3_to_yield(path)
-		if target_phase == &"left":
-			game.s3_cycle_time = 2.5
-		elif target_phase == &"through":
-			game.s3_cycle_time = Game.S3_LEFT_DUR + 1.8
-		else:
-			game.s3_cycle_time = Game.S3_CYCLE_DUR - 2.3
-		game.update_s3_signal_visuals()
-		while game.state == Game.State.DRIVING and game.elapsed < 30.0:
+		# Wait at the line so the signal and traffic advance together.
+		var release_at := 2.5
+		if target_phase == &"through":
+			await check_s3_left_view()
+			release_at = Game.S3_LEFT_DUR + 1.8
+		elif target_phase == &"late_blink":
+			release_at = Game.S3_CYCLE_DUR - 2.3
+		var deadline := game.elapsed + Game.S3_CYCLE_DUR + DT
+		while game.state == Game.State.DRIVING and game.elapsed < deadline and absf(game.s3_cycle_time - release_at) > DT:
+			game.simulate(DT, false, false, true, 0.0, 0.0)
+			await physics_frame
+		while game.state == Game.State.DRIVING and game.elapsed < deadline + 10.0:
 			step_s3_along(path, 6.2)
 			await physics_frame
-		check(game.state == Game.State.CRASHED and game.s3_hazard_reason == target_phase and game.driver.active_view == 1, "stage 3 entering on '%s' crashes in third-person (got '%s')" % [target_phase, game.s3_hazard_reason])
+		check(game.state == Game.State.CRASHED and game.s3_hazard_reason == target_phase and game.driver.active_view == 1
+			and not game.report.get("safe_merge", true) and not game.report.has("move_failure"),
+			"stage 3 entering on '%s' crashes in third-person (got '%s')" % [target_phase, game.s3_hazard_reason])
 	# 5. Retry resets stage 3 state cleanly
 	game.primary()
 	check(game.state == Game.State.DRIVING and is_zero_approx(game.elapsed) and not game.s3_entered_ramp and not game.s3_safe_committed and not game.s3_hazard_triggered and not game.used_right_lane and game.driver.position.y < -2.5, "retry resets stage 3 signals, hazards, elevation, and checkpoint")
@@ -956,7 +972,6 @@ func check_stage3() -> void:
 	# 8. Swinging across the yellow centerline past the merge still collides with an oncoming car
 	game.begin(2)
 	await physics_frame
-	await prepare_right_under_brake()
 	game.used_right_lane = true
 	game.s3_safe_committed = true
 	game.driver.position = Vector3(30.0, 0.0, game.street.cross_z + 0.65)

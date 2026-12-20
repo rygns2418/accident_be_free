@@ -2,7 +2,7 @@ extends "res://tests/controls.gd"
 
 # Exercise real roads and moving hazards. Only the inputs vary between the
 # successful drive and the missing-indicator or missing-glance attempts.
-enum Omit { NONE, LANE_SIGNAL, TURN_SIGNAL, TURN_LEFT_CHECK, TURN_RIGHT_CHECK }
+enum Omit { NONE, LANE_SIGNAL, TURN_SIGNAL, TURN_LEFT_CHECK, TURN_RIGHT_CHECK, ALL_RAMP_INPUTS }
 
 func turn_path() -> Curve3D:
 	var path:=Curve3D.new()
@@ -61,7 +61,7 @@ func drive(stage: int,omit: Omit) -> void:
 				for i in 255:
 					g.simulate(DT,false,false,true,0,0)
 					await physics_frame
-		if omit!=Omit.TURN_SIGNAL: press_key(KEY_X)
+		if omit not in [Omit.TURN_SIGNAL,Omit.ALL_RAMP_INPUTS]: press_key(KEY_X)
 	var path:=turn_path()
 	var scan_at:=g.elapsed if stage==0 else -1.0
 	var ramp_waiting:=true
@@ -94,14 +94,26 @@ func drive(stage: int,omit: Omit) -> void:
 					brake=ramp_waiting
 					look=-1
 				if not ramp_waiting: speed=5.8 if p.x<24 else 9.5
+		if omit==Omit.ALL_RAMP_INPUTS: look=0
 		if omit==Omit.TURN_RIGHT_CHECK and look==1: look=0
 		if omit==Omit.TURN_LEFT_CHECK and look==-1: look=0
 		g.simulate(DT,not brake and g.driver.speed<speed,false,brake,steering(path),look)
 		await physics_frame
 	var label:="%02d %s at %.2f s %s (%s)"%[stage+1,Omit.keys()[omit],g.elapsed,g.driver.position,g.report.get("title","unfinished")]
-	if omit==Omit.NONE:
+	if stage==2:
+		check(g.state==Game.State.CLEAR and g.inside_goal() and g.turned and g.report.get("safe_merge",false)
+			and g.short_rules.turn_side==0 and not g.report.has("move_failure"),"yield and merge "+label)
+		if omit==Omit.ALL_RAMP_INPUTS:
+			check(not g.recorder.checked_left and not g.recorder.checked_right and not g.recorder.used_signal,
+				"03 the full drive uses only steering and pedals")
+			var score: int=g.report.get("points",-1)
+			g.recorder.checked_left=true
+			g.recorder.checked_right=true
+			g.recorder.used_signal=true
+			check(score==g.recorder.grade(stage) and not g.report.get("detail","").contains("왼쪽 확인"),
+				"03 no hidden score penalty or missed-check advice for following the lane")
+	elif omit==Omit.NONE:
 		check(g.state==Game.State.CLEAR and g.inside_goal() and g.turned and g.short_rules.turn_side==1,"drive to the goal "+label)
-		if stage==2: check(g.s3_safe_committed,"03 waits for traffic at the top of the ramp")
 	else:
 		var reason:="방향지시등"
 		var key:="X"
@@ -126,6 +138,7 @@ func run() -> void:
 	g.set_physics_process(false)
 	for stage in 3:
 		if stage==1: await drive(stage,Omit.LANE_SIGNAL)
+		if stage==2: await drive(stage,Omit.ALL_RAMP_INPUTS)
 		await drive(stage,Omit.TURN_SIGNAL)
 		await drive(stage,Omit.TURN_LEFT_CHECK)
 		await drive(stage,Omit.TURN_RIGHT_CHECK)

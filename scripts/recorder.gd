@@ -2,7 +2,6 @@ extends RefCounted
 
 # Rewind uses snapshots instead of running physics backwards. State belonging to the
 # current scene is retained for eight seconds and dropped on every scene change.
-const Shorts = preload("res://scripts/short_stages.gd")
 const SECONDS := 8.0
 const HZ := 20.0
 const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","signal_turn_time","signal_center_time","auto_cancelled_side","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit","ev","hybrid_power","soc","engine_hold","shift_wait"]
@@ -27,10 +26,12 @@ var min_gap := INF
 var brake_at := -1.0
 var danger_at := -1.0
 var used_signal := false
+var has_turn := false
 var can_resume := false
 const METRICS := ["checked_left","checked_right","front_return","pass_checked","max_speed","discomfort","close_time","min_gap","brake_at","danger_at","used_signal"]
 
 func bind(g) -> void:
+	has_turn=g.street.turn_entry!=null
 	actors.append(g.driver)
 	for car in g.traffic: actors.append(car)
 	if g.crossing: actors.append(g.crossing.walker)
@@ -83,11 +84,11 @@ func measure(g,dt: float) -> void:
 
 func grade(stage: int) -> int:
 	var penalty := mini(18,roundi(discomfort*5.0))+mini(22,roundi(close_time*7.0))
-	if stage in [0,2] and not checked_left: penalty+=14
+	if stage==0 and not checked_left: penalty+=14
 	if stage in [0,1] and not checked_right: penalty+=10
 	if stage==1 and front_return<0: penalty+=14
 	if stage==1 and not pass_checked: penalty+=6
-	if (stage<3 or stage==Shorts.CROSSING) and not used_signal: penalty+=8
+	if has_turn and not used_signal: penalty+=8
 	if stage==4 and max_speed*3.6>30.5: penalty+=12
 	return maxi(0,100-penalty)
 

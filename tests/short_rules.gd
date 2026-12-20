@@ -105,7 +105,8 @@ func check_hud() -> void:
 		and g.hud.glance_labels[1].text.contains("깜빡이"),"lane change consumes the check and preserves an active indicator")
 
 func check_right_prompts() -> void:
-	await start(2)
+	await start(0)
+	g.crossing_car.position.x=Game.ALLEY_CLEAR_X+1
 	press_key(KEY_X)
 	hold(1)
 	check(g.hud.hint_label.text.contains("Q") and g.hud.hint_label.text.contains("E"),
@@ -120,6 +121,26 @@ func check_right_prompts() -> void:
 	check(g.short_rules.side_checked(-1) and not g.short_rules.side_checked(1) and g.hud.hint_label.text.contains("E"),
 		"the earlier right check expires independently of the later left check")
 
+func check_road_geometry() -> void:
+	await start(2)
+	check(not g.street.turn_entry and g.street.lane_dividers.is_empty() and g.street.merge_path!=null,
+		"03 a continuous uphill lane ends at a yield, with no divider or junction turn")
+	check(not g.driver.panel.is_turn and g.driver.panel.nav_hint=="양보선까지" and g.driver.panel.km>35,
+		"03 the instrument cue measures along the rising lane to the yield line")
+	press_key(KEY_X)
+	hold(30,1)
+	check(g.hud.glance_labels.is_empty() and not g.hud.hint_label.text.contains("깜빡이")
+		and not g.hud.hint_label.text.contains("Q"),"03 optional controls do not start a turn prompt or expiry timer")
+	# Direction comes from each physical divider, even when the whole
+	# road is rotated. Its projection beyond either end is not a line.
+	var line:=Game.Street.RoadSpan.new(Vector2(2,2),Vector2(6,-2))
+	var a:=Vector3(3,0,-1)
+	var b:=Vector3(5,0,1)
+	check(line.crossing_side(a,b)==1 and line.crossing_side(b,a)==-1,
+		"diagonal divider crossings use the direction of travel")
+	check(line.crossing_side(a+line.forward*8,b+line.forward*8)==0 and line.crossing_side(a,a+line.forward)==0,
+		"following a lane and passing a divider tip are not lane changes")
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
@@ -130,6 +151,7 @@ func run() -> void:
 	await check_turns()
 	await check_hud()
 	await check_right_prompts()
+	await check_road_geometry()
 	g.sound.shutdown()
 	g.free()
 	quit(1 if failed else 0)

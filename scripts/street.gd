@@ -7,6 +7,9 @@ const AMBER := Color("#f3ba59")
 const WALK := Color("#aaa69c")
 const GOAL := Color("#62dbad")
 const ALLEY_HALF := 2.60
+const ALLEY_CHECK_Z := 10.6
+const CROSS_ROAD_HALF := 5.2
+const S2_DIVIDER_X := 2.13
 const BAY_DEPTH := 2.25
 const BAY_END_X := 16.0
 const S2_START_Z := 112.0
@@ -21,6 +24,9 @@ const S3_RAMP_BOTTOM_Z := 27.0
 const S3_RAMP_TOP_Z := -6.2
 const S3_DROP := 2.65
 const S3_SLIP_HALF := 2.65
+const S3_YIELD_MARK := Vector2(13.3, 0.6)
+const S3_YIELD_YAW := deg_to_rad(-23.0)
+const S3_YIELD_OFFSET := 2.0
 const S3_CROSSWALK_X := 9.0
 const S3_PED_POST_X := 11.2
 const S3_LEFT_LANE_X := -1.2
@@ -48,6 +54,38 @@ const S5_CROSS_Z := 34.0
 const SHOP_NAMES := ["서림 서점", "필름상회", "미소 세탁", "모퉁이 커피", "한빛 전파사", "소담 식료품"]
 const FACADES := ["#e3c7a4", "#c98c74", "#a9b9b4", "#e2d9bd", "#a4b3c1", "#e2b9a4"]
 const AWNINGS := ["#376166", "#ad5d40", "#4f7475", "#546886", "#b37545", "#50796d"]
+
+# A divider or a junction approach is oriented in the direction of
+# travel. Curbs, edge stripes and yield lines do not separate two lanes.
+class RoadSpan:
+	var start: Vector3
+	var forward: Vector3
+	var right: Vector3
+	var length: float
+
+	func _init(a: Vector2,b: Vector2) -> void:
+		start=Vector3(a.x,0,a.y)
+		var end:=Vector3(b.x,0,b.y)
+		forward=start.direction_to(end)
+		right=forward.cross(Vector3.UP)
+		length=start.distance_to(end)
+
+	func contains(p: Vector3) -> bool:
+		var along:=(p-start).dot(forward)
+		return along>=0 and along<=length
+
+	func crossing_side(previous: Vector3,p: Vector3) -> int:
+		var before:=(previous-start).dot(right)
+		var after:=(p-start).dot(right)
+		if before==0 or before*after>0: return 0
+		var hit:=previous.lerp(p,before/(before-after))
+		if not contains(hit): return 0
+		return 1 if after>before else -1
+
+var turn_entry: RoadSpan
+var lane_dividers: Array[RoadSpan]=[]
+var merge_path: Curve2D
+var yield_distance: float
 
 var goal: Vector3
 var start: Vector3
@@ -109,8 +147,9 @@ func build(stage: int) -> void:
 	add_child(sun)
 	Art.box(self, Vector3(0, -0.41, 0 if stage == 0 else 50), Vector3(310, 0.64, 230 if stage == 0 else 380), Color("#a6aa91"))
 	var half := ALLEY_HALF if stage == 0 else 6.65
-	road(Vector3(0, -0.051, cross_z), Vector3(184, 0.10, 10.4))
+	road(Vector3(0, -0.051, cross_z), Vector3(184, 0.10, CROSS_ROAD_HALF*2))
 	if stage == 0:
+		turn_entry=RoadSpan.new(Vector2(0,ALLEY_CHECK_Z),Vector2(0,cross_z-CROSS_ROAD_HALF))
 		road(Vector3(0, -0.055, (5.2 + 62) / 2), Vector3(half * 2, 0.10, 56.8))
 		for side: float in [-1.0, 1.0]:
 			stripe(Vector3(side*(ALLEY_HALF-0.25), 0, 33.7), Vector3(0.10, 0.025, 55.7), AMBER)
@@ -128,12 +167,15 @@ func build(stage: int) -> void:
 		sidewalk(Vector3(0, 0, 63), Vector3(half * 2, 0.24, 2))
 	else:
 		road(Vector3(0, -0.055, 50), Vector3(half * 2, 0.10, 246))
-		for x: float in [-2.13, 2.13]:
+		turn_entry=RoadSpan.new(Vector2(0,cross_z+12),Vector2(0,cross_z-12))
+		var solid_end := cross_z + 6.8
+		for x: float in [-S2_DIVIDER_X,S2_DIVIDER_X]:
+			lane_dividers.append(RoadSpan.new(Vector2(x,S2_ROAD_END),Vector2(x,solid_end)))
+			lane_dividers.append(RoadSpan.new(Vector2(x,cross_z-6.8),Vector2(x,-74)))
 			for z in range(-69, 171, 7):
 				if abs(z-cross_z) > 7 and not (x > 0.0 and z >= cross_z + 7 and z <= S2_MERGE_DEADLINE_Z):
 					stripe(Vector3(x, 0, z), Vector3(0.13, 0.025, 3.4), PAINT)
-		var solid_end := cross_z + 6.8
-		stripe(Vector3(2.13, 0, (S2_MERGE_DEADLINE_Z + solid_end) * 0.5), Vector3(0.22, 0.026, S2_MERGE_DEADLINE_Z - solid_end), PAINT)
+		stripe(Vector3(S2_DIVIDER_X, 0, (S2_MERGE_DEADLINE_Z + solid_end) * 0.5), Vector3(0.22, 0.026, S2_MERGE_DEADLINE_Z - solid_end), PAINT)
 		for x: float in [-1.0, 1.0]:
 			sidewalk(Vector3(x * (half+1.25), 0, -48.1), Vector3(2.5, 0.24, 49.8))
 			sidewalk(Vector3(x * (half + (92-half)/2), 0, cross_z-6.55), Vector3(92-half, 0.24, 2.7))
@@ -456,6 +498,13 @@ func build_stage3() -> void:
 		stripe(Vector3(float(x), 0.0, cross_z), Vector3(4.7, 0.025, 0.14), AMBER)
 	# Curved uphill right-turn slip lane built directly from the shared curve
 	var curve := s3_slip_curve()
+	# Keep the painted curve unchanged. Navigation also needs the straight
+	# approach and the shared lane after the merge.
+	merge_path=curve.duplicate()
+	merge_path.add_point(Vector2(start.x,start.z),Vector2.ZERO,Vector2.ZERO,0)
+	merge_path.add_point(Vector2(goal.x,goal.z))
+	var yield_line:=S3_YIELD_MARK+Vector2.UP.rotated(-S3_YIELD_YAW)*S3_YIELD_OFFSET
+	yield_distance=merge_path.get_closest_offset(yield_line)
 	var total_len := curve.get_baked_length()
 	var segs := 32
 	for i in range(segs):
@@ -543,7 +592,7 @@ func build_stage3() -> void:
 	for shrub: Vector2 in [Vector2(6.9, -3.5), Vector2(8.7, -0.8), Vector2(7.7, 2.8), Vector2(8.6, 6.2)]:
 		Art.box(self, Vector3(shrub.x, s3_island_top(shrub.y) + 0.03, shrub.y), Vector3(1.45, 0.22, 1.35), Color("#678264"))
 	# Subtle chevron markings guiding into the slip lane and yield triangle before the merge
-	draw_s3_yield_mark(Vector2(13.3, 0.6), deg_to_rad(-23.0))
+	draw_s3_yield_mark(S3_YIELD_MARK, S3_YIELD_YAW)
 	arrow(Vector3(S3_APPROACH_X, -S3_DROP, 37.5), -0.34)
 	arrow(Vector3(S3_APPROACH_X, -S3_DROP, 31.0), -0.52)
 	# Straight lane closure beyond the branch so players enter the dedicated right-turn slip lane
@@ -622,7 +671,7 @@ func draw_s3_yield_mark(center: Vector2, yaw: float) -> void:
 	add_child(mark)
 	# Dashed yield line right across the upper lip of the slip lane
 	for ox: float in [-1.7, -0.85, 0.0, 0.85, 1.7]:
-		Art.box(mark, Vector3(ox, 0.0, -2.0), Vector3(0.55, 0.022, 0.32), PAINT)
+		Art.box(mark, Vector3(ox, 0.0, -S3_YIELD_OFFSET), Vector3(0.55, 0.022, 0.32), PAINT)
 	# Inverted yield triangle
 	Art.box(mark, Vector3(0.0, 0.0, 0.0), Vector3(1.9, 0.022, 0.14), PAINT)
 	for side: float in [-1.0, 1.0]:
@@ -765,8 +814,10 @@ func build_stage4() -> void:
 		for band_z: float in pole_zs:
 			stripe(Vector3(side * (S4_ROAD_HALF - 0.22), 0.0, band_z), Vector3(0.11, 0.025, 18.0), Color("#b4b6ad"))
 		var dz := -28.0
+		var divider_x:=side*S4_DIVIDER_X
+		lane_dividers.append(RoadSpan.new(Vector2(divider_x,158),Vector2(divider_x,dz-1.65)))
 		while dz <= 158.0:
-			stripe(Vector3(side * S4_DIVIDER_X, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
+			stripe(Vector3(divider_x, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
 			dz += 7.2
 	for az: float in [118.0, 84.0, 44.0, 6.0, -24.0]:
 		arrow(Vector3(S4_LANE_X, 0.0, az), 0.0)
@@ -1071,7 +1122,9 @@ func build_stage5() -> void:
 		pave(pad,zone_red,0)
 	# Yellow dashed center line and crisp edge stripes
 	var cz := -36.0
-	while cz <= 146.0:
+	var end_z := 146.0
+	lane_dividers.append(RoadSpan.new(Vector2(0,end_z),Vector2(0,cz)))
+	while cz <= end_z:
 		var in_cw := absf(cz - S5_DECOR_CW_Z) < 2.6 or absf(cz - S5_CROSS_Z) < 2.9 or absf(cz - S5_GOAL_Z) < 5.6
 		if not in_cw:
 			stripe(Vector3(0.0, 0.0, cz), Vector3(0.14, 0.025, 3.2), Color("#ebb840"))

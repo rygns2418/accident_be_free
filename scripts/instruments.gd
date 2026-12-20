@@ -3,6 +3,7 @@ extends Control
 const F = preload("res://fonts/Pretendard-Regular.woff2")
 const B = preload("res://fonts/Pretendard-Bold.woff2")
 const Shorts = preload("res://scripts/short_stages.gd")
+const Street = preload("res://scripts/street.gd")
 const Crossing = preload("res://scripts/crossing_street.gd")
 const City = preload("res://scripts/dongtan_route.gd")
 const PANEL := Vector2i(704,144)
@@ -30,6 +31,8 @@ var hazards := false
 var lit := false
 var blink_side := 0
 var is_turn := false
+var merge_path: Curve2D
+var approaching_merge := false
 var nav_hint := ""
 var prev := []
 var display := SubViewport.new()
@@ -54,24 +57,29 @@ func set_glance_prompt(pending: bool,distance_to_zone: float) -> void:
 	waiting_for_glance=pending
 	check_in=ceili(maxf(0,distance_to_zone)) if pending else 0
 
-func read(car,section: int,remaining: float,turned: bool,right_lane: bool,cross_z: float) -> void:
+func read(car,section: int,remaining: float,turned: bool,right_lane: bool,street: Street=null) -> void:
 	stage=section
 	car_pos=car.position
 	facing=-car.basis.z
 	lane_change=stage==1 and not right_lane
-	is_turn=stage in [0,1,2,Shorts.CROSSING] and not turned
+	is_turn=street!=null and street.turn_entry!=null and not turned
+	merge_path=street.merge_path if street else null
+	approaching_merge=merge_path!=null and not turned
 	nav_hint="목적지까지"
 	var meters:=remaining
-	if is_turn:
+	if approaching_merge:
+		nav_hint="양보선까지"
+		meters=maxf(0,street.yield_distance-merge_path.get_closest_offset(Vector2(car_pos.x,car_pos.z))-car.HALF_LENGTH)
+		if roundi(meters)<=3: nav_hint="본선 차량 주의"
+	elif is_turn:
 		nav_hint="교차로까지"
-		meters=maxf(0.0,car.position.z-cross_z-4.9)
+		meters=maxf(0.0,car.position.z-street.cross_z-4.9)
 		if stage==0:
 			nav_hint="정지선까지"
 			meters=maxf(0.0,car.position.z-8.26)
 		elif stage==1 and not right_lane:
 			nav_hint="3차로 진입"
 			meters=maxf(0.0,car.position.z-22)
-		elif stage==2: nav_hint="우측 분기"
 		elif stage==Shorts.CROSSING:
 			meters=maxf(0.0,car.position.z-Crossing.SOUTH-car.HALF_LENGTH)
 		if meters<=.2: nav_hint="주변 확인"
@@ -91,7 +99,7 @@ func read(car,section: int,remaining: float,turned: bool,right_lane: bool,cross_
 		return
 	# Quantize sub-pixel map changes. Static dials cost nothing when stopped.
 	var current:=[stage,is_turn,nav_hint,km,speed,gear,ev,power,soc,braking,hazards,lit,blink_side]
-	if route:
+	if route or merge_path:
 		current.append(car_pos.snapped(Vector3(.14,.14,.14)))
 		current.append(snappedf(car.rotation.y,.003))
 		current.append(snappedf(progress,.15))
@@ -282,6 +290,16 @@ func draw_navigation() -> void:
 		symbol=cue[2]
 		direction="정차" if parking else cue[1]
 		name_hint=route.end_label if parking else cue[0]
+	elif merge_path:
+		var axis:=facing.cross(Vector3.UP)
+		var along:=merge_path.get_closest_offset(Vector2(car_pos.x,car_pos.z))
+		for i in range(-22,74):
+			var sample:=merge_path.sample_baked(clampf(along+i,0,merge_path.get_baked_length()))
+			var p:=map_point(Vector3(sample.x,0,sample.y),axis)
+			if NAV_BOUNDS.has_point(p) and (points.is_empty() or points[-1]!=p): points.append(p)
+		if approaching_merge:
+			direction="본선 합류"
+			symbol="↗"
 	else:
 		for x in [415,474,533]:
 			draw_line(Vector2(x,0),Vector2(x,144),Color("#324157"),7)
@@ -308,4 +326,7 @@ func draw_navigation() -> void:
 	else: txt(symbol,630,37,34,MINT,true)
 	txt(direction,630,63,17 if direction.length()>5 else 21,ICE,true)
 	txt(name_hint,630,86,14 if name_hint.length()>7 else 16,MUTED)
-	txt("지금" if km<=3 and (route or is_turn) else str(km)+" m",630,116,23,MINT,true)
+	var distance_text:=str(km)+" m"
+	if approaching_merge and km<=3: distance_text="서행"
+	elif km<=3 and (route or is_turn): distance_text="지금"
+	txt(distance_text,630,116,23,MINT,true)

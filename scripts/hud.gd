@@ -66,19 +66,19 @@ const TITLES := {
 const BRIEFS := {
 	0:"골목 끝에서 왼쪽 본선 차량을 살피고,\n우회전해 민트색 도착 구역에 진입하세요.",
 	1:"60 km/h로 출발합니다. 앞차와 거리를 벌리세요.\n우측(E)과 전방을 번갈아 보며 3차로로 옮기세요.",
-	2:"오르막 우회전 차로에서는 왼쪽이 잘 안 보입니다.\n주변 신호를 살피고 본선에 합류해 직진하세요.",
+	2:"오르막에서는 본선 차량이 가려집니다.\n주변 신호를 살피고 본선에 합류해 직진하세요.",
 	3:"야간에는 주차된 차 사이를 살피세요.\n급제동할 때는 F로 비상등을 켜 뒤차에 알리세요.",
 	4:"양쪽 갓길에 주차된 차가 많은 스쿨존입니다.\n앞을 살피며 민트색 도착 구역까지 직진하세요.",
 	Shorts.CROSSING:"오른쪽 끝 차로에서 40 km/h로 출발합니다.\n우회전한 뒤 민트색 도착 구역까지 주행하세요.",
 }
 const OBJECTIVES := {
-	0:"우회전해 도착 구역으로", 1:"앞차 안전거리 확보", 2:"전용 우회전차로로 진입",
+	0:"우회전해 도착 구역으로", 1:"앞차 안전거리 확보", 2:"오르막 차로 따라가기",
 	3:"직진해 도착 구역으로", 4:"직진해 도착 구역으로", Shorts.CROSSING:"교차로에서 우회전",
 }
 const HINTS := {
 	0:"X 우측 깜빡이 · 정지선 앞 Q 왼쪽 확인",
 	1:"40~50 km/h 유지 · 너무 느리면 뒤차 추돌",
-	2:"우측 분기 차로로 올라가 주변 신호 확인",
+	2:"굽은 차로를 따라 양보선까지 접근하세요",
 	3:"야간 시야 주의 · Space 급제동",
 	4:"초반 흐름 유지 · 주변 시야 주의",
 	Shorts.CROSSING:"오른쪽 끝 차로 유지 · X 우측 깜빡이",
@@ -619,7 +619,7 @@ func show_menu(stage: int, route: Route=null, practice:=false) -> void:
 		show_course_mode(practice)
 		return
 	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
-	label(root,"차로 변경·회전 전 깜빡이 필수   /   우회전 전 좌우 확인",Vector2(50,158),Vector2(420,30),16,MINT,true)
+	label(root,"차로 변경·교차로 회전 전 깜빡이   /   우회전 전 좌우 확인",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,194),Vector2(300,28),15,MUTED,true)
 	var count:=Shorts.IDS.size()
 	var number:=Shorts.IDS.find(stage)+1
@@ -728,7 +728,7 @@ func show_course_mode(practice: bool) -> void:
 	if practice:
 		mode_brief.text="차로 변경 전에는 방향지시등을 켜고 이동할 쪽을 보세요.\n좌회전   Z 깜빡이 · Q 확인      우회전   X 깜빡이 · Q와 E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
 
-func show_drive(stage: int,cluster: Instruments,show_intro:=true) -> void:
+func show_drive(stage: int,cluster: Instruments,street: Street,show_intro:=true) -> void:
 	clear()
 	guide_hint.text = "F1   전체 조작법"
 	dash=cluster
@@ -777,9 +777,18 @@ func show_drive(stage: int,cluster: Instruments,show_intro:=true) -> void:
 		help_panel.position=Vector2(428,24)
 		help_panel.size=Vector2(828,213)
 		plate(help_panel,Vector2(24,137),Vector2(780,1),Color("#304653"))
-		label(help_panel,"차로 변경과 회전 전에는 Z(왼쪽) 또는 X(오른쪽)로 깜빡이를 켜세요. 비상등은 인정되지 않습니다.",Vector2(24,144),Vector2(780,30),16,MINT,true)
-		label(help_panel,"좌회전은 Q로 왼쪽, 우회전은 Q와 E로 양쪽을 보세요. 확인은 각각 %d초간 유효하며 차로 변경 후 다시 확인하세요."%int(PracticeRules.CHECK_WINDOW),Vector2(24,174),Vector2(780,28),16)
-		make_glance_tags(root,Vector2(141,105),135)
+		var rule:="차로를 바꾸기 전에 Z(왼쪽) 또는 X(오른쪽)로 깜빡이를 켜세요."
+		var tip:="같은 차로를 따라갈 때는 조향만으로 회전을 판정하지 않습니다."
+		if street.turn_entry:
+			rule="차로 변경과 교차로 회전 전에는 Z(왼쪽) 또는 X(오른쪽)로 깜빡이를 켜세요. 비상등은 인정되지 않습니다."
+			tip="좌회전은 Q로 왼쪽, 우회전은 Q와 E로 양쪽을 보세요. 확인은 각각 %d초간 유효하며 차로 변경 후 다시 확인하세요."%int(PracticeRules.CHECK_WINDOW)
+		elif street.merge_path:
+			rule="오르막은 한 차로로 이어집니다. 이 구간에서는 깜빡이와 시선 조작을 채점하지 않습니다."
+			tip="양보선 앞에서 본선 차량과 주변 신호를 살피고, 지나가는 차가 있으면 먼저 보내세요."
+		label(help_panel,rule,Vector2(24,144),Vector2(780,30),16,MINT,true)
+		label(help_panel,tip,Vector2(24,174),Vector2(780,28),16)
+		if street.turn_entry or not street.lane_dividers.is_empty():
+			make_glance_tags(root,Vector2(141,105),135)
 	help_panel.hide()
 
 func update_drive(speed: float,view_name: String,objective: String,hint: String,remaining_meters: float,hazards_on:=false,hazard_lit:=false) -> void:
@@ -797,9 +806,9 @@ func update_drive(speed: float,view_name: String,objective: String,hint: String,
 		hazard_button.add_theme_stylebox_override("normal",style(Color("#bc541e") if hazards_on and hazard_lit else Color("#233542")))
 		hazard_bar.color=ACCENT if hazards_on else MUTED
 
-func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,cross_z: float) -> void:
+func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,street: Street=null) -> void:
 	if not dash: return
-	dash.read(car,stage,remaining,turned,right_lane,cross_z)
+	dash.read(car,stage,remaining,turned,right_lane,street)
 	var glancing: bool=absf(car.look_yaw)>.30
 	# Keep speed available when the steering spokes cross the centre display.
 	meter.visible=not dash.visible or glancing or car.free_pitch>.045 or absf(car.steering_wheel.rotation.z)>.61
@@ -824,7 +833,7 @@ func make_glance_tags(parent: Control,at: Vector2,width: float) -> void:
 		if parent==root: root.move_child(tag,help_panel.get_index())
 
 func update_glances(rules,car=null) -> void:
-	for i in 2:
+	for i in glance_labels.size():
 		var remaining: float=rules.left_check if i==0 else rules.right_check
 		var tag:=glance_labels[i]
 		var active: bool=car!=null and car.turn_signal==2*i-1
@@ -893,7 +902,7 @@ func update_course(car,route: Route,s: float,off_road: bool,view_name: String,ru
 	minimap.route=route
 	dash.route=route
 	dash.progress=s
-	instruments(car,minimap.stage,dist,false,true,0)
+	instruments(car,minimap.stage,dist,false,true)
 	update_minimap(car.position,-car.basis.z,-car.camera.global_basis.z,0,route.at(route.length),false,true,0)
 
 func toggle_map() -> void:
@@ -1024,6 +1033,8 @@ func report_card(data: Dictionary,rec) -> void:
 				rows[0]=["충돌 직전 속도","%.1f km/h"%data.impact_kmh]
 			var response: String="제동 기록 없음" if data.responses==0 else "평균 %.2f초"%data.reaction
 			rows[4]=["돌발 상황   /   첫 제동","%d회    /    %s"%[data.hazards,response]]
+	elif data.has("safe_merge"):
+		rows[4]=["본선 합류","안전하게 합류" if data.safe_merge else "합류 미완료"]
 	elif data.stage==Shorts.CROSSING:
 		rows[2]=["첫 제동 시 정지선까지 거리","%.1f m"%data.brake_distance if data.brake_distance>=0 else "제동 기록 없음"]
 		rows[3]=["정차 시 정지선까지 거리","%.1f m"%data.stop_margin if data.stop_margin>=0 else "정차 기록 없음"]

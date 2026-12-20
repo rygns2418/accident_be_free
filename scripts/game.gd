@@ -7,7 +7,7 @@ const BayCar = preload("res://scripts/bay_car.gd")
 const Hud = preload("res://scripts/hud.gd")
 const PALETTE := ["#e0b45d", "#78a6a5", "#e8e5d5", "#6387a7", "#b86c57", "#93a478"]
 const ALLEY_CLEAR_X := Street.ALLEY_HALF + Traffic.CAR_LENGTH/2.0
-const CHECK_ZONE_Z := 10.6
+const CHECK_ZONE_Z := Street.ALLEY_CHECK_Z
 const STOP_LINE_Z := 6.2
 const THROUGH_LANE_Z := 2.55
 const THROUGH_SPEED := 16.0
@@ -24,7 +24,7 @@ const S2_GRACE_TIME := 2.0
 const S2_CHECK_ZONE_MAX_Z := 88.0
 const S2_CHECK_ZONE_MIN_Z := 38.0
 const S2_RIGHT_LANE_X := 4.28
-const S2_DIVIDER_X := 2.13
+const S2_DIVIDER_X := Street.S2_DIVIDER_X
 const S2_RIGHT_SPEED := 21.0
 const S2_RIGHT_BLIND_SPEED := 24.0
 const S3_LEFT_DUR := 6.8
@@ -441,7 +441,7 @@ func begin(index: int,run_seed:=-1) -> void:
 	recorder.bind(self)
 	recorder.capture(self,true)
 	sound.activate(true)
-	hud.show_drive(stage,driver.panel)
+	hud.show_drive(stage,driver.panel,street)
 	update_hud()
 
 func primary() -> void:
@@ -1759,7 +1759,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 		record_result("목적지 도착", "주행 완료", next_text,true)
 		display_result()
 	elif inside_goal() and not used_right_lane:
-		hud.objective_label.text = "전용 우회전차로 경유" if stage == 2 else "우회전 전 3차로 경유"
+		hud.objective_label.text = "오르막 합류로 경유" if stage == 2 else "우회전 전 3차로 경유"
 		hud.hint_label.text = "우측 분기 차로를 거친 뒤 진입하세요" if stage == 2 else "오른쪽 끝 차로를 거친 뒤 진입하세요"
 
 func finish_missed_merge() -> void:
@@ -1851,6 +1851,8 @@ func short_remaining(after_turn: bool) -> float:
 	if inside_goal(): return 0
 	var goal:=street.goal
 	var pos:=driver.position
+	if street.merge_path:
+		return street.merge_path.get_baked_length()-street.merge_path.get_closest_offset(Vector2(pos.x,pos.z))
 	if stage in [3,4]: return maxf(0,pos.z-goal.z)
 	if after_turn: return pos.distance_to(goal)
 	return maxf(0,pos.z-goal.z)+maxf(0,goal.x-pos.x)
@@ -1891,12 +1893,10 @@ func update_hud() -> void:
 			hint = "주차 차량 사이 사각지대 주의"
 		elif elapsed > 1.6 and driver.speed < S5_MIN_EARLY_SPEED:
 			hint = "초반 주행 흐름 유지 · 25 km/h 안팎"
-	elif stage == 2:
-		if not short_rules.turn_side:
-			hint = right_turn_hint()
-		elif s3_entered_ramp:
-			objective = "양보선 앞에서 신호 판단"
-			hint = "Q로 왼쪽 주시 · 주변 신호로 안전 시점 확인"
+	elif street.merge_path:
+		if s3_entered_ramp:
+			objective = "양보선 앞에서 합류 시점 판단"
+			hint = "본선 차량과 주변 신호를 살피세요"
 	elif stage == 0:
 		if crossing_car.position.x >= ALLEY_CLEAR_X:
 			objective = "좌우 확인 후 우회전"
@@ -1941,7 +1941,7 @@ func update_hud() -> void:
 	hud.update_drive(driver.speed, Driver.CAMERA_NAMES[driver.active_view], objective, hint, remaining, driver.hazards_on, driver.hazard_lit)
 	hud.update_minimap(pos, -driver.basis.z, -driver.camera.global_basis.z, street.cross_z, goal_pos, street.signal_red, used_right_lane, elapsed)
 	hud.update_glances(short_rules,driver)
-	hud.instruments(driver,stage,remaining,turned,used_right_lane,street.cross_z)
+	hud.instruments(driver,stage,remaining,turned,used_right_lane,street)
 
 func advance_traffic(dt: float, check_driver: bool) -> bool:
 	if stage == 2 and advance_stage3_world(dt, check_driver):
@@ -2041,6 +2041,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		if success and course.violations>0:
 			report.detail="코스를 완주했습니다. 적색 신호에 정지선을 %d회 통과했습니다."%course.violations
 		return
+	if street.merge_path: report.safe_merge=turned and s3_safe_committed and not s3_hazard_triggered
 	if not short_rules.move_failure.is_empty(): report.move_failure=short_rules.move_failure
 	if crossing:
 		report.brake_distance=crossing.brake_distance
@@ -2051,7 +2052,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 			if not s2_saw_right: tips.append("오른쪽 거울에서 접근하는 차를 먼저 확인하세요.")
 			elif recorder.front_return<0: tips.append("거울을 본 직후 전방의 제동등을 확인하세요.")
 			elif not recorder.pass_checked: tips.append("전방을 살핀 뒤 차로를 옮기기 전 오른쪽을 한 번 더 확인하세요.")
-		if stage in [0,2] and not recorder.checked_left: tips.append("합류 전 왼쪽 확인을 연습해 보세요.")
+		if stage==0 and not recorder.checked_left: tips.append("합류 전 왼쪽 확인을 연습해 보세요.")
 		if stage==4 and recorder.max_speed*3.6>30.5: tips.append("스쿨존에서 최고 속도를 낮춰 보세요.")
 		if recorder.close_time>.1: tips.append("앞차와 간격을 더 확보하세요.")
 		if recorder.discomfort>.1: tips.append("감속을 조금 더 일찍 시작해 보세요.")
@@ -2091,10 +2092,10 @@ func step_replay(dt: float) -> void:
 		if course:
 			cluster.progress=course.display_distance
 			var instruction:=course.route.instruction(cluster.progress)
-			cluster.read(driver,stage,maxf(0,instruction[3]-cluster.progress),false,true,0)
+			cluster.read(driver,stage,maxf(0,instruction[3]-cluster.progress),false,true)
 		else:
 			cluster.set_glance_prompt(stage==1 and not frame.glanced and not frame.merged,driver.position.z-S2_CHECK_ZONE_MAX_Z)
-			cluster.read(driver,stage,short_remaining(frame.turned),frame.turned,frame.merged,street.cross_z)
+			cluster.read(driver,stage,short_remaining(frame.turned),frame.turned,frame.merged,street)
 	hud.update_replay(recorder,replay_view,driver)
 
 func seek_replay(fraction: float) -> void:
@@ -2137,6 +2138,6 @@ func rewind() -> void:
 	report.clear()
 	state=State.DRIVING
 	driver.set_view(preferred_view)
-	hud.show_drive(stage,driver.panel,false)
+	hud.show_drive(stage,driver.panel,street,false)
 	sound.activate(true)
 	update_hud()
