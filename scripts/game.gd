@@ -51,6 +51,8 @@ const S5_LEAD_TRIGGER_Z := 75.5
 const S5_STRAGGLER_START_X := 4.45
 const S5_STRAGGLER_CLEAR_X := 0.10
 const S5_STRAGGLER_STOP_X := -12.5
+const ShortRules = preload("res://scripts/short_rules.gd")
+var short_rules: ShortRules
 const Shorts = preload("res://scripts/short_stages.gd")
 const Crossing = preload("res://scripts/crossing.gd")
 var crossing: Crossing
@@ -328,6 +330,7 @@ func load_stage(index: int) -> void:
 		driver.accel_rate = S4_ACCEL_RATE
 	driver.set_headlights(stage == 3)
 	driver.set_hazards(false)
+	short_rules = null if course else ShortRules.new()
 	driver.short_drive = course == null
 	driver.long_approach = stage == 1
 	apply_settings()
@@ -1712,6 +1715,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 	if course:
 		course.tick(self,dt,old_position)
 		return
+	if short_rules.evaluate(self,old_position,dt): return
 	var north_z := driver.position.z - absf(driver.basis.z.z)*Driver.HALF_LENGTH - absf(driver.basis.x.z)*Driver.HALF_WIDTH
 	if stage == 0:
 		approach_accel = lerpf(approach_accel, (driver.speed - previous_speed)/dt, 1.0-exp(-8.0*dt))
@@ -1842,6 +1846,12 @@ func inside_goal() -> bool:
 		return absf(delta.x)+along_x <= 2.05 and absf(delta.z)+along_z <= 5.0
 	return absf(delta.x)+along_x <= 5.0 and absf(delta.z)+along_z <= 2.0
 
+func right_turn_hint() -> String:
+	if short_rules.turn_side==1: return "전방과 오른쪽을 살피며 차로 유지"
+	if driver.turn_signal!=1: return "X 우측 깜빡이 · 회전 전 E 오른쪽 확인"
+	if not short_rules.side_checked(1): return "회전 전 E로 오른쪽 확인" if stage!=1 else "차로 변경 후 E로 오른쪽 다시 확인"
+	return "전방을 다시 살피고 안전할 때 우회전"
+
 func update_hud() -> void:
 	if course:
 		hud.update_course(driver,course.route,course.distance,course.off_route>0,Driver.CAMERA_NAMES[driver.active_view],course.rules if course.practice_enabled else null)
@@ -1880,27 +1890,29 @@ func update_hud() -> void:
 		elif elapsed > 1.6 and driver.speed < S5_MIN_EARLY_SPEED:
 			hint = "초반 주행 흐름 유지 · 25 km/h 안팎"
 	elif stage == 2:
-		if s3_entered_ramp:
+		if not short_rules.turn_side:
+			hint = right_turn_hint()
+		elif s3_entered_ramp:
 			objective = "양보선 앞에서 신호 판단"
 			hint = "Q로 왼쪽 주시 · 주변 신호로 안전 시점 확인"
 	elif stage == 0:
 		if crossing_car.position.x >= ALLEY_CLEAR_X:
 			objective = "앞·오른쪽 확인 후 우회전"
-			hint = "우회전해 민트색 도착 구역으로 이동"
+			hint = right_turn_hint()
 	elif crossing:
 		if crossing.stopped and not crossing.cleared:
 			objective = "정지선 앞 대기"
 			hint = "Space 정차 유지 · 횡단보도 확인"
 		elif crossing.stopped:
-			hint = "교차로 양쪽을 살피고 우회전"
+			hint = right_turn_hint()
 		elif is_zero_approx(driver.speed) and pos.z<26:
 			hint = "정지선 가까이에서 다시 멈추세요"
 	elif used_right_lane:
 		objective = "3차로 따라 우회전"
-		hint = "노란 중앙선을 넘지 않게 우회전"
+		hint = right_turn_hint() if pos.z<11 or short_rules.turn_side else "3차로 유지 · 교차로 접근 시 우측 재확인"
 	elif s2_right_passed:
 		objective = "지금 오른쪽 3차로로 회피 →"
-		hint = "앞차 추돌 전 빠르게 3차로 진입"
+		hint = "앞차와 오른쪽 차를 살피며 3차로 진입" if driver.turn_signal==1 else "X 우측 깜빡이 · 3차로 진입"
 	elif s2_lead_braked:
 		objective = "앞차 급정거 · 파란 차 통과 대기"
 		hint = "파란 차 지나면 바로 오른쪽으로 회피"
@@ -1926,6 +1938,7 @@ func update_hud() -> void:
 		hint="Space 급제동  ·  F 비상등"
 	hud.update_drive(driver.speed, Driver.CAMERA_NAMES[driver.active_view], objective, hint, remaining, driver.hazards_on, driver.hazard_lit)
 	hud.update_minimap(pos, -driver.basis.z, -driver.camera.global_basis.z, street.cross_z, goal_pos, street.signal_red, used_right_lane, elapsed)
+	hud.update_glances(short_rules,driver)
 	hud.instruments(driver,stage,remaining,turned,used_right_lane,street.cross_z)
 
 func advance_traffic(dt: float, check_driver: bool) -> bool:
@@ -2026,6 +2039,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		if success and course.violations>0:
 			report.detail="코스를 완주했습니다. 적색 신호에 정지선을 %d회 통과했습니다."%course.violations
 		return
+	if not short_rules.move_failure.is_empty(): report.move_failure=short_rules.move_failure
 	if crossing:
 		report.brake_distance=crossing.brake_distance
 		report.stop_margin=crossing.stop_margin
@@ -2035,9 +2049,7 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 			if not s2_saw_right: tips.append("오른쪽 거울에서 접근하는 차를 먼저 확인하세요.")
 			elif recorder.front_return<0: tips.append("거울을 본 직후 전방의 제동등을 확인하세요.")
 			elif not recorder.pass_checked: tips.append("전방을 살핀 뒤 차로를 옮기기 전 오른쪽을 한 번 더 확인하세요.")
-		if (stage<3 or crossing) and not recorder.used_signal: tips.append("우회전 전 X로 방향지시등을 켜 보세요.")
 		if stage in [0,2] and not recorder.checked_left: tips.append("합류 전 왼쪽 확인을 연습해 보세요.")
-		if stage==0 and not recorder.checked_right: tips.append("오른쪽 시야도 확인하세요.")
 		if stage==4 and recorder.max_speed*3.6>30.5: tips.append("스쿨존에서 최고 속도를 낮춰 보세요.")
 		if recorder.close_time>.1: tips.append("앞차와 간격을 더 확보하세요.")
 		if recorder.discomfort>.1: tips.append("감속을 조금 더 일찍 시작해 보세요.")

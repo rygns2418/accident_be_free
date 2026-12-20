@@ -76,12 +76,12 @@ const OBJECTIVES := {
 	3:"직진해 도착 구역으로", 4:"직진해 도착 구역으로", Shorts.CROSSING:"교차로에서 우회전",
 }
 const HINTS := {
-	0:"정지선 앞에서 Q 왼쪽 확인 · 양보",
+	0:"X 우측 깜빡이 · 정지선 앞 Q 왼쪽 확인",
 	1:"40~50 km/h 유지 · 너무 느리면 뒤차 추돌",
 	2:"우측 분기 차로로 올라가 주변 신호 확인",
 	3:"야간 시야 주의 · Space 급제동",
 	4:"초반 흐름 유지 · 주변 시야 주의",
-	Shorts.CROSSING:"오른쪽 끝 차로 유지 · X 우측 방향지시등",
+	Shorts.CROSSING:"오른쪽 끝 차로 유지 · X 우측 깜빡이",
 }
 const AREA := {
 	0:"주간     /     이면도로", 1:"주간     /     도심 간선도로", 2:"주간     /     경사 교차로",
@@ -619,7 +619,7 @@ func show_menu(stage: int, route: Route=null, practice:=false) -> void:
 		show_course_mode(practice)
 		return
 	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
-	label(root,"위험 상황 대처 연습",Vector2(50,158),Vector2(420,30),16,MINT,true)
+	label(root,"차로 변경·회전 전 깜빡이 필수   /   회전 전 옆 확인",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,194),Vector2(300,28),15,MUTED,true)
 	var count:=Shorts.IDS.size()
 	var number:=Shorts.IDS.find(stage)+1
@@ -768,14 +768,21 @@ func show_drive(stage: int,show_intro:=true) -> void:
 	if show_intro and stage in Shorts.IDS:
 		start_banner=plate(root,Vector2(141,100),Vector2(316,48),Color("#101e29de"))
 		plate(start_banner,Vector2.ZERO,Vector2(3,48),ACCENT)
-		var intro: String="E  우측 거울    ·    놓으면 전방 복귀" if stage==1 else "%02d   %s      ·      F1  조작법"%[Shorts.IDS.find(stage)+1,TITLES[stage]]
+		var intro: String="X  우측 깜빡이    ·    E  우측 거울" if stage==1 else "%02d   %s      ·      F1  조작법"%[Shorts.IDS.find(stage)+1,TITLES[stage]]
 		label(start_banner,intro,Vector2(15,0),Vector2(296,48),16,WHITE,true)
 		var tw:=start_banner.create_tween()
 		tw.tween_interval(2.3)
 		tw.tween_property(start_banner,"modulate:a",0.0,.52)
 		tw.tween_callback(start_banner.hide)
 	help_panel=plate(root,Vector2(210,32),Vector2(860,135),PANEL)
-	label(help_panel,CONTROLS,Vector2(24,11),Vector2(816,113),17,WHITE,true)
+	label(help_panel,CONTROLS,Vector2(24,11),Vector2(808,113),17,WHITE,true)
+	if stage in Shorts.IDS:
+		help_panel.position=Vector2(428,24)
+		help_panel.size=Vector2(828,213)
+		plate(help_panel,Vector2(24,137),Vector2(780,1),Color("#304653"))
+		label(help_panel,"차로 변경과 회전 전에는 Z(왼쪽) 또는 X(오른쪽)로 깜빡이를 켜세요. 비상등은 인정되지 않습니다.",Vector2(24,144),Vector2(780,30),16,MINT,true)
+		label(help_panel,"회전 전에는 Q(왼쪽) 또는 E(오른쪽)로 옆을 보세요. 확인은 %d초간 유효하며 차로 변경 후에는 다시 봐야 합니다."%int(PracticeRules.CHECK_WINDOW),Vector2(24,174),Vector2(780,28),16)
+		make_glance_tags(root,Vector2(141,105),135)
 	help_panel.hide()
 
 func update_drive(speed: float,view_name: String,objective: String,hint: String,remaining_meters: float,hazards_on:=false,hazard_lit:=false) -> void:
@@ -806,6 +813,31 @@ func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,c
 		hazard_bar.color=MINT if car.hazard_lit else MUTED
 		hazard_button.add_theme_stylebox_override("normal",style(Color("#226555") if car.hazard_lit else Color("#233542")))
 
+func make_glance_tags(parent: Control,at: Vector2,width: float) -> void:
+	for i in 2:
+		var tag:=label(parent,["좌측 확인","우측 확인"][i],at+Vector2(i*(width+6),0),Vector2(width,34),15,WHITE,true)
+		tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		tag.add_theme_stylebox_override("normal",style(Color("#0b1823ef")))
+		tag.hide()
+		glance_labels.append(tag)
+		glance_bars.append(plate(tag,Vector2(0,32),Vector2(width,2),MINT))
+		if parent==root: root.move_child(tag,help_panel.get_index())
+
+func update_glances(rules,car=null) -> void:
+	for i in 2:
+		var remaining: float=rules.left_check if i==0 else rules.right_check
+		var tag:=glance_labels[i]
+		var active: bool=car!=null and car.turn_signal==2*i-1
+		tag.visible=remaining>0 or active
+		glance_bars[i].size.x=tag.size.x*remaining/PracticeRules.CHECK_WINDOW
+		if not tag.visible or not car: continue
+		if start_banner: start_banner.hide()
+		var caption: String=["좌측","우측"][i]+(" 확인" if remaining>0 else " 깜빡이")
+		if active: caption=("◀  "+caption if i==0 else caption+"  ▶")
+		tag.text=caption
+		var tint:=MINT if active and car.hazard_lit else WHITE
+		if tag.get_theme_color("font_color")!=tint: tag.add_theme_color_override("font_color",tint)
+
 func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
 	if not practice_panel:
 		help_panel.size.y=249
@@ -818,17 +850,9 @@ func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
 		limit_bar=plate(practice_panel,Vector2.ZERO,Vector2(3,47),MINT)
 		limit_label=label(practice_panel,"",Vector2(14,0),Vector2(85,47),19,WHITE,true)
 		limit_hint=label(practice_panel,"",Vector2(103,0),Vector2(232,47),15,MINT,true)
-		for i in 2:
-			var tag:=label(practice_panel,["좌측 확인","우측 확인"][i],Vector2(i*173,53),Vector2(167,34),15,WHITE,true)
-			tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			tag.add_theme_stylebox_override("normal",style(practice_panel.color))
-			glance_labels.append(tag)
-			glance_bars.append(plate(tag,Vector2(0,32),Vector2(167,2),MINT))
+		make_glance_tags(practice_panel,Vector2(0,53),167)
 		guide_hint.text="주행연습  ·  F1"
-	for i in 2:
-		var remaining:=rules.left_check if i==0 else rules.right_check
-		glance_labels[i].visible=remaining>0
-		glance_bars[i].size.x=glance_labels[i].size.x*remaining/PracticeRules.CHECK_WINDOW
+	update_glances(rules)
 	var limit:=route.speed_limit(s)
 	var speed:=roundi(absf(car.speed)*3.6)
 	var drop:=route.next_speed_drop(s)
@@ -1004,6 +1028,8 @@ func report_card(data: Dictionary,rec) -> void:
 		var front: String="전방 미확인" if rec.front_return<0 else "전방 %.2f초"%maxf(0.0,rec.front_return-rec.danger_at)
 		rows[2][0]="앞차 제동 후 첫 제동"
 		rows[4]=["앞차 제동 후 시선",front+"   /   "+("우측 재확인" if rec.pass_checked else "우측 미확인")]
+	if data.has("move_failure"):
+		rows[4]=["진입 시 확인",data.move_failure]
 	for i in rows.size():
 		label(card,rows[i][0],Vector2(32,254+36*i),Vector2(235,33),16,MUTED)
 		label(card,rows[i][1],Vector2(254,254+36*i),Vector2(245,33),17,tint if i==0 else WHITE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT

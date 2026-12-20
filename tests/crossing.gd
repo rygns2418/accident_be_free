@@ -163,7 +163,21 @@ func check_yield() -> void:
 		await physics_frame
 	check(g.crossing.cleared and g.crossing.walker.position.x>1.75 and bumper_gap()>0,
 		"holding the brake lets the walker reach the right pavement")
+	await drive_corner(1)
+	check(g.state==Game.State.CLEAR and g.turned and g.inside_goal(),
+		"yielding permits a full right turn and finish at %s"%g.driver.position)
+	check(absf(g.report.get("stop_margin",-1)-margin)<.1 and g.report.brake_distance>17,
+		"the driving report measures both initial braking distance and stop margin")
+	check(g.profile.records.get("lesson",{}).has(STAGE) and g.profile.best(5)<0 and g.profile.best(6)<0,
+		"the score belongs to the short drive only")
+	press_key(KEY_ENTER)
+	check(g.state==Game.State.MENU and g.stage==0 and g.crossing==null,"completion returns to stage selection")
+
+func drive_corner(glance: int) -> void:
 	# Steer through the corner with the same driving physics as a player.
+	for i in 20:
+		g.simulate(DT,false,false,true,0,glance)
+		await physics_frame
 	var path:=Curve3D.new()
 	path.add_point(g.driver.position)
 	var z:=g.street.goal.z
@@ -177,14 +191,24 @@ func check_yield() -> void:
 		var turn:=2*target.x/maxf(.01,target.length_squared())*(1+g.driver.speed*.037)/.204
 		g.simulate(DT,g.driver.speed<4.8,false,false,clampf(turn,-1,1),0)
 		await physics_frame
-	check(g.state==Game.State.CLEAR and g.turned and g.inside_goal(),
-		"yielding permits a full right turn and finish at %s"%g.driver.position)
-	check(absf(g.report.get("stop_margin",-1)-margin)<.1 and g.report.brake_distance>17,
-		"the driving report measures both initial braking distance and stop margin")
-	check(g.profile.records.get("lesson",{}).has(STAGE) and g.profile.best(5)<0 and g.profile.best(6)<0,
-		"the score belongs to the short drive only")
-	press_key(KEY_ENTER)
-	check(g.state==Game.State.MENU and g.stage==0 and g.crossing==null,"completion returns to stage selection")
+
+func check_turn_rules() -> void:
+	for action in ["cancel","wrong","hazards","no glance","wrong glance"]:
+		await stop_before_line()
+		while not g.crossing.cleared and g.elapsed<9 and g.state==Game.State.DRIVING:
+			g.simulate(DT,false,false,true,0,0)
+			await physics_frame
+		match action:
+			"cancel": press_key(KEY_X)
+			"wrong": press_key(KEY_Z)
+			"hazards": press_key(KEY_F)
+		await drive_corner(0 if action=="no glance" else (-1 if action=="wrong glance" else 1))
+		var expected:="우측 미확인" if action.ends_with("glance") else "방향지시등"
+		check(g.state==Game.State.CRASHED and g.report.title.begins_with("FAIL") and g.report.title.contains(expected)
+			and g.report.get("move_failure","").contains(expected) and not g.recorder.active,
+			"06 after yielding, %s reports the missing input at the corner, even with auto replay"%action)
+		check(g.crossing.stopped and g.crossing.cleared and g.driver.position.x<2 and not g.turned,
+			"06 fails at turn-in after a valid stop, before the goal (%s)"%action)
 
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
@@ -195,6 +219,8 @@ func run() -> void:
 	await check_visibility_and_replay()
 	await check_no_stop()
 	await check_yield()
+	g.profile.values.auto_replay=true
+	await check_turn_rules()
 	g.sound.shutdown()
 	g.free()
 	quit(1 if failed else 0)

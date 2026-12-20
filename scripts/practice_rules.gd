@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://scripts/maneuver_rules.gd"
 
 # Practice assessment is deliberately independent of the player's throttle.
 # All thresholds are game feedback settings, not real-world enforcement rules.
@@ -9,23 +9,8 @@ const Driver = preload("res://scripts/driver.gd")
 const OVER_BUFFER := 5
 const OVER_SECONDS := 1.5
 const SLOW_SECONDS := 9.0
-const SIGNAL_GRACE := 1.0
-const CHECK_ANGLE := deg_to_rad(30.0)
-const FORWARD_ANGLE := deg_to_rad(5.0)
-const CHECK_HOLD := .15
-const CHECK_WINDOW := 4.0
-
 var over_time:=0.0
 var slow_time:=0.0
-var auto_side:=0
-var auto_time:=0.0
-var left_check:=0.0
-var right_check:=0.0
-var glance_side:=0
-var glance_time:=0.0
-var glance_used:=false
-var crossed_line:=INF
-var last_crossing:=-INF
 var impact_kmh:=-1.0
 var hazard_count:=0
 var hazard_live:=false
@@ -37,44 +22,6 @@ const FIELDS:=["over_time","slow_time","auto_side","auto_time","crossed_line","l
 
 static func flow_speed(limit: int) -> int:
 	return 25 if limit==60 else (22 if limit==50 else 12)
-
-func fail(game,title: String,detail: String) -> bool:
-	game.end_route("FAIL  "+title,detail,false)
-	return true
-
-# A real lane change can finish just after the driver has straightened
-# the wheel. Manual cancellation and hazards never carry a signal over.
-func update_signal(car,dt: float) -> void:
-	if auto_side!=car.auto_cancelled_side:
-		auto_side=car.auto_cancelled_side
-		auto_time=SIGNAL_GRACE if auto_side!=0 else 0.0
-	else:
-		auto_time=maxf(0,auto_time-dt)
-
-func signalled(car,side: int) -> bool:
-	return not car.hazards_on and (car.turn_signal==side or (car.turn_signal==0 and auto_time>0 and auto_side==side))
-
-# Relative yaw is positive to the left. Use the smoothed view shared by
-# keyboard, mouse and gamepad so steering alone cannot earn a check.
-func update_glance(yaw: float,dt: float) -> void:
-	left_check=maxf(0,left_check-dt)
-	right_check=maxf(0,right_check-dt)
-	# Require a return to the front before repeating a same-side check.
-	var side:=0 if absf(yaw)<FORWARD_ANGLE else (-1 if yaw>0 else 1)
-	if side!=glance_side:
-		glance_used=false
-		glance_side=side
-		glance_time=0
-	if absf(yaw)<CHECK_ANGLE or glance_used:
-		glance_time=0
-		return
-	glance_time+=dt
-	if glance_time+.00001<CHECK_HOLD: return
-	if side<0: left_check=CHECK_WINDOW
-	else: right_check=CHECK_WINDOW
-
-func side_checked(side: int) -> bool:
-	return left_check>0 if side<0 else right_check>0
 
 func movement(game,previous: float,old_x: float,s: float,x: float) -> bool:
 	var car=game.driver
@@ -91,20 +38,7 @@ func movement(game,previous: float,old_x: float,s: float,x: float) -> bool:
 		if absf(line-crossed_line)<.1 and game.elapsed-last_crossing<.7: return false
 		crossed_line=line
 		last_crossing=game.elapsed
-	var action:=("좌회전" if side<0 else "우회전") if turn else ("왼쪽 차로로 이동" if side<0 else "오른쪽 차로로 이동")
-	if not signalled(car,side):
-		var key:="Z" if side<0 else "X"
-		return fail(game,"방향지시등 미사용","%s 전에 %s 키로 %s 방향지시등을 켜세요. 거울과 옆 창으로 주변 차량을 확인한 뒤 움직이세요."%[action,key,"왼쪽" if side<0 else "오른쪽"])
-	if not side_checked(side):
-		var direction:="좌측" if side<0 else "우측"
-		var key:="Q" if side<0 else "E"
-		return fail(game,direction+" 미확인","%s 전에 %s 키로 %s을 살피고 전방을 다시 확인하세요. 옆을 본 기록은 %d초 동안 유효합니다. 차로를 바꾸거나 회전할 때마다 다시 살펴야 합니다."%[action,key,direction,int(CHECK_WINDOW)])
-	# Each manoeuvre needs a new look. Holding the same view across
-	# two dividers must not automatically credit a second check.
-	left_check=0
-	right_check=0
-	glance_used=glance_side!=0
-	auto_time=0.0
+	if assess_move(game,side,turn,missing_input(car,side)): return true
 	if not turn:
 		var warning:=merge_risk(game.course,s,crossed_line+side*1.8,car.speed)
 		if not warning.is_empty(): return fail(game,"진입 간격 부족",warning)

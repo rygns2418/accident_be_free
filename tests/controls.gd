@@ -31,6 +31,40 @@ func press_key(key: Key, logical_only:=false) -> void:
 func steer_at_rest(ticks: int,side: float) -> void:
 	for i in ticks: g.simulate(DT,false,false,true,side,0)
 
+func check_short_controls() -> void:
+	# Exercise the real steering loop at fixed speed without traffic or walls.
+	var d:=Game.Driver.new()
+	root.add_child(d)
+	d.collision_mask=0
+	d.short_drive=true
+	for side in [-1,1]:
+		d.update_camera(1.0,side)
+		var yaw: float=-side*rad_to_deg(d.look_yaw)
+		check(yaw>57 and yaw<60,"a full side glance settles at %.1f degrees"%yaw)
+	d.update_camera(.4,0)
+	check(absf(d.look_yaw)<deg_to_rad(1),"releasing the glance returns to the road")
+	d.speed=12.0/3.6
+	for i in 6: d.drive(DT,false,false,false,1,true)
+	var slow_travel:=d.steering
+	for i in 6: d.drive(DT,false,false,false,0,true)
+	d.transform=Transform3D.IDENTITY
+	d.speed=Game.S2_CRUISE_SPEED
+	for i in 6: d.drive(DT,false,false,false,1,true)
+	check(d.steering>0 and d.steering<slow_travel,"the same tap turns the wheel less at 60 than at 12 km/h")
+	for i in 6: d.drive(DT,false,false,false,0,true)
+	var heading:=absf(rad_to_deg(d.rotation.y))
+	check(is_zero_approx(d.steering) and heading>1 and heading<2.5,"a 100 ms tap at 60 km/h settles after %.2f degrees"%heading)
+	d.transform=Transform3D.IDENTITY
+	for i in 84:
+		var steer:=1 if i<18 else (-1 if i>=52 and i<70 else 0)
+		d.drive(DT,false,false,false,steer,true)
+	check(absf(d.position.x-Game.S2_RIGHT_LANE_X)<.25 and absf(d.rotation.y)<deg_to_rad(1),
+		"two opposite 300 ms inputs change lanes %.2f m and straighten at 60 km/h"%d.position.x)
+	d.speed=3
+	for i in 24: d.drive(DT,false,false,false,-1,true)
+	check(is_equal_approx(tan(-d.wheel_angle)/d.WHEELBASE,.204/(1+3*.037)),"low speed corners retain the full steering lock")
+	d.free()
+
 func check_turn_signals() -> void:
 	await start(g.Route.INDEX)
 	var d:=g.driver
@@ -158,6 +192,7 @@ func run() -> void:
 	g.hud.close_settings()
 	check(g.profile.values.auto_replay and not g.hud.settings_open,"settings toggle and close")
 	g.profile.values.auto_replay=false
+	check_short_controls()
 	await check_turn_signals()
 	await start(0)
 	g.driver.signal_turn(1)

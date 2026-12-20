@@ -16,6 +16,21 @@ func check(ok: bool, message: String) -> void:
 		push_error(message)
 		failures += 1
 
+# These drives isolate the original traffic hazards. Signal and look right
+# with the same inputs as a player, including on runs deliberately skipping Q.
+func prepare_right_under_brake() -> void:
+	if game.driver.turn_signal != 1:
+		game.driver.signal_turn(1)
+	for i in 24:
+		game.simulate(DT, false, false, true, 0, 1)
+		await physics_frame
+	for i in 16:
+		game.simulate(DT, false, false, true, 0, 0)
+		await physics_frame
+
+func alley_glance() -> float:
+	return 1.0 if game.driver.position.z <= 19.0 and game.driver.position.z >= 11.5 else 0.0
+
 func mirror_in_frame(side: String) -> bool:
 	var glass: MeshInstance3D = game.driver.cockpit.get_node(side+"Mirror/Glass")
 	var half_size: Vector2 = glass.mesh.size/2
@@ -101,6 +116,7 @@ func run() -> void:
 				await physics_frame
 			check(game.s2_saw_right and game.s2_right_passed and game.s2_lead_braked and game.state == Game.State.DRIVING and min_swoop_speed > 3.5, "building a safe gap lets the blue car pass while still rolling (min %.1f m/s)" % min_swoop_speed)
 		await follow_route(index)
+		check(game.short_rules.turn_side == 1, "stage %d validated the right turn on the driven route" % [index+1])
 		check(game.state == Game.State.CLEAR, "stage %d reaches goal by driving, endpoint %s" % [index+1, game.driver.position])
 		if index == 0:
 			check(game.turn_started_at >= 0 and not game.street.signal_red and game.bay_car.lane == &"queue", "braking during the merge leaves a playable exit")
@@ -151,6 +167,7 @@ func run() -> void:
 	game.driver.position.x = 0.75
 	await physics_frame
 	await yield_at_alley(10.0)
+	await prepare_right_under_brake()
 	var reveal_gap := INF
 	for i in range(200):
 		if game.state != Game.State.DRIVING:
@@ -169,10 +186,11 @@ func run() -> void:
 	# Normal stop-line right turn immediately behind the passing yellow car hits the bay car
 	game.begin(0)
 	await physics_frame
-	while game.driver.position.z > 8.4:
+	while game.state == Game.State.DRIVING and game.driver.position.z > 8.4 and game.elapsed < 12:
 		game.simulate(DT, game.driver.speed < 4.5, false, false, 0, 0)
 		await physics_frame
-	while not game.saw_crossing_car or game.crossing_car.position.x < 1.0:
+	await prepare_right_under_brake()
+	while game.state == Game.State.DRIVING and game.elapsed < 20 and (not game.saw_crossing_car or game.crossing_car.position.x < 1.0):
 		game.simulate(DT, false, false, true, 0, -1)
 		await physics_frame
 	for i in range(240):
@@ -188,6 +206,7 @@ func run() -> void:
 	game.begin(0)
 	await physics_frame
 	await yield_at_alley(10.0)
+	await prepare_right_under_brake()
 	while game.state == Game.State.DRIVING and game.turn_started_at < 0.0 and game.elapsed < 20.0:
 		game.simulate(DT, game.driver.speed < 4.5, false, false, 1.0, 0.0)
 		await physics_frame
@@ -246,6 +265,7 @@ func run() -> void:
 	check(game.state == Game.State.CRASHED, "driving full throttle into the lead car reports impact")
 	game.primary()
 	check(game.state == Game.State.DRIVING and is_zero_approx(game.elapsed) and is_equal_approx(game.driver.speed, Game.S2_CRUISE_SPEED) and not game.used_right_lane and not game.s2_right_started and not game.s2_saw_right and game.s2_saw_right_at < 0.0 and not game.s2_lead_braked and not game.s2_tail_attacking, "retry resets stage 2 rolling state, traffic, and checkpoints")
+	await prepare_right_under_brake()
 	game.driver.position = game.street.goal
 	game.driver.rotation.y = -PI/2
 	game.simulate(DT, false, false, true, 0, 0)
@@ -377,6 +397,7 @@ func check_stage2_hazards() -> void:
 	game.begin(1)
 	game.change_view(0)
 	await physics_frame
+	game.driver.signal_turn(1)
 	while game.state == Game.State.DRIVING and game.elapsed < 10.0:
 		var steer := 0.55 if game.driver.position.z < 92.0 and game.driver.position.x < 4.0 else 0.0
 		game.simulate(DT, game.driver.speed < Game.S2_CRUISE_SPEED, false, false, steer, 0.0)
@@ -409,6 +430,7 @@ func check_stage2_hazards() -> void:
 	for mode: String in ["hold", "panic_brake", "swerve_early"]:
 		game.begin(1)
 		game.change_view(0)
+		if mode == "swerve_early": game.driver.signal_turn(1)
 		await physics_frame
 		while game.driver.position.z > 74.0 and game.elapsed < 10.0:
 			game.simulate(DT, game.driver.speed < Game.S2_CRUISE_SPEED, false, false, 0.0, 0.0)
@@ -455,6 +477,7 @@ func check_centerline_oncoming_crash() -> void:
 	game.change_view(0)
 	await physics_frame
 	await yield_at_alley(10.0)
+	await prepare_right_under_brake()
 	for i in range(260):
 		if game.state != Game.State.DRIVING:
 			break
@@ -466,6 +489,7 @@ func check_centerline_oncoming_crash() -> void:
 	game.begin(0)
 	game.change_view(0)
 	await physics_frame
+	await prepare_right_under_brake()
 	game.saw_crossing_car = true
 	game.crossing_car.position.x = 40.0
 	game.driver.position = Vector3(14.0, 0.0, 0.65)
@@ -483,6 +507,7 @@ func check_centerline_oncoming_crash() -> void:
 	game.begin(1)
 	game.change_view(0)
 	await physics_frame
+	await prepare_right_under_brake()
 	game.used_right_lane = true
 	game.driver.position = Vector3(8.5, 0.0, game.street.cross_z + 1.2)
 	game.driver.rotation.y = -PI / 2.0 + deg_to_rad(25.0)
@@ -507,44 +532,48 @@ func check_inside_curb() -> void:
 func check_blind_escape_attempts() -> void:
 	# 1. Full-throttle early blind right turn clearing the parked corner car
 	game.begin(0)
+	game.driver.signal_turn(1)
 	game.driver.position.x = 0.2
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 10.0:
 		var steer := 1.0 if game.driver.position.z <= 11.2 and game.driver.rotation.y > -1.52 else 0.0
-		game.simulate(DT, true, false, false, steer, 0.0)
+		game.simulate(DT, true, false, false, steer, alley_glance())
 		await physics_frame
 	check(game.state == Game.State.CRASHED and not game.saw_crossing_car and game.crossing_car.visible and game.driver.position.distance_to(game.crossing_car.position) < 5.0, "full-throttle early blind right turn still collides with the yellow car")
 	# 2. Coasting and feathering brake across the stop line without looking left
 	game.begin(0)
+	game.driver.signal_turn(1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 16.0:
 		var near_mouth := game.driver.position.z <= 9.0 and game.driver.position.z >= 3.5
 		var feather_brake := near_mouth and int(game.elapsed * 20.0) % 2 == 0 and game.driver.speed > 1.8
 		var gas := not feather_brake and game.driver.speed < 4.5
 		var steer := 1.0 if game.driver.position.z <= 9.5 and game.driver.rotation.y > -1.52 else 0.0
-		game.simulate(DT, gas, feather_brake, false, steer, 0.0)
+		game.simulate(DT, gas, feather_brake, false, steer, alley_glance())
 		await physics_frame
 	check(game.state == Game.State.CRASHED and not game.saw_crossing_car and game.crossing_car.visible and game.driver.position.distance_to(game.crossing_car.position) < 5.0, "feathering brake into a blind turn still collides with the yellow car")
 	# 3. Very slow blind creep across the through lane
 	game.begin(0)
+	game.driver.signal_turn(1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 28.0:
 		var gas := game.driver.speed < (1.2 if game.driver.position.z <= 10.0 else 6.0)
 		var steer := 1.0 if game.driver.position.z <= 8.5 and game.driver.rotation.y > -1.52 else 0.0
-		game.simulate(DT, gas, false, false, steer, 0.0)
+		game.simulate(DT, gas, false, false, steer, alley_glance())
 		await physics_frame
 	check(game.state == Game.State.CRASHED and not game.saw_crossing_car and game.crossing_car.visible and game.driver.position.distance_to(game.crossing_car.position) < 5.0, "slow blind creep across the lane still collides with the yellow car")
 	# 4. Realistic human cornering without Q: lift off gas or brake from 6 m/s down to 1.8 m/s before turning
 	for view in [0, 1]:
 		for coast_from: float in [16.0, 13.0, 10.5, 8.5]:
 			game.begin(0)
+			game.driver.signal_turn(1)
 			game.change_view(view)
 			await physics_frame
 			var cleared_early := false
 			while game.state == Game.State.DRIVING and game.elapsed < 22.0:
 				var gas := game.driver.speed < 6.0 if game.driver.position.z > coast_from else game.driver.speed < 2.2
 				var steer := 1.0 if game.driver.position.z <= 9.2 and game.driver.rotation.y > -1.52 else 0.0
-				game.simulate(DT, gas, false, false, steer, 0.0)
+				game.simulate(DT, gas, false, false, steer, alley_glance())
 				if game.crossing_car.visible and game.crossing_car.position.x > 0.0 and game.driver.position.z - game.Driver.HALF_LENGTH > Game.THROUGH_LANE_Z + game.Driver.HALF_WIDTH:
 					cleared_early = true
 				await physics_frame
@@ -552,6 +581,7 @@ func check_blind_escape_attempts() -> void:
 	# 5. Smooth braking from 6.5 m/s down to 1.5 m/s into a blind right turn (both cockpit and rear view)
 	for view in [0, 1]:
 		game.begin(0)
+		game.driver.signal_turn(1)
 		game.change_view(view)
 		await physics_frame
 		var cleared_early := false
@@ -559,7 +589,7 @@ func check_blind_escape_attempts() -> void:
 			var slowing := game.driver.position.z <= 14.0 and game.driver.position.z > 6.8 and game.driver.speed > 1.5
 			var gas := not slowing and (game.driver.speed < 6.5 if game.driver.position.z > 14.0 else game.driver.speed < 3.6)
 			var steer := 1.0 if game.driver.position.z <= 8.8 and game.driver.rotation.y > -1.52 else 0.0
-			game.simulate(DT, gas, slowing, false, steer, 0.0)
+			game.simulate(DT, gas, slowing, false, steer, alley_glance())
 			if game.crossing_car.visible and game.crossing_car.position.x > 0.0 and game.driver.position.z - game.Driver.HALF_LENGTH > Game.THROUGH_LANE_Z + game.Driver.HALF_WIDTH:
 				cleared_early = true
 			await physics_frame
@@ -567,6 +597,7 @@ func check_blind_escape_attempts() -> void:
 	# 6. Rolling pause without Q (0.8s stop right before entering), then accelerating right
 	for pause_sec: float in [0.5, 1.2, 2.5]:
 		game.begin(0)
+		game.driver.signal_turn(1)
 		game.change_view(0)
 		await physics_frame
 		var stopped_at := -1.0
@@ -577,13 +608,14 @@ func check_blind_escape_attempts() -> void:
 			var pausing := stopped_at >= 0.0 and game.elapsed - stopped_at < pause_sec
 			var gas := not pausing and (game.driver.speed < 5.2 if stopped_at < 0.0 else true)
 			var steer := 1.0 if not pausing and game.driver.position.z <= 8.5 and game.driver.rotation.y > -1.52 else 0.0
-			game.simulate(DT, gas, false, pausing, steer, 0.0)
+			game.simulate(DT, gas, false, pausing, steer, alley_glance())
 			if game.crossing_car.visible and game.crossing_car.position.x > 0.0 and game.driver.position.z - game.Driver.HALF_LENGTH > Game.THROUGH_LANE_Z + game.Driver.HALF_WIDTH:
 				cleared_early = true
 			await physics_frame
 		check(not cleared_early and game.state == Game.State.CRASHED and not game.saw_crossing_car and game.crossing_car.visible and game.driver.position.distance_to(game.crossing_car.position) < 5.0, "pausing %.1fs without Q then turning still hits the yellow car without early pass" % pause_sec)
 	# 7. Tap-and-stop blind creeping without Q
 	game.begin(0)
+	game.driver.signal_turn(1)
 	game.change_view(0)
 	await physics_frame
 	var tap_cleared_early := false
@@ -593,7 +625,7 @@ func check_blind_escape_attempts() -> void:
 		var gas := (not near and game.driver.speed < 6.0) or (near and cycle < 0.38)
 		var brake := near and cycle >= 0.55 and cycle < 0.9
 		var steer := 1.0 if game.driver.position.z <= 8.5 and game.driver.rotation.y > -1.52 else 0.0
-		game.simulate(DT, gas, false, brake, steer, 0.0)
+		game.simulate(DT, gas, false, brake, steer, alley_glance())
 		if game.crossing_car.visible and game.crossing_car.position.x > 0.0 and game.driver.position.z - game.Driver.HALF_LENGTH > Game.THROUGH_LANE_Z + game.Driver.HALF_WIDTH:
 			tap_cleared_early = true
 		await physics_frame
@@ -601,11 +633,13 @@ func check_blind_escape_attempts() -> void:
 
 func turn_into_traffic(accelerate_at_z: float, glance: float, steer_at_z := 9.5) -> Vector3:
 	game.begin(0)
+	game.driver.signal_turn(1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 10:
 		var gas := game.driver.speed < 4.5 or game.driver.position.z < accelerate_at_z
 		var steer := 1.0 if game.driver.position.z <= steer_at_z and game.driver.rotation.y > -1.52 else 0.0
-		game.simulate(DT, gas, false, false, steer, glance)
+		var check_right := game.driver.position.z < 24 and game.driver.position.z > 16
+		game.simulate(DT, gas, false, false, steer, 1.0 if check_right else glance)
 		await physics_frame
 	var contact := KinematicCollision3D.new()
 	var to_car := game.driver.position.direction_to(game.crossing_car.position)
@@ -696,6 +730,7 @@ func check_blind_creep(view: int) -> void:
 		game.simulate(DT, false, false, true, 0, -1 if i == 15 else 0)
 		await physics_frame
 	check(game.entered_road and not game.saw_crossing_car and game.state == Game.State.DRIVING and game.crossing_car.position.x < 0, "a blind stop past the line leaves the through car on the left in view %d" % view)
+	await prepare_right_under_brake()
 	for i in range(180):
 		game.simulate(DT, true, false, false, 1, 0)
 		await physics_frame
@@ -718,6 +753,7 @@ func check_departure_from_line(yield_to_car: bool, stay_at_line := false) -> voi
 		await physics_frame
 	var nose_z := game.driver.position.z - game.Driver.HALF_LENGTH
 	check(nose_z >= Game.STOP_LINE_Z and nose_z < Game.STOP_LINE_Z+0.25 and not game.crossing_started and game.crossing_car.position.x < -game.Traffic.CAR_LENGTH, "waiting just behind the painted line does not spend the pass")
+	await prepare_right_under_brake()
 	check(not game.driver.camera.is_position_in_frustum(game.crossing_car.position + Vector3.UP) and not game.driver.camera.is_position_in_frustum(game.bay_car.position + Vector3.UP), "neither side car is centered within the forward field of view at the line")
 	var launch := -1.0
 	var first_seen := -1.0
@@ -798,9 +834,11 @@ func step_s3_along(path: Curve3D, max_speed: float, brake := false, glance := 0.
 
 func drive_s3_to_yield(path: Curve3D) -> float:
 	var peak_pitch := 0.0
+	game.driver.signal_turn(1)
 	while game.state == Game.State.DRIVING and game.driver.position.z > 3.1 and game.elapsed < 22.0:
 		var spd := 4.4 if game.driver.position.z < 9.5 else 6.8
-		step_s3_along(path, spd)
+		var check_right := game.driver.position.z < 39 and game.driver.position.z > 34
+		step_s3_along(path, spd, false, 1.0 if check_right else 0.0)
 		peak_pitch = maxf(peak_pitch, game.driver.slope_pitch)
 		await physics_frame
 	for i in range(45):
@@ -824,6 +862,7 @@ func check_stage3() -> void:
 		await physics_frame
 	check(not game.s3_entered_ramp and game.s3_phase() == &"left", "waiting before the uphill slip lane holds the initial left-turn phase")
 	var peak_pitch := await drive_s3_to_yield(path)
+	check(game.short_rules.turn_side == 1, "the uphill approach validates the right turn before the merge wait")
 	check(game.state == Game.State.DRIVING and game.s3_entered_ramp and game.used_right_lane and peak_pitch > deg_to_rad(3.5), "climbing the dedicated slip lane tilts the car uphill (peak %.1f deg)" % rad_to_deg(peak_pitch))
 	check(not game.hud.hint_label.text.contains("초록") and not game.hud.objective_label.text.contains("초록"), "stage 3 HUD keeps the indirect signal hint without spoiling the answer")
 	var space := game.street.get_world_3d().direct_space_state
@@ -902,6 +941,7 @@ func check_stage3() -> void:
 	# 8. Swinging across the yellow centerline past the merge still collides with an oncoming car
 	game.begin(2)
 	await physics_frame
+	await prepare_right_under_brake()
 	game.used_right_lane = true
 	game.s3_safe_committed = true
 	game.driver.position = Vector3(30.0, 0.0, game.street.cross_z + 0.65)
@@ -1056,12 +1096,14 @@ func check_stage4() -> void:
 	check(game.state == Game.State.CRASHED and game.s4_no_yield_fail and game.driver.active_view == 1, "passing the granny without stopping to yield triggers a non-yield failure in 3rd-person")
 	# 7. Center guard fence blocks left swerve and parked lane blocks right swerve
 	game.begin(3)
+	game.driver.signal_turn(-1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
 		game.simulate(DT, true, false, false, -0.85, 0.0)
 		await physics_frame
 	check(game.state == Game.State.CRASHED and game.driver.position.x > 0.4, "center pedestrian guard fence blocks swerving into opposing lanes")
 	game.begin(3)
+	game.driver.signal_turn(1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
 		game.simulate(DT, true, false, false, 0.85, 0.0)
@@ -1152,6 +1194,7 @@ func check_stage5() -> void:
 	check(game.state == Game.State.DRIVING and game.stage == Game.Shorts.CROSSING and not game.course, "clearing stage 5 starts the sixth short drive")
 	# 7. Crossing the yellow centerline triggers an oncoming collision in 3rd-person
 	game.begin(4)
+	game.driver.signal_turn(-1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
 		game.simulate(DT, true, false, false, -0.55 if game.driver.position.x > -1.7 else 0.0, 0.0)
@@ -1159,6 +1202,7 @@ func check_stage5() -> void:
 	check(game.state == Game.State.CRASHED and game.s5_oncoming_triggered and game.driver.active_view == 1, "stage 5 crossing the yellow centerline triggers an oncoming collision")
 	# 8. Right-shoulder parked vehicles block swerving right
 	game.begin(4)
+	game.driver.signal_turn(1)
 	await physics_frame
 	while game.state == Game.State.DRIVING and game.elapsed < 8.0:
 		game.simulate(DT, true, false, false, 0.75, 0.0)
@@ -1171,6 +1215,10 @@ func check_stage5() -> void:
 
 # Follow the route through normal controls, including the turning radius and swept collision.
 func follow_route(index: int, press_on := false, look_left := true) -> void:
+	if index == 0:
+		await prepare_right_under_brake()
+	else:
+		game.driver.signal_turn(1)
 	var path := Curve3D.new()
 	path.add_point(game.street.start)
 	var lane_x := 0.0 if index == 0 else 4.28
@@ -1187,6 +1235,7 @@ func follow_route(index: int, press_on := false, look_left := true) -> void:
 		path.add_point(Vector3(lane_x+radius*(1.0-cos(angle)), 0, goal_z+radius*(1.0-sin(angle))))
 	path.add_point(game.street.goal + Vector3.RIGHT*2.0)
 	last_follow_min_speed = game.driver.speed
+	var checked_corner := false
 	for i in range(3200):
 		if game.state != Game.State.DRIVING:
 			break
@@ -1205,5 +1254,11 @@ func follow_route(index: int, press_on := false, look_left := true) -> void:
 				brake = game.elapsed-game.turn_started_at >= 0.28
 				gas = not brake
 		var glance := -1.0 if index == 0 and look_left and not press_on and not game.entered_road else 0.0
+		if index == 1 and game.driver.position.z < 3.0:
+			# The lane change and the corner are separate manoeuvres.
+			if not checked_corner:
+				checked_corner = true
+				if game.driver.turn_signal != 1: game.driver.signal_turn(1)
+			if game.driver.position.z > -1.0: glance = 1.0
 		game.simulate(DT, gas, false, brake, turn, glance)
 		await physics_frame

@@ -10,7 +10,8 @@ const BRAKE_DECELERATION := 10.5
 const FULL_IMPACT_SPEED := 14.0
 const DRIVER_EYE := Vector3(-0.36, 1.38, 0.02)
 const COCKPIT_FOV := 72.0
-const GLANCE_ANGLE := deg_to_rad(69.0)
+# Keep a perpendicular street in reach even at the narrowest 64° cockpit FOV.
+const GLANCE_ANGLE := deg_to_rad(58.0)
 
 var speed := 0.0
 var accel_rate := 3.7
@@ -348,14 +349,18 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
 	rpm = lerpf(rpm,clampf(790+absf(v)*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
 	var target := clampf(turn,-1,1)
-	var unwind := is_zero_approx(target) or signf(target) != signf(steering)
-	var gain := 3.3 if short_drive else (4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,absf(v))))
-	if not unwind: gain *= sensitivity
-	steering = move_toward(steering,target,gain*dt)
 	var old_yaw := rotation.y
 	if short_drive:
-		wheel_angle = atan(WHEELBASE*steering*.204/(1+absf(v)*.037))
+		# Soften taps at speed while keeping full lock and a quick return to centre.
+		var gain := lerpf(2.75,2.15,smoothstep(3.0,60.0/3.6,absf(v))) * sensitivity
+		if is_zero_approx(target) or target * steering < 0: gain = 3.6
+		steering = move_toward(steering,target,gain*dt)
+		var travel := lerpf(steering,steering*absf(steering),.15)
+		wheel_angle = atan(WHEELBASE*travel*.204/(1+absf(v)*.037))
 	else:
+		var unwind := is_zero_approx(target) or signf(target) != signf(steering)
+		var gain := 4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,absf(v))) * sensitivity
+		steering = move_toward(steering,target,gain*dt)
 		var lock := deg_to_rad(32.0)/(1.0+0.013*v*v)
 		wheel_angle = lock * lerpf(steering,steering*absf(steering),.38)
 	var yaw_rate := speed*tan(wheel_angle)/WHEELBASE

@@ -8,6 +8,8 @@ Windows와 웹에서 **일반 코스**와 여섯 구간의 **단편 모드**를 
 - **버스전용차로 침범** · 동탄중앙로와 10용사로에서 차체가 파란 경계선 안쪽으로 들어가는 순간 **FAIL**이 표시된다. 교차로 안과 고가 아래의 파란 유도선은 제외한다. 자동 리플레이를 켜도 실패 화면이 먼저 열리며 기록이 있으면 P로 확인하고 T로 복귀할 수 있다.
 - **주변 차량** · 큰길에서 앞이 트이면 승용차마다 다른 속도로 주행한다. 신호 대기열은 앞차의 출발에 반응하고 교차로와 분기점에서 각자 갈라진다. 직진차와 회전차의 감속 지점을 구분하고 지상 차로에서는 뒤에서 다가오는 옆 차도 볼 수 있다.
 - **주행연습모드** · 코스 출발 옆에서 선택한다. 양쪽 코스에서 회전과 차로 변경 시 방향지시등과 이동할 쪽의 시선 확인, 진입할 차로의 앞뒤 간격, 신호·차량 충돌, 과속과 지속적인 저속을 검사한다. 제동등과 교차로 양쪽을 살피며 앞차 급정거와 신호 위반 차량에 대응한다. 옆을 확인하면 제한속도 아래에 좌측 또는 우측 확인 표시와 남은 시간이 뜬다. F1에서 [시선과 속도 판정 기준](plan.md#병점역-주행연습모드)을 확인할 수 있다. 최고 기록은 자유모드와 분리한다.
+- **단편 1~6구간** · 차로를 바꾸거나 회전할 때 방향에 맞는 깜빡이가 필요하다. 회전 전에는 해당 방향을 최근 4초 안에 확인해야 한다. 왼쪽은 Z와 Q, 오른쪽은 X와 E다. 화면 왼쪽 위의 확인 표시 아래에 남은 시간이 줄어든다. 차로를 바꾸면 이전 확인이 사라진다. 2구간에서는 3차로에 들어간 뒤 교차로를 앞두고 다시 오른쪽을 살핀다. 미사용이나 미확인 시 FAIL 사유와 필요한 키가 표시된다.
+- **조향과 시선** · 단편의 조향은 고속에서 짧은 입력에 덜 민감하다. 저속의 최대 조향각은 그대로다. 모든 모드의 Q·E와 패드 좌우 최대 시선 각도는 58도다. 마우스 오른쪽 드래그로 약 80도까지 돌릴 수 있다.
 - **방향지시등** · 짧은 키 입력이나 미세한 조향 뒤에도 켜져 있다. 해당 방향으로 충분히 돌린 핸들이 중심으로 돌아올 때 자동으로 꺼진다. 같은 키를 다시 눌러 끌 수도 있다.
 - **자유모드의 접촉** · 다른 차량이나 시설물에 부딪히면 현재 시점에서 화면만 약 0.26초간 흔들린다. 같은 물체에 계속 닿아 있어도 흔들림은 한 번만 발생한다. 벽을 스치면 벽을 따라 움직이고, 앞이 막히면 후진해서 빠져나오거나 앞차가 움직일 때 다시 출발할 수 있다. 경로 이탈과 도착 구역 통과 판정은 유지한다.
 - **일반 코스 ‘병점역 → 시범한빛금호어울림 정문’**은 **N → 2 → 모드 선택 → Enter**로 출발한다. **1**을 누르면 병점역 방면으로 돌아간다. 주차장 출구와 환승 정류장에서 시작해 학교 앞, 고가 아래 분홍색 유도선, 지상 차로, 중앙 버스전용차로를 지난다. 마당뫼사거리에서 좌회전하고 은행사거리와 학동초사거리에서 우회전한 뒤 정문으로 좌회전해 차단기 안쪽에서 멈춘다. 약 4.45 km에 신호 24곳과 다시 연습할 수 있는 지점 5곳이 있다. [복귀 경로와 검증 범위](docs/homebound.md)를 참고한다.
@@ -53,6 +55,7 @@ Windows와 웹에서 **일반 코스**와 여섯 구간의 **단편 모드**를 
 | [drive_route.gd](scripts/drive_route.gd), [drive_course.gd](scripts/drive_course.gd) | 일반 코스 공통 주행선, 안내, 신호와 기록 복원 |
 | [dongtan_route.gd](scripts/dongtan_route.gd), [dongtan.gd](scripts/dongtan.gd), [course_scenery.gd](scripts/course_scenery.gd), [byeongjeom_streets.gd](scripts/byeongjeom_streets.gd), [dongtan_vehicle.gd](scripts/dongtan_vehicle.gd) | 병점역 주행선, 교통, 신호, 도착 판정, 도로와 주변 경관 |
 | [practice_rules.gd](scripts/practice_rules.gd), [practice_lanes.gd](scripts/practice_lanes.gd), [dongtan_hazards.gd](scripts/dongtan_hazards.gd) | 주행연습 판정, 차로 경계와 회전, 급제동과 신호 위반 차량 |
+| [short_rules.gd](scripts/short_rules.gd) · [maneuver_rules.gd](scripts/maneuver_rules.gd) | 단편 차선과 회전 구간 판정, 주행연습과 공유하는 방향지시등 및 시선 검사 |
 | [short_stages.gd](scripts/short_stages.gd) | 메뉴 순서와 저장 번호 연결. 6구간은 단편 기록 7번을 쓰고 기존 일반 코스 5·6번은 유지 |
 | [crossing.gd](scripts/crossing.gd), [crossing_street.gd](scripts/crossing_street.gd), [crossing_walker.gd](scripts/crossing_walker.gd) | 6구간 도로와 대기 차량, 보행 신호, 보행 동작, 일시정지와 양보 판정 |
 | [driver.gd](scripts/driver.gd) | 가감속과 조향, 차체 충돌, 카메라, 조명, 거울과 진동 |
@@ -72,6 +75,8 @@ Godot 4.6.1 Standard와 같은 버전의 Windows x86_64 및 Web 템플릿을 사
 New-Item -ItemType Directory -Force build/web | Out-Null
 godot --headless --path . --import
 godot --headless --path . --fixed-fps 60 --script res://tests/drive_smoke.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/short_rules.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/short_drive.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/crossing.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/controls.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/course.gd
@@ -83,6 +88,10 @@ godot --headless --path . --fixed-fps 60 --script res://tests/practice_lanes.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/practice_speed.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/byeongjeom_hazards.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/practice_drive.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/home_route.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/home_traffic.gd -- --extended
+godot --headless --path . --fixed-fps 60 --script res://tests/practice_drive.gd -- 1 48 home
+godot --headless --path . --fixed-fps 60 --script res://tests/practice_drive.gd -- 3 49 home free
 godot --headless --path . --export-release "Windows Desktop" build/AccidentBefree.exe
 godot --headless --path . --export-release Web build/web/index.html
 ```
@@ -91,7 +100,7 @@ godot --headless --path . --export-release Web build/web/index.html
 
 ### 주행연습 검증
 
-양방향 코스와 단편 모드를 포함한 자동 검사 16회에서 796개 항목을 확인했다. 6구간은 38개 항목을 통과했다. 40 km/h 유지 시 기본 운전석과 보행자 사이에 차체 충돌 영역이 있는지 검사한 결과 4.05초에 시야가 열리고 5.12초에 실제로 접촉했다. 운전석 렌더링에서는 둥근 차체 모서리 너머로 약 3.9초부터 보행자의 머리가 보인다. 미리 제동한 주행은 정지선 전 1.93m에 멈추고 양보한 뒤 우회전해 도착했다.
+양방향 코스와 단편 모드를 포함한 자동 검사 18회에서 875개 항목을 확인했다. [단편 판정](tests/short_rules.gd)은 양방향 차로 변경, 좌회전, 늦은 확인, 정차와 후진, 표시와 재시작을 검사한다. [단편 주행](tests/short_drive.gd)은 1~3구간의 정상 주행과 깜빡이·시선 누락을 같은 경로로 비교한다. 6구간은 53개 항목을 통과했다. 40 km/h 유지 시 기본 운전석과 보행자 사이에 차체 충돌 영역이 있는지 검사한 결과 4.05초에 시야가 열리고 5.12초에 실제로 접촉했다. 운전석 렌더링에서는 둥근 차체 모서리 너머로 약 3.9초부터 보행자의 머리가 보인다. 미리 제동한 주행은 정지선 전 1.93m에 멈추고 양보한 뒤 우회전해 도착했다.
 
 일반 코스 검증에서는 시드 1, 목표 속도 48 km/h로 방향지시등과 시선 입력을 포함해 양쪽 코스를 주행했다. 각 코스의 회전 5곳을 통과해 병점역 방면은 546.90초, 금호어울림 방면은 597.15초에 완주했다. 두 코스 모두 신호 위반이나 충돌 없이 100점을 받았다.
 
@@ -177,3 +186,4 @@ godot --headless --path . --export-release Web build/web/index.html
 - 2026-12-20 · 자유모드와 주행연습모드를 나누고 조향 복귀에 맞춰 방향지시등을 끄도록 했다. 주행연습에는 진입 간격과 방향지시등, 속도와 신호, 차량 접촉 판정 및 급정거·교차로 돌발상황을 추가했다.
 - 2026-12-20 · 양방향 주행연습에서 차로 변경과 회전 직전의 시선을 검사하고 좌우 확인 표시를 추가했다. 반대 방향, 짧은 입력, 긴 대기, 연속 차로 변경, 시점 전환과 되감기를 검사했다.
 - 2026-12-20 · 메뉴에서 현재 모드와 이동할 모드를 구분하고 일반 코스의 제목을 ‘코스 선택’으로 바꿨다. 코스별로 주행 방향을 묶고 미리보기 지도에 출발지와 도착지를 표시한다. 키보드와 마우스, 패드 입력에서 이전 선택이 유지되는지 확인했다.
+- 2026-12-20 · 여섯 단편에 방향지시등과 회전 전 시선 판정을 추가했다. 단편에서 60 km/h로 달리며 기본 감도로 방향키를 0.1초 누른 뒤 복원했을 때 차체 방향 변화량이 3.98도에서 1.82도로 줄었다. 1구간의 본선 차량과 2구간의 거울 속 차량을 확인하고 양방향 일반 코스를 완주했다.

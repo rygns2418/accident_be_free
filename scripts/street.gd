@@ -16,6 +16,7 @@ const S3_CROSS_Z := -12.0
 const S3_LANE_Z := -9.45
 const S3_START_Z := 44.0
 const S3_ROAD_END := 58.0
+const S3_SLIP_START_Z := 29.5
 const S3_RAMP_BOTTOM_Z := 27.0
 const S3_RAMP_TOP_Z := -6.2
 const S3_DROP := 2.65
@@ -27,6 +28,7 @@ const S3_SOUTH_LANE_X := -4.2
 const S3_APPROACH_X := 2.55
 const S3_WALL_TOP_Y := 0.62
 const S4_ROAD_HALF := 7.15
+const S4_DIVIDER_X := 3.65
 const S4_LANE_X := 1.95
 const S4_PARK_X := 5.32
 const S4_START_Z := 132.0
@@ -321,7 +323,7 @@ func set_signal(red: bool) -> void:
 static func s3_slip_curve() -> Curve2D:
 	var c := Curve2D.new()
 	c.bake_interval = 0.5
-	c.add_point(Vector2(S3_APPROACH_X, 29.5), Vector2.ZERO, Vector2(0.0, -5.5))
+	c.add_point(Vector2(S3_APPROACH_X, S3_SLIP_START_Z), Vector2.ZERO, Vector2(0.0, -5.5))
 	c.add_point(Vector2(9.4, 14.5), Vector2(-3.2, 6.2), Vector2(2.8, -5.5))
 	c.add_point(Vector2(13.2, 2.0), Vector2(-1.8, 4.6), Vector2(2.0, -4.5))
 	c.add_point(Vector2(17.2, -6.2), Vector2(-2.6, 3.0), Vector2(2.4, -2.5))
@@ -764,7 +766,7 @@ func build_stage4() -> void:
 			stripe(Vector3(side * (S4_ROAD_HALF - 0.22), 0.0, band_z), Vector3(0.11, 0.025, 18.0), Color("#b4b6ad"))
 		var dz := -28.0
 		while dz <= 158.0:
-			stripe(Vector3(side * 3.65, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
+			stripe(Vector3(side * S4_DIVIDER_X, 0.0, dz), Vector3(0.12, 0.025, 3.3), Color("#b9bbb2"))
 			dz += 7.2
 	for az: float in [118.0, 84.0, 44.0, 6.0, -24.0]:
 		arrow(Vector3(S4_LANE_X, 0.0, az), 0.0)
