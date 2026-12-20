@@ -619,7 +619,7 @@ func show_menu(stage: int, route: Route=null, practice:=false) -> void:
 		show_course_mode(practice)
 		return
 	label(root,"사각지대",Vector2(45,67),Vector2(420,84),62,WHITE,true)
-	label(root,"차로 변경·회전 전 깜빡이 필수   /   회전 전 옆 확인",Vector2(50,158),Vector2(420,30),16,MINT,true)
+	label(root,"차로 변경·회전 전 깜빡이 필수   /   우회전 전 좌우 확인",Vector2(50,158),Vector2(420,30),16,MINT,true)
 	label(root,"구간 선택",Vector2(50,194),Vector2(300,28),15,MUTED,true)
 	var count:=Shorts.IDS.size()
 	var number:=Shorts.IDS.find(stage)+1
@@ -726,7 +726,7 @@ func show_course_mode(practice: bool) -> void:
 	var brief: String=Catalog.DIRECTIONS[course_index].brief
 	mode_brief.text=brief+"\n접촉해도 계속 주행합니다. 버스전용차로 침범은 FAIL입니다."
 	if practice:
-		mode_brief.text="차로 변경과 회전 전에는 방향지시등을 켜고 옆을 확인하세요.\n왼쪽   Z 깜빡이 · Q 확인         오른쪽   X 깜빡이 · E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
+		mode_brief.text="차로 변경 전에는 방향지시등을 켜고 이동할 쪽을 보세요.\n좌회전   Z 깜빡이 · Q 확인      우회전   X 깜빡이 · Q와 E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
 
 func show_drive(stage: int,show_intro:=true) -> void:
 	clear()
@@ -781,7 +781,7 @@ func show_drive(stage: int,show_intro:=true) -> void:
 		help_panel.size=Vector2(828,213)
 		plate(help_panel,Vector2(24,137),Vector2(780,1),Color("#304653"))
 		label(help_panel,"차로 변경과 회전 전에는 Z(왼쪽) 또는 X(오른쪽)로 깜빡이를 켜세요. 비상등은 인정되지 않습니다.",Vector2(24,144),Vector2(780,30),16,MINT,true)
-		label(help_panel,"회전 전에는 Q(왼쪽) 또는 E(오른쪽)로 옆을 보세요. 확인은 %d초간 유효하며 차로 변경 후에는 다시 봐야 합니다."%int(PracticeRules.CHECK_WINDOW),Vector2(24,174),Vector2(780,28),16)
+		label(help_panel,"좌회전은 Q로 왼쪽, 우회전은 Q와 E로 양쪽을 보세요. 확인은 각각 %d초간 유효하며 차로 변경 후 다시 확인하세요."%int(PracticeRules.CHECK_WINDOW),Vector2(24,174),Vector2(780,28),16)
 		make_glance_tags(root,Vector2(141,105),135)
 	help_panel.hide()
 
@@ -840,11 +840,12 @@ func update_glances(rules,car=null) -> void:
 
 func update_practice(car,route: Route,s: float,rules: PracticeRules) -> void:
 	if not practice_panel:
-		help_panel.size.y=249
-		plate(help_panel,Vector2(24,137),Vector2(812,1),Color("#304653"))
-		label(help_panel,"차로 변경과 회전 전에는 방향지시등(Z / X)을 켜고 이동할 쪽을 보세요(Q / E). 확인은 %d초간 한 번만 유효합니다."%int(PracticeRules.CHECK_WINDOW),Vector2(24,144),Vector2(814,30),16,MINT,true)
-		label(help_panel,"과속   제한속도보다 %d km/h 넘게 빠른 상태가 %.1f초 이어지면 실패합니다."%[PracticeRules.OVER_BUFFER,PracticeRules.OVER_SECONDS],Vector2(24,174),Vector2(814,28),16)
-		label(help_panel,"저속   앞이 트인 30 · 50 · 60 구간에서 각각 %d · %d · %d km/h 미만으로 %d초 주행하면 실패합니다."%[PracticeRules.flow_speed(30),PracticeRules.flow_speed(50),PracticeRules.flow_speed(60),int(PracticeRules.SLOW_SECONDS)],Vector2(24,203),Vector2(814,28),16)
+		help_panel.position=Vector2(428,24)
+		help_panel.size=Vector2(828,249)
+		plate(help_panel,Vector2(24,137),Vector2(780,1),Color("#304653"))
+		label(help_panel,"깜빡이(Z / X)를 켜고 차로 변경과 좌회전은 이동할 쪽을, 우회전은 양쪽(Q와 E)을 보세요. 확인은 각각 %d초간 유효합니다."%int(PracticeRules.CHECK_WINDOW),Vector2(24,144),Vector2(780,30),16,MINT,true)
+		label(help_panel,"과속   제한속도보다 %d km/h 넘게 빠른 상태가 %.1f초 이어지면 실패합니다."%[PracticeRules.OVER_BUFFER,PracticeRules.OVER_SECONDS],Vector2(24,174),Vector2(780,28),16)
+		label(help_panel,"저속   앞이 트인 30 · 50 · 60 구간에서 각각 %d · %d · %d km/h 미만으로 %d초 주행하면 실패합니다."%[PracticeRules.flow_speed(30),PracticeRules.flow_speed(50),PracticeRules.flow_speed(60),int(PracticeRules.SLOW_SECONDS)],Vector2(24,203),Vector2(780,28),16)
 		practice_panel=plate(root,Vector2(77,99),Vector2(340,47),Color("#0b1823ef"))
 		root.move_child(practice_panel,help_panel.get_index())
 		limit_bar=plate(practice_panel,Vector2.ZERO,Vector2(3,47),MINT)
@@ -885,6 +886,9 @@ func update_course(car,route: Route,s: float,off_road: bool,view_name: String,ru
 	if step==route.marks.size()-1: instruction=route.end_label+"   ·   민트색 구역에 정차"
 	if off_road: instruction="경로 이탈 주의   ·   차도로 복귀"
 	var hint:="%s   /   %.2f km 남음"%[route.lane_hint(s),left*.001]
+	if rules and not off_road and route.signal_turns.get(step,0)>0:
+		var approach:=PracticeRules.Lanes.turn_at(route,step)-s
+		if approach>0 and approach<=25: hint=rules.right_turn_hint(car)
 	update_drive(car.speed,view_name,instruction,hint,left,car.hazards_on,car.hazard_lit)
 	minimap.route=route
 	dash.route=route

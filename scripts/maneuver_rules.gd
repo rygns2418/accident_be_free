@@ -7,7 +7,8 @@ const FORWARD_ANGLE := deg_to_rad(5.0)
 const CHECK_HOLD := .15
 const CHECK_WINDOW := 4.0
 
-enum Missing { NONE, SIGNAL, GLANCE }
+enum Move { SHORT_LANE, PRACTICE_LANE, TURN }
+enum Missing { NONE, SIGNAL, LEFT, RIGHT, BOTH }
 var move_failure:=""
 var auto_side:=0
 var auto_time:=0.0
@@ -57,13 +58,23 @@ func update_glance(yaw: float,dt: float) -> void:
 func side_checked(side: int) -> bool:
 	return left_check>0 if side<0 else right_check>0
 
-# A signal is required on every move. Practice also checks the driver's
-# view on lane changes. In short drives a fresh side check is mandatory
-# for turns, and a lane change consumes any earlier mirror check.
-func missing_input(car,side: int,require_glance:=true) -> Missing:
+# Snapshot both independent check windows at turn-in. A look during the
+# bend cannot retroactively change which side the driver missed.
+func missing_input(car,side: int,move: Move) -> Missing:
 	if not signalled(car,side): return Missing.SIGNAL
-	if require_glance and not side_checked(side): return Missing.GLANCE
+	if move==Move.SHORT_LANE: return Missing.NONE
+	if move==Move.TURN and side>0 and not side_checked(-1):
+		return Missing.LEFT if side_checked(1) else Missing.BOTH
+	if not side_checked(side): return Missing.LEFT if side<0 else Missing.RIGHT
 	return Missing.NONE
+
+func right_turn_hint(car) -> String:
+	match missing_input(car,1,Move.TURN):
+		Missing.SIGNAL: return "X 우측 깜빡이 · Q와 E로 양쪽 확인"
+		Missing.BOTH: return "Q 왼쪽 · E 오른쪽 모두 확인"
+		Missing.LEFT: return "Q로 왼쪽에서 오는 차 확인"
+		Missing.RIGHT: return "E로 오른쪽 확인"
+	return "전방을 다시 살피고 안전할 때 우회전"
 
 func assess_move(game,side: int,turn: bool,missing: Missing) -> bool:
 	var action:=("좌회전" if side<0 else "우회전") if turn else ("왼쪽 차로로 옮기기" if side<0 else "오른쪽 차로로 옮기기")
@@ -71,13 +82,16 @@ func assess_move(game,side: int,turn: bool,missing: Missing) -> bool:
 		move_failure=("좌측" if side<0 else "우측")+" 방향지시등 미사용"
 		var key:="Z" if side<0 else "X"
 		return fail(game,"방향지시등 미사용","%s 전에 %s 키로 %s 방향지시등을 켜세요. 거울과 옆 창으로 주변 차량을 확인한 뒤 움직이세요."%[action,key,"왼쪽" if side<0 else "오른쪽"])
-	if missing==Missing.GLANCE:
-		var direction:="좌측" if side<0 else "우측"
+	if missing!=Missing.NONE:
+		var direction:="좌우" if missing==Missing.BOTH else ("좌측" if missing==Missing.LEFT else "우측")
 		move_failure=direction+" 미확인"
-		var key:="Q" if side<0 else "E"
-		var tip:="%s 전에 %s 키로 %s을 살피세요. 확인 표시가 뜬 뒤 %d초 안에 진입하세요."%[action,key,direction,int(CHECK_WINDOW)]
-		if turn and last_crossing>-INF: tip+=" 차로를 바꿨다면 회전 전에 다시 확인하세요."
-		return fail(game,direction+" 미확인",tip)
+		var key:="Q" if missing==Missing.LEFT else "E"
+		var tip:="%s 전에 %s 키로 %s을 살피세요."%[action,key,direction]
+		if turn and side>0:
+			tip="우회전 전에는 Q로 왼쪽에서 오는 차를, E로 오른쪽을 확인하세요."
+		tip+=" 확인은 %d초간 유효합니다."%int(CHECK_WINDOW)
+		if turn and last_crossing>-INF: tip+=" 차로를 바꿨다면 다시 확인하세요."
+		return fail(game,move_failure,tip)
 	# Each manoeuvre needs a new look. Holding the same view across
 	# two dividers must not automatically credit a second check.
 	left_check=0

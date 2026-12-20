@@ -104,6 +104,22 @@ func check_hud() -> void:
 	check(g.state==Game.State.DRIVING and not g.short_rules.side_checked(1)
 		and g.hud.glance_labels[1].text.contains("깜빡이"),"lane change consumes the check and preserves an active indicator")
 
+func check_right_prompts() -> void:
+	await start(2)
+	press_key(KEY_X)
+	hold(1)
+	check(g.hud.hint_label.text.contains("Q") and g.hud.hint_label.text.contains("E"),
+		"right turn asks for both checks after indicating")
+	hold(22,1)
+	check(g.hud.hint_label.text.contains("Q") and g.hud.hint_label.text.contains("왼쪽"),
+		"looking right leaves a prompt for the left approach")
+	hold(24,-1)
+	check(g.hud.glance_labels[0].visible and g.hud.glance_labels[1].visible and g.hud.hint_label.text.contains("전방"),
+		"both checks visible before returning attention to the road")
+	hold(225)
+	check(g.short_rules.side_checked(-1) and not g.short_rules.side_checked(1) and g.hud.hint_label.text.contains("E"),
+		"the earlier right check expires independently of the later left check")
+
 func run() -> void:
 	g=load("res://main.tscn").instantiate()
 	g.profile.persist=false
@@ -113,6 +129,7 @@ func run() -> void:
 	await check_lines()
 	await check_turns()
 	await check_hud()
+	await check_right_prompts()
 	g.sound.shutdown()
 	g.free()
 	quit(1 if failed else 0)

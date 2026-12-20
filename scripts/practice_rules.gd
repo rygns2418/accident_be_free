@@ -38,7 +38,7 @@ func movement(game,previous: float,old_x: float,s: float,x: float) -> bool:
 		if absf(line-crossed_line)<.1 and game.elapsed-last_crossing<.7: return false
 		crossed_line=line
 		last_crossing=game.elapsed
-	if assess_move(game,side,turn,missing_input(car,side)): return true
+	if assess_move(game,side,turn,missing_input(car,side,Move.TURN if turn else Move.PRACTICE_LANE)): return true
 	if not turn:
 		var warning:=merge_risk(game.course,s,crossed_line+side*1.8,car.speed)
 		if not warning.is_empty(): return fail(game,"진입 간격 부족",warning)

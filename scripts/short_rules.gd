@@ -66,7 +66,7 @@ func evaluate(game,previous: Vector3,dt: float) -> bool:
 	var side:=lane_change(game,previous,p)
 	if side:
 		pending_side=0
-		if assess_move(game,side,false,missing_input(car,side,false)): return true
+		if assess_move(game,side,false,missing_input(car,side,Move.SHORT_LANE)): return true
 	var heading: float=-car.basis.z.x
 	if absf(heading)<START_COMPONENT or not in_turn_zone(game,p):
 		pending_side=0
@@ -77,7 +77,7 @@ func evaluate(game,previous: Vector3,dt: float) -> bool:
 	# or an aborted start, but a late look in the middle of a turn cannot pass.
 	if side!=pending_side:
 		pending_side=side
-		pending_input=missing_input(car,side)
+		pending_input=missing_input(car,side,Move.TURN)
 	if absf(heading)<TURN_COMPONENT: return false
 	turn_side=side
 	pending_side=0

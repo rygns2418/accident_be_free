@@ -1848,9 +1848,7 @@ func inside_goal() -> bool:
 
 func right_turn_hint() -> String:
 	if short_rules.turn_side==1: return "전방과 오른쪽을 살피며 차로 유지"
-	if driver.turn_signal!=1: return "X 우측 깜빡이 · 회전 전 E 오른쪽 확인"
-	if not short_rules.side_checked(1): return "회전 전 E로 오른쪽 확인" if stage!=1 else "차로 변경 후 E로 오른쪽 다시 확인"
-	return "전방을 다시 살피고 안전할 때 우회전"
+	return short_rules.right_turn_hint(driver)
 
 func update_hud() -> void:
 	if course:
@@ -1897,7 +1895,7 @@ func update_hud() -> void:
 			hint = "Q로 왼쪽 주시 · 주변 신호로 안전 시점 확인"
 	elif stage == 0:
 		if crossing_car.position.x >= ALLEY_CLEAR_X:
-			objective = "앞·오른쪽 확인 후 우회전"
+			objective = "좌우 확인 후 우회전"
 			hint = right_turn_hint()
 	elif crossing:
 		if crossing.stopped and not crossing.cleared:
@@ -1909,7 +1907,7 @@ func update_hud() -> void:
 			hint = "정지선 가까이에서 다시 멈추세요"
 	elif used_right_lane:
 		objective = "3차로 따라 우회전"
-		hint = right_turn_hint() if pos.z<11 or short_rules.turn_side else "3차로 유지 · 교차로 접근 시 우측 재확인"
+		hint = right_turn_hint() if pos.z<11 or short_rules.turn_side else "3차로 유지 · 교차로 접근 시 좌우 재확인"
 	elif s2_right_passed:
 		objective = "지금 오른쪽 3차로로 회피 →"
 		hint = "앞차와 오른쪽 차를 살피며 3차로 진입" if driver.turn_signal==1 else "X 우측 깜빡이 · 3차로 진입"

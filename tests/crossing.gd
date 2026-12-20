@@ -163,7 +163,7 @@ func check_yield() -> void:
 		await physics_frame
 	check(g.crossing.cleared and g.crossing.walker.position.x>1.75 and bumper_gap()>0,
 		"holding the brake lets the walker reach the right pavement")
-	await drive_corner(1)
+	await drive_corner([-1,1])
 	check(g.state==Game.State.CLEAR and g.turned and g.inside_goal(),
 		"yielding permits a full right turn and finish at %s"%g.driver.position)
 	check(absf(g.report.get("stop_margin",-1)-margin)<.1 and g.report.brake_distance>17,
@@ -173,11 +173,12 @@ func check_yield() -> void:
 	press_key(KEY_ENTER)
 	check(g.state==Game.State.MENU and g.stage==0 and g.crossing==null,"completion returns to stage selection")
 
-func drive_corner(glance: int) -> void:
+func drive_corner(glances: Array) -> void:
 	# Steer through the corner with the same driving physics as a player.
-	for i in 20:
-		g.simulate(DT,false,false,true,0,glance)
-		await physics_frame
+	for glance: int in glances:
+		for i in 24:
+			g.simulate(DT,false,false,true,0,glance)
+			await physics_frame
 	var path:=Curve3D.new()
 	path.add_point(g.driver.position)
 	var z:=g.street.goal.z
@@ -193,17 +194,29 @@ func drive_corner(glance: int) -> void:
 		await physics_frame
 
 func check_turn_rules() -> void:
-	for action in ["cancel","wrong","hazards","no glance","wrong glance"]:
+	# Identical braking and steering on every run. The two scans may be
+	# performed in either order and the signal is checked first.
+	for test in [
+		["cancel",KEY_X,[-1,1],"방향지시등"],
+		["wrong",KEY_Z,[-1,1],"방향지시등"],
+		["hazards",KEY_F,[0,0],"방향지시등"],
+		["no glance",KEY_NONE,[0,0],"좌우 미확인"],
+		["only Q",KEY_NONE,[-1,0],"우측 미확인"],
+		["only E",KEY_NONE,[0,1],"좌측 미확인"],
+		["E then Q",KEY_NONE,[1,-1],""],
+	]:
 		await stop_before_line()
 		while not g.crossing.cleared and g.elapsed<9 and g.state==Game.State.DRIVING:
 			g.simulate(DT,false,false,true,0,0)
 			await physics_frame
-		match action:
-			"cancel": press_key(KEY_X)
-			"wrong": press_key(KEY_Z)
-			"hazards": press_key(KEY_F)
-		await drive_corner(0 if action=="no glance" else (-1 if action=="wrong glance" else 1))
-		var expected:="우측 미확인" if action.ends_with("glance") else "방향지시등"
+		var action: String=test[0]
+		var expected: String=test[3]
+		if test[1]!=KEY_NONE: press_key(test[1])
+		await drive_corner(test[2])
+		if expected.is_empty():
+			check(g.state==Game.State.CLEAR and g.turned and g.inside_goal(),
+				"06 checking E then Q also permits the full right turn")
+			continue
 		check(g.state==Game.State.CRASHED and g.report.title.begins_with("FAIL") and g.report.title.contains(expected)
 			and g.report.get("move_failure","").contains(expected) and not g.recorder.active,
 			"06 after yielding, %s reports the missing input at the corner, even with auto replay"%action)

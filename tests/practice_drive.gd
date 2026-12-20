@@ -22,7 +22,7 @@ func run() -> void:
 	var r:=road.route
 	var signalled:={}
 	var checked:={}
-	var glance_until:=0.0
+	var scan_started:=-INF
 	var slowest:=0.0
 	var last_danger:=-1.0
 	var max_speed:=0.0
@@ -44,14 +44,16 @@ func run() -> void:
 				if not signalled.has(turn):
 					if g.driver.turn_signal!=side: g.driver.signal_turn(side)
 					signalled[turn]=s
-				# Briefly look into the turn on approach. Recheck when
-				# pulling away after a light or a long wait behind traffic.
+				# Check the left approach, then the right curb when turning
+				# right. Repeat after a wait for traffic or a green light.
 				var entry:=ahead-absf(r.signal_turns[turn])
 				if g.practice_mode and entry>0 and entry<12 and v>.8:
-					if g.elapsed>=glance_until+2.3 or not checked.has(turn):
+					if g.elapsed-scan_started>=2.6: scan_started=g.elapsed
+					var phase:=g.elapsed-scan_started
+					if phase<.32: glance=-1
+					elif side>0 and phase>=.55 and phase<.87: glance=1
+					if road.rules.side_checked(-1) and road.rules.side_checked(side):
 						checked[turn]=s
-						glance_until=g.elapsed+.32
-					if g.elapsed<glance_until: glance=side
 		for k in r.lights.size():
 			var gap:=r.stop_line(r.lights[k])-s-4
 			if gap>=-.5 and gap<=68 and r.phase(k,g.elapsed)!=0:
@@ -88,7 +90,7 @@ func run() -> void:
 	check(g.state==Game.State.CLEAR and road.passed==7,r.start_label+" to "+r.end_label+" complete")
 	check(road.violations==0 and signalled.size()==5,"signalled all five turns and obeyed lights")
 	if g.practice_mode:
-		check(checked.size()==5,"looked toward each of the five turns")
+		check(checked.size()==5,"checked left before all five turns and right as well before right turns")
 	check(g.recorder.practice_frames.size()==5,"saved all five revisit points")
 	if g.practice_mode and run_seed==1 and target_kmh==48:
 		check(road.rules.hazard_count>=2 and road.rules.responses>=2,"braked for both a crossing vehicle and a stopping lead")

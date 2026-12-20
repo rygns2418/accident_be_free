@@ -2,7 +2,7 @@ extends "res://tests/controls.gd"
 
 # Exercise real roads and moving hazards. Only the inputs vary between the
 # successful drive and the missing-indicator or missing-glance attempts.
-enum Omit { NONE, LANE_SIGNAL, TURN_SIGNAL, TURN_GLANCE }
+enum Omit { NONE, LANE_SIGNAL, TURN_SIGNAL, TURN_LEFT_CHECK, TURN_RIGHT_CHECK }
 
 func turn_path() -> Curve3D:
 	var path:=Curve3D.new()
@@ -53,7 +53,14 @@ func drive(stage: int,omit: Omit) -> void:
 	if stage==1:
 		await approach_lane(omit)
 	else:
-		if stage==0: await approach_alley()
+		if stage==0:
+			await approach_alley()
+			# The left check used to yield at the alley can expire before
+			# departure. A fresh right check must not renew the left one.
+			if omit==Omit.TURN_LEFT_CHECK:
+				for i in 255:
+					g.simulate(DT,false,false,true,0,0)
+					await physics_frame
 		if omit!=Omit.TURN_SIGNAL: press_key(KEY_X)
 	var path:=turn_path()
 	var scan_at:=g.elapsed if stage==0 else -1.0
@@ -74,16 +81,21 @@ func drive(stage: int,omit: Omit) -> void:
 					scan_at=g.elapsed
 					check(g.used_right_lane and g.driver.turn_signal==0,"02 countersteering cancels the lane-change signal before the turn")
 					if omit!=Omit.TURN_SIGNAL: press_key(KEY_X)
-				if scan_at>=0 and g.elapsed-scan_at<.45: look=1
+				if scan_at>=0:
+					var dt:=g.elapsed-scan_at
+					if dt<.45: look=-1
+					elif dt<.9: look=1
 			2:
 				speed=6.8 if p.z>9.5 else 4.4
-				if p.z<39 and p.z>35: look=1
+				if p.z<39 and p.z>36: look=1
+				elif p.z<=36 and p.z>33: look=-1
 				if p.z<3.1 and ramp_waiting:
 					ramp_waiting=g.s3_phase()!=&"ped_green" or g.s3_phase_remaining()<4 or g.s3_has_clearing_car(p.x)
 					brake=ramp_waiting
 					look=-1
 				if not ramp_waiting: speed=5.8 if p.x<24 else 9.5
-		if omit==Omit.TURN_GLANCE and look==1: look=0
+		if omit==Omit.TURN_RIGHT_CHECK and look==1: look=0
+		if omit==Omit.TURN_LEFT_CHECK and look==-1: look=0
 		g.simulate(DT,not brake and g.driver.speed<speed,false,brake,steering(path),look)
 		await physics_frame
 	var label:="%02d %s at %.2f s %s (%s)"%[stage+1,Omit.keys()[omit],g.elapsed,g.driver.position,g.report.get("title","unfinished")]
@@ -91,9 +103,15 @@ func drive(stage: int,omit: Omit) -> void:
 		check(g.state==Game.State.CLEAR and g.inside_goal() and g.turned and g.short_rules.turn_side==1,"drive to the goal "+label)
 		if stage==2: check(g.s3_safe_committed,"03 waits for traffic at the top of the ramp")
 	else:
-		var reason:="우측" if omit==Omit.TURN_GLANCE else "방향지시등"
+		var reason:="방향지시등"
+		var key:="X"
+		if omit==Omit.TURN_RIGHT_CHECK:
+			reason="우측 미확인"
+			key="E"
+		elif omit==Omit.TURN_LEFT_CHECK:
+			reason="좌측 미확인"
+			key="Q"
 		var title:String=g.report.get("title","")
-		var key:="E" if omit==Omit.TURN_GLANCE else "X"
 		check(g.state==Game.State.CRASHED and title.contains("FAIL") and title.contains(reason)
 			and g.report.get("detail","").contains(key) and not g.recorder.can_resume,"missing input "+label)
 		if stage==1:
@@ -109,7 +127,8 @@ func run() -> void:
 	for stage in 3:
 		if stage==1: await drive(stage,Omit.LANE_SIGNAL)
 		await drive(stage,Omit.TURN_SIGNAL)
-		await drive(stage,Omit.TURN_GLANCE)
+		await drive(stage,Omit.TURN_LEFT_CHECK)
+		await drive(stage,Omit.TURN_RIGHT_CHECK)
 		await drive(stage,Omit.NONE)
 	g.sound.shutdown()
 	g.free()

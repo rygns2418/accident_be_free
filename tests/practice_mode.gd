@@ -38,6 +38,10 @@ func run() -> void:
 	check(not g.course.practice_enabled and not g.hud.practice_panel,"free drive restores ungraded controls")
 	approach_turn()
 	check(g.state==Game.State.DRIVING and g.course.distance>12,"free drive permits gate entry without a signal or glance")
+	g.begin(g.HOME_INDEX,42)
+	await physics_frame
+	approach_turn()
+	check(g.state==Game.State.DRIVING and g.course.distance>12,"free drive permits a right turn without signalling or checking either side")
 	await clean_road(2330,-1.72)
 	cross_lane(-1)
 	check(g.state==Game.State.DRIVING,"free drive permits a lane change without a signal or glance")
@@ -65,21 +69,47 @@ func missed_side(side: int) -> bool:
 	return g.state==Game.State.CRASHED and g.report.title.contains(title) and g.report.detail.contains("Q" if side<0 else "E")
 
 func check_first_turns() -> void:
+	press_key(KEY_T)
+	press_key(KEY_Z)
+	approach_turn()
+	check(missed_side(-1) and not g.recorder.active,"the left turn still requires the left check")
+	press_key(KEY_T)
+	press_key(KEY_Z)
+	scan(-1)
+	approach_turn()
+	check(g.state==Game.State.DRIVING and g.course.distance>12 and not g.course.rules.side_checked(-1),
+		"the left turn still accepts Z and Q alone after rewind")
+
+	# At the station exit the car turns right onto a through road.
+	g.begin(g.HOME_INDEX,42)
+	await physics_frame
+	press_key(KEY_X)
+	approach_turn()
+	check(g.state==Game.State.CRASHED and not g.recorder.active and g.report.title.contains("좌우 미확인")
+		and g.report.detail.contains("Q") and g.report.detail.contains("E"),"X alone reports both missing views at a right turn")
 	for side in [-1,1]:
-		if side<0:
-			press_key(KEY_T)
-		else:
-			g.begin(g.HOME_INDEX,42)
-			await physics_frame
-		var key:=KEY_Z if side<0 else KEY_X
-		press_key(key)
-		approach_turn()
-		check(missed_side(side) and not g.recorder.active,"signal alone fails on first turn, side %d"%side)
 		press_key(KEY_T)
-		press_key(key)
+		press_key(KEY_X)
 		scan(side)
 		approach_turn()
-		check(g.state==Game.State.DRIVING and g.course.distance>12 and not g.course.rules.side_checked(side),"rewind, signal and check allow first turn and consume check, side %d"%side)
+		check(missed_side(-side),"right turn reports just the missing side after checking %d"%side)
+	g.begin(g.HOME_INDEX,42)
+	await physics_frame
+	press_key(KEY_X)
+	scan(-1)
+	scan(0,240)
+	scan(1)
+	approach_turn()
+	check(missed_side(-1),"a fresh right check cannot renew an expired left check")
+	for first in [-1,1]:
+		g.begin(g.HOME_INDEX,42)
+		await physics_frame
+		press_key(KEY_X)
+		scan(first)
+		scan(-first)
+		approach_turn()
+		check(g.state==Game.State.DRIVING and g.course.distance>12 and not g.course.rules.side_checked(-1)
+			and not g.course.rules.side_checked(1),"right turn accepts either order, consumes both checks, first %d"%first)
 
 func check_signal_history() -> void:
 	var car:=g.driver
