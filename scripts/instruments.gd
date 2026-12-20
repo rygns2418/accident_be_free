@@ -1,6 +1,8 @@
 extends Control
 const F = preload("res://fonts/Pretendard-Regular.woff2")
 const B = preload("res://fonts/Pretendard-Bold.woff2")
+const Shorts = preload("res://scripts/short_stages.gd")
+const Crossing = preload("res://scripts/crossing_street.gd")
 var speed := 0
 var km := 76
 var stage := 0
@@ -27,7 +29,7 @@ func read(car, section: int, remaining: float, turned: bool, right_lane: bool, c
 		car_pos=car.position
 		facing=-car.basis.z
 		queue_redraw()
-	is_turn=stage<3 and not turned
+	is_turn=stage in [0,1,2,Shorts.CROSSING] and not turned
 	nav_hint="목적지까지"
 	var meters:=remaining
 	if is_turn:
@@ -40,6 +42,8 @@ func read(car, section: int, remaining: float, turned: bool, right_lane: bool, c
 			nav_hint="3차로 진입"
 			meters=maxf(0.0,car.position.z-22)
 		elif stage==2: nav_hint="우측 분기"
+		elif stage==Shorts.CROSSING:
+			meters=maxf(0.0,car.position.z-Crossing.SOUTH-car.HALF_LENGTH)
 		if meters<=.2: nav_hint="주변 확인"
 	km=roundi(meters)
 	speed=roundi(absf(car.speed)*3.6)

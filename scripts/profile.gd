@@ -33,7 +33,7 @@ func save() -> void:
 func category(stage: int, practice:=false) -> String:
 	# The retired test circuit used slot 6 in the old course table.
 	if stage==preload("res://scripts/home_route.gd").HOME_INDEX: return "home_practice" if practice else "home"
-	if stage>=preload("res://scripts/dongtan_route.gd").INDEX: return "practice" if practice else "course"
+	if preload("res://scripts/course_catalog.gd").DIRECTIONS.has(stage): return "practice" if practice else "course"
 	return "lesson"
 
 func best(stage: int, practice:=false) -> int:

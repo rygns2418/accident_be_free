@@ -34,8 +34,8 @@ func run() -> void:
 		pad.button_index=direction
 		g._unhandled_input(pad)
 	check(g.course==station,"gamepad mode selection keeps the same station preview")
-	g.show_menu(7)
-	g.begin(7)
+	g.show_menu(99)
+	g.begin(99)
 	check(g.course==station and g.state==Game.State.MENU,"invalid course index cannot open or start a drive")
 	press_key(KEY_N)
 	check(g.stage==1 and g.driver.short_drive,"N returns to the selected short drive")

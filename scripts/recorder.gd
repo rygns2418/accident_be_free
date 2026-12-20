@@ -2,6 +2,7 @@ extends RefCounted
 
 # Rewind uses snapshots instead of running physics backwards. State belonging to the
 # current scene is retained for eight seconds and dropped on every scene change.
+const Shorts = preload("res://scripts/short_stages.gd")
 const SECONDS := 8.0
 const HZ := 20.0
 const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","signal_turn_time","signal_center_time","auto_cancelled_side","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
@@ -32,6 +33,7 @@ const METRICS := ["checked_left","checked_right","front_return","pass_checked","
 func bind(g) -> void:
 	actors.append(g.driver)
 	for car in g.traffic: actors.append(car)
+	if g.crossing: actors.append(g.crossing.walker)
 	if g.bay_car: actors.append(g.bay_car.indicator)
 	for node in g.s3_walkers+g.s4_granny_limbs: actors.append(node)
 	for legs in g.s3_walker_legs:
@@ -62,7 +64,13 @@ func measure(g,dt: float) -> void:
 	if d.turn_signal==1: used_signal=true
 	var lateral: float = d.speed*d.speed*absf(tan(d.wheel_angle))/d.WHEELBASE
 	if lateral>4.2 or absf(d.drive_load)>7.5: discomfort+=dt
-	var danger: bool = not g.course and [g.crossing_started and d.position.z<13,g.s2_lead_braked,g.s3_entered_ramp,g.s4_granny_active,g.s5_lead_active][g.stage]
+	var danger := false
+	match g.stage:
+		0: danger = g.crossing_started and d.position.z<13
+		1: danger = g.s2_lead_braked
+		2: danger = g.s3_entered_ramp
+		3: danger = g.s4_granny_active
+		4: danger = g.s5_lead_active
 	if danger and danger_at<0: danger_at=g.elapsed
 	if danger and d.braking and brake_at<0: brake_at=g.elapsed
 	for car in g.traffic:
@@ -79,7 +87,7 @@ func grade(stage: int) -> int:
 	if stage in [0,1] and not checked_right: penalty+=10
 	if stage==1 and front_return<0: penalty+=14
 	if stage==1 and not pass_checked: penalty+=6
-	if stage<3 and not used_signal: penalty+=8
+	if (stage<3 or stage==Shorts.CROSSING) and not used_signal: penalty+=8
 	if stage==4 and max_speed*3.6>30.5: penalty+=12
 	return maxi(0,100-penalty)
 
@@ -177,6 +185,7 @@ func apply(g, t: float, rewind:=false) -> void:
 		g.course.display_distance=f.course[0]
 		g.course.refresh_lights(stamp)
 	g.street.set_signal(f.red)
+	if g.crossing: g.crossing.update_visuals(stamp)
 	g.s3_cycle_time=f.phase
 	if g.stage==2:
 		g.update_s3_signal_visuals()

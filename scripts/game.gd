@@ -51,7 +51,9 @@ const S5_LEAD_TRIGGER_Z := 75.5
 const S5_STRAGGLER_START_X := 4.45
 const S5_STRAGGLER_CLEAR_X := 0.10
 const S5_STRAGGLER_STOP_X := -12.5
-const STAGE_COUNT := 5
+const Shorts = preload("res://scripts/short_stages.gd")
+const Crossing = preload("res://scripts/crossing.gd")
+var crossing: Crossing
 const Catalog = preload("res://scripts/course_catalog.gd")
 const HOME_INDEX := Catalog.Home.HOME_INDEX
 const Route = preload("res://scripts/dongtan_route.gd")
@@ -101,7 +103,7 @@ var oncoming_triggered := false
 var s2_lead_car: Traffic
 var s2_tail_car: Traffic
 var s2_right_car: Traffic
-var s2_manual_pedal := false
+var manual_pedal := false
 var s2_tail_attacking := false
 var s2_right_started := false
 var s2_saw_right := false
@@ -209,7 +211,8 @@ func load_stage(index: int) -> void:
 	if pending and pending.is_valid(): pending.kill()
 	report.clear()
 	sound.activate(false)
-	sound.station_course=index>=Route.INDEX
+	sound.station_course=Catalog.DIRECTIONS.has(index)
+	crossing=null
 	mouse_drag=false
 	mouse_yaw=0
 	recorder=Recorder.new()
@@ -231,7 +234,7 @@ func load_stage(index: int) -> void:
 	s2_lead_car = null
 	s2_tail_car = null
 	s2_right_car = null
-	s2_manual_pedal = false
+	manual_pedal = false
 	s2_tail_attacking = false
 	s2_right_started = false
 	s2_saw_right = false
@@ -298,7 +301,7 @@ func load_stage(index: int) -> void:
 	hazard_enabled_at = -10.0
 	stage = index
 	elapsed = 0
-	used_right_lane = stage == 0 or stage == 3 or stage == 4
+	used_right_lane = stage in [0,3,4,Shorts.CROSSING]
 	turned = false
 	course=null
 	if Catalog.DIRECTIONS.has(stage):
@@ -306,9 +309,16 @@ func load_stage(index: int) -> void:
 		course=Catalog.DIRECTIONS[stage].world.new()
 	# Keep the original project name and user:// profile location.
 	get_window().title="일반 코스 · Accident Befree" if course else ProjectSettings.get_setting("application/config/name")
-	street=course if course else Street.new()
+	if stage==Shorts.CROSSING:
+		crossing=Crossing.new()
+		street=crossing.road
+	else:
+		street=course if course else Street.new()
 	world_view.add_child(street)
 	street.build(stage)
+	# Stationary queue trim can share the static scenery batches. Keep the
+	# articulated pedestrian and player car out of those batches.
+	if crossing: crossing.populate_queue(traffic)
 	street.finish_world(profile.values.economy)
 	driver = Driver.new()
 	street.add_child(driver)
@@ -322,6 +332,9 @@ func load_stage(index: int) -> void:
 	driver.long_approach = stage == 1
 	apply_settings()
 	if course: return
+	if crossing:
+		crossing.start_walk()
+		return
 	if stage == 0:
 		street.set_signal(false)
 		prepare_inbound_car()
@@ -367,9 +380,9 @@ func choose_direction(slot: int) -> void:
 		show_menu(choices[slot])
 
 func show_menu(index: int) -> void:
-	if index<0 or (index>=STAGE_COUNT and not Catalog.DIRECTIONS.has(index)): return
+	if index not in Shorts.IDS and not Catalog.DIRECTIONS.has(index): return
 	state = State.MENU
-	if index<STAGE_COUNT: last_short=index
+	if index in Shorts.IDS: last_short=index
 	load_stage(index)
 	driver.exterior.visible = true
 	driver.cockpit.visible = false
@@ -392,6 +405,7 @@ func menu_camera() -> void:
 	var orbit := sin(orbit_clock*.17)*.23
 	var offset := Vector3(-1.86+orbit,1.52+sin(orbit_clock*.16)*.12,6.1)
 	if stage in [1,3,4]: offset.x=-2.45+orbit
+	if crossing: offset=Vector3(-2.05+orbit,2.12,7.1)
 	if course: offset=Vector3(-3.1+orbit,2.35,7.4)
 	if stage==2: offset.x=-2.0+orbit
 	preview.position=base+offset
@@ -412,17 +426,17 @@ func apply_settings() -> void:
 	if world_view.msaa_3d!=aa: world_view.msaa_3d=aa
 
 func begin(index: int,run_seed:=-1) -> void:
-	if index<0 or (index>=STAGE_COUNT and not Catalog.DIRECTIONS.has(index)): return
+	if index not in Shorts.IDS and not Catalog.DIRECTIONS.has(index): return
 	load_stage(index)
 	state = State.DRIVING
 	if course:
 		course.configure_practice(practice_mode,randi() if run_seed<0 else run_seed)
 		course.populate(self)
-	if stage == 1:
-		driver.gear=3
-		driver.rpm=790.0+S2_CRUISE_SPEED*161.0
-		driver.speed = S2_CRUISE_SPEED
-		driver.velocity = Vector3.FORWARD * S2_CRUISE_SPEED
+	if stage == 1 or crossing:
+		driver.gear=2 if crossing else 3
+		driver.speed=Crossing.START_SPEED if crossing else S2_CRUISE_SPEED
+		driver.rpm=790.0+driver.speed*(224.0 if crossing else 161.0)
+		driver.velocity=Vector3.FORWARD * driver.speed
 	driver.set_view(preferred_view)
 	recorder.bind(self)
 	recorder.capture(self,true)
@@ -441,8 +455,8 @@ func primary() -> void:
 		State.CLEAR:
 			if course:
 				show_menu(stage)
-			elif stage + 1 < STAGE_COUNT:
-				begin(stage + 1)
+			elif stage != Shorts.IDS.back():
+				begin(Shorts.adjacent(stage,1))
 			else:
 				show_menu(0)
 		State.PAUSED:
@@ -492,7 +506,7 @@ func _notification(what: int) -> void:
 
 func browse_step(step: int) -> void:
 	if not course:
-		show_menu(posmod(stage+step,STAGE_COUNT))
+		show_menu(Shorts.adjacent(stage,step))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and event.pressed and state==State.DRIVING:
@@ -570,8 +584,8 @@ func _input(event: InputEvent) -> void:
 	elif key==KEY_T and state==State.CRASHED: rewind()
 	elif state==State.MENU:
 		match key:
-			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
-				if not course: show_menu(key-KEY_1)
+			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6:
+				if not course: show_menu(Shorts.IDS[key-KEY_1])
 				else: choose_direction(key-KEY_1)
 			KEY_UP,KEY_LEFT:
 				if course: select_course_mode(not practice_mode)
@@ -1674,9 +1688,9 @@ func update_alley_encounter(dt: float, nose_z: float) -> void:
 func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, glance: float) -> void:
 	if state!=State.DRIVING: return
 	elapsed += dt
-	if stage == 1 and (gas or service_brake or brake):
-		s2_manual_pedal = true
-	var hold_speed := stage == 1 and not s2_manual_pedal and elapsed <= S2_AUTO_CRUISE_TIME
+	if (stage == 1 or crossing) and (gas or service_brake or brake):
+		manual_pedal = true
+	var hold_speed := not manual_pedal and ((stage == 1 and elapsed <= S2_AUTO_CRUISE_TIME) or (crossing and elapsed <= Crossing.COAST_AFTER))
 	var previous_speed := driver.speed
 	for vehicle in traffic:
 		if vehicle.visible:
@@ -1712,13 +1726,17 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 		update_stage4_encounter()
 		if state != State.DRIVING:
 			return
-	else:
+	elif stage == 4:
 		update_stage5_encounter()
 		if state != State.DRIVING:
 			return
-	if stage != 3 and stage != 4:
+	elif crossing:
+		crossing.tick(self, north_z)
+		if state != State.DRIVING:
+			return
+	if stage in [0,1,2]:
 		update_oncoming_car(dt, north_z)
-	if advance_traffic(dt, true):
+	if not crossing and advance_traffic(dt, true):
 		return
 	var pos := driver.position
 	if stage == 1 and pos.x > 2.6 and pos.x < 5.8 and pos.z > street.cross_z+4.9 and pos.z < street.start.z:
@@ -1734,7 +1752,7 @@ func simulate(dt: float, gas: bool, service_brake: bool, brake: bool, turn: floa
 	recorder.capture(self)
 	if inside_goal() and used_right_lane and (stage != 0 or entered_road) and (stage != 3 or (s4_yielded and s4_granny_cleared)) and (stage != 4 or s5_straggler_cleared):
 		state = State.CLEAR
-		var next_text := "다음 구간   →" if stage + 1 < STAGE_COUNT else "처음으로   →"
+		var next_text := "다음 구간   →" if stage != Shorts.IDS.back() else "처음으로   →"
 		var points := recorder.grade(stage)
 		profile.complete(stage,points)
 		record_result("목적지 도착", "주행 완료", next_text,true)
@@ -1754,13 +1772,19 @@ func finish_crash(collider: Object, normal: Vector3) -> void:
 	if collider is Traffic:
 		var traffic_velocity: Vector3 = -collider.basis.z * collider.speed
 		relative_velocity -= traffic_velocity
-	driver.show_crash_view(collider)
+	if crossing and collider==crossing.walker: crossing.show_contact(driver)
+	else: driver.show_crash_view(collider)
 	var impact := driver.play_impact(normal, -relative_velocity.dot(normal))
 	pending=impact
 	sound.cue("impact",clampf(relative_velocity.length()*.08,.22,.96))
 	var title := "접촉 사고"
 	var detail := "주변 차량이나 도로 시설물에 닿았습니다.\n같은 구간에서 다시 출발할 수 있어요."
-	if collider == oncoming_car:
+	if crossing and collider == crossing.walker:
+		title = "횡단보도 보행자 충돌"
+		detail = "왼쪽 차들에 가려진 보행자가 이미 건너고 있었어요. 옆 차로가 멈춰 있으면 미리 감속하고 정지선 앞에서 멈추세요."
+	elif crossing and collider is Traffic:
+		detail = "신호 대기 중인 차량과 부딪혔어요. 오른쪽 차로를 따라 정지선 앞에 멈추세요."
+	elif collider == oncoming_car:
 		detail = "우회전 중 중앙선을 넘어 반대 차로를 침범했어요.\n진행 차로 안쪽으로 좁게 돌아 진입하세요."
 	elif collider == bay_car:
 		detail = "왼쪽을 보는 사이 오른쪽 차가 합류했어요.\n가속하기 전에 우회전 공간을 다시 보세요."
@@ -1863,6 +1887,14 @@ func update_hud() -> void:
 		if crossing_car.position.x >= ALLEY_CLEAR_X:
 			objective = "앞·오른쪽 확인 후 우회전"
 			hint = "우회전해 민트색 도착 구역으로 이동"
+	elif crossing:
+		if crossing.stopped and not crossing.cleared:
+			objective = "정지선 앞 대기"
+			hint = "Space 정차 유지 · 횡단보도 확인"
+		elif crossing.stopped:
+			hint = "교차로 양쪽을 살피고 우회전"
+		elif is_zero_approx(driver.speed) and pos.z<26:
+			hint = "정지선 가까이에서 다시 멈추세요"
 	elif used_right_lane:
 		objective = "3차로 따라 우회전"
 		hint = "노란 중앙선을 넘지 않게 우회전"
@@ -1994,19 +2026,26 @@ func record_result(title: String,detail: String,action: String,success: bool) ->
 		if success and course.violations>0:
 			report.detail="코스를 완주했습니다. 적색 신호에 정지선을 %d회 통과했습니다."%course.violations
 		return
+	if crossing:
+		report.brake_distance=crossing.brake_distance
+		report.stop_margin=crossing.stop_margin
 	if success:
 		var tips: Array[String]=[]
 		if stage==1:
 			if not s2_saw_right: tips.append("오른쪽 거울에서 접근하는 차를 먼저 확인하세요.")
 			elif recorder.front_return<0: tips.append("거울을 본 직후 전방의 제동등을 확인하세요.")
 			elif not recorder.pass_checked: tips.append("전방을 살핀 뒤 차로를 옮기기 전 오른쪽을 한 번 더 확인하세요.")
-		if stage<3 and not recorder.used_signal: tips.append("우회전 전 X로 방향지시등을 켜 보세요.")
+		if (stage<3 or crossing) and not recorder.used_signal: tips.append("우회전 전 X로 방향지시등을 켜 보세요.")
 		if stage in [0,2] and not recorder.checked_left: tips.append("합류 전 왼쪽 확인을 연습해 보세요.")
 		if stage==0 and not recorder.checked_right: tips.append("오른쪽 시야도 확인하세요.")
 		if stage==4 and recorder.max_speed*3.6>30.5: tips.append("스쿨존에서 최고 속도를 낮춰 보세요.")
 		if recorder.close_time>.1: tips.append("앞차와 간격을 더 확보하세요.")
 		if recorder.discomfort>.1: tips.append("감속을 조금 더 일찍 시작해 보세요.")
-		report.detail="모든 평가 항목을 충족했습니다." if tips.is_empty() else " ".join(tips.slice(0,2))
+		if crossing:
+			report.detail="정지선에 멈추고 보행자가 다 건넌 뒤 우회전했습니다."
+			if not tips.is_empty(): report.detail+=" "+tips[0]
+		else:
+			report.detail="모든 평가 항목을 충족했습니다." if tips.is_empty() else " ".join(tips.slice(0,2))
 
 func display_result(allow_auto_replay:=true) -> void:
 	if report.is_empty() or recorder.active: return
@@ -2019,8 +2058,8 @@ func start_replay() -> void:
 	if pending and pending.is_valid(): pending.kill()
 	driver.stop_impact_rumble()
 	recorder.start()
-	replay_view=1
-	driver.set_view(1)
+	replay_view=2 if crossing and crossing.contact_view else 1
+	driver.set_view(replay_view)
 	hud.show_replay(recorder)
 	step_replay(0.0)
 
@@ -2031,6 +2070,7 @@ func step_replay(dt: float) -> void:
 	var yaw:=driver.look_yaw if replay_view==0 else 0.0
 	driver.look_yaw=yaw
 	driver.update_camera(maxf(.016,dt),-yaw/Driver.GLANCE_ANGLE,true)
+	if crossing and replay_view==2 and crossing.contact_view: crossing.frame_replay(driver)
 	hud.update_replay(recorder,replay_view,driver)
 
 func seek_replay(fraction: float) -> void:
@@ -2061,6 +2101,7 @@ func stop_replay() -> void:
 	recorder.apply(self,recorder.span)
 	recorder.active=false
 	driver.set_view(1)
+	if crossing and crossing.contact_view: crossing.show_contact(driver)
 	hud.report_card(report,recorder)
 
 func rewind() -> void:

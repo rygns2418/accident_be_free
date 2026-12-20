@@ -105,7 +105,7 @@ func run() -> void:
 		if index == 0:
 			check(game.turn_started_at >= 0 and not game.street.signal_red and game.bay_car.lane == &"queue", "braking during the merge leaves a playable exit")
 		game.primary()
-		check((game.state == Game.State.DRIVING and game.stage == index + 1) if index + 1 < Game.STAGE_COUNT else game.state == Game.State.MENU, "stage result advances")
+		check((game.state == Game.State.DRIVING and game.stage == index + 1) if index + 1 < Game.Shorts.IDS.size() else game.state == Game.State.MENU, "stage result advances")
 	for camera_index in [0, 1, 2]:
 		game.begin(0)
 		game.change_view(camera_index)
@@ -919,7 +919,7 @@ func check_stage4() -> void:
 	# 1. Start state: headlights enabled, non-spoiling HUD, minimap frames player
 	game.show_menu(3)
 	await physics_frame
-	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 5, "menu previews stage 4 with five selectable stages")
+	check(game.state == Game.State.MENU and game.stage == 3 and game.hud.TITLES.size() == 6, "menu previews stage 4 with six selectable stages")
 	game.primary()
 	game.change_view(0)
 	await physics_frame
@@ -1076,7 +1076,7 @@ func check_stage5() -> void:
 	# 1. Menu preview & daytime start state (no headlights, non-spoiling HUD, valid minimap)
 	game.show_menu(4)
 	await physics_frame
-	check(game.state == Game.State.MENU and game.stage == 4 and game.hud.TITLES.size() == 5, "menu previews stage 5 with five selectable stages")
+	check(game.state == Game.State.MENU and game.stage == 4 and game.hud.TITLES.size() == 6, "menu previews stage 5 with six selectable stages")
 	game.primary()
 	game.change_view(0)
 	await physics_frame
@@ -1149,7 +1149,7 @@ func check_stage5() -> void:
 		await physics_frame
 	check(game.state == Game.State.CLEAR and not game.driver.hazards_on and game.s5_lead_cleared and game.s5_straggler_cleared and game.s5_yielded and leg_swung and min_bumper_gap > 1.5 and min_tail_gap > 3.0, "anticipatory slowdown yields cleanly without hazard lights (front gap %.2f m, tail gap %.2f m) and clears stage 5" % [min_bumper_gap, min_tail_gap])
 	game.primary()
-	check(game.state == Game.State.MENU, "clearing stage 5 returns to menu via primary action")
+	check(game.state == Game.State.DRIVING and game.stage == Game.Shorts.CROSSING and not game.course, "clearing stage 5 starts the sixth short drive")
 	# 7. Crossing the yellow centerline triggers an oncoming collision in 3rd-person
 	game.begin(4)
 	await physics_frame
