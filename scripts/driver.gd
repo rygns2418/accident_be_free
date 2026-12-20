@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Cabin = preload("res://scripts/sedan_cabin.gd")
 const Traffic = preload("res://scripts/traffic.gd")
 const PAINT := Color("#2b5365")
 const CAMERA_NAMES := ["운전석", "후방 추적", "탑뷰"]
@@ -21,7 +22,9 @@ var slope_pitch := 0.0
 var view := 0
 var active_view := -1
 var long_approach := false
-const WHEELBASE := 2.51
+const WHEELBASE := 2.85
+const STEERING_RATIO := 14.6
+const LATERAL_GRIP := 9.0
 var short_drive := false
 var throttle := 0.0
 var brake_pressure := 0.0
@@ -31,13 +34,27 @@ var reverse_wait := 0.0
 var reversing: bool:
 	get: return speed < 0.0
 var hard_braking := false
+# Mid-size 2.0 HEV. Ratios, shift points and the energy split approximate
+# a six-speed automatic sedan.
+const MOTOR_KW := 38.6
+const BATTERY_KJ := 1.5 * 3600.0
+const MASS_T := 1.59 # tonne, including driver
+const RATIOS := [4.64,2.83,1.84,1.39,1.0,.77]
+const RPM_PER_MS := 60.0 * 3.51 / (TAU * .328)
+const UP_KMH := [16.0,28.0,39.0,53.0,67.0]
+const LOAD_KMH := [10.0,16.0,26.0,37.0,46.0]
 var gear := 1
-var rpm := 820.0
+var shift_wait := 0.0
+var rpm := 0.0
+var ev := true
+var engine_hold := 0.0
+var hybrid_power := 0.0 # CHARGE -1..0, ECO 0...65, POWER .65..1
+var soc := .61
 # Normalised steering travel, after sensitivity and return smoothing.
 const SIGNAL_ARM_TRAVEL := .52
 const SIGNAL_ARM_HOLD := .14
 const SIGNAL_NEUTRAL_TRAVEL := .08
-const SIGNAL_NEUTRAL_HOLD := .20
+const SIGNAL_NEUTRAL_HOLD := .30
 const SIGNAL_COUNTER_TRAVEL := .22
 var turn_signal := 0
 var signal_armed := false
@@ -46,7 +63,12 @@ var signal_center_time := 0.0
 var auto_cancelled_side := 0
 var sensitivity := 1.0
 var comfort := 0.68
-var eye_offset := 0.0
+var column:=Node3D.new()
+var eye_offset := 0.0:
+	set(value):
+		eye_offset=value
+		# Keep the sightline between rim and cluster as the seat adjusts.
+		column.position.y=Cabin.COLUMN_HEIGHT+value*.34
 var field_of_view := COCKPIT_FOV
 var head_pitch := 0.0
 var head_roll := 0.0
@@ -65,8 +87,8 @@ var camera := Camera3D.new()
 var lamps: Array[MeshInstance3D]
 var reverse_lamps: Array[MeshInstance3D]
 var hazard_lamps: Array[MeshInstance3D] = []
-var dash_hazard_lamps: Array[MeshInstance3D] = []
-var hazard_switch_mesh: MeshInstance3D
+var cabin_finish: ShaderMaterial
+var panel:=preload("res://scripts/instruments.gd").new()
 var hazards_on := false
 var hazard_timer := 0.0
 var hazard_lit := false
@@ -122,6 +144,7 @@ func _ready() -> void:
 	# The mirror cameras render the street layer, excluding their own fittings.
 	for part: MeshInstance3D in cockpit.find_children("*", "MeshInstance3D", true, false):
 		part.layers = 2
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(camera)
 	camera.top_level = true
 	camera.near = 0.045
@@ -141,41 +164,17 @@ func make_cockpit() -> void:
 		wiper.rotation.y=side*.091
 		var arm := Art.box(cockpit,Vector3(side*.39,1.022,-1.053),Vector3(.46,.013,.015),trim)
 		arm.rotation.y=side*.22
-	Art.box(cockpit, Vector3(0, 0.92, -0.80), Vector3(1.77, 0.26, 0.60), trim)
-	Art.box(cockpit, Vector3(0, 1.052, -0.78), Vector3(1.64, 0.018, 0.43), Color("#293137"))
-	for side: float in [-1.0, 1.0]:
-		var pillar := Art.box(cockpit, Vector3(side*0.854, 1.34, -0.92), Vector3(0.074, 0.84, 0.10), trim)
-		pillar.rotation.x = 0.37
-		Art.box(cockpit, Vector3(side*0.91, 0.79, -0.04), Vector3(0.13, 0.35, 1.3), trim)
-		make_mirror(side, trim)
+	for side: float in [-1.0,1.0]:
+		make_mirror(side)
 	make_rear_view(trim)
-	make_trim(trim)
-	cockpit.add_child(steering_wheel)
-	steering_wheel.position = Vector3(-0.36, 1.01, -0.56)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.17
-	torus.outer_radius = 0.212
-	torus.rings = 64
-	torus.ring_segments = 14
-	var rim := MeshInstance3D.new()
-	rim.mesh = torus
-	rim.rotation.x = 1.19
-	rim.material_override = Art.material(Color("#273338"))
-	steering_wheel.add_child(rim)
-	Art.box(steering_wheel, Vector3.ZERO, Vector3(0.34, 0.066, 0.05), trim)
-	Art.box(steering_wheel, Vector3(0, -0.065, 0), Vector3(0.05, 0.14, 0.045), trim)
-	for side: float in [-1.0, 1.0]:
-		dash_hazard_lamps.append(Art.box(cockpit, Vector3(-0.36 + side * 0.19, 1.072, -0.78), Vector3(0.068, 0.022, 0.026), Color("#2f3c38")))
-	hazard_switch_mesh = Art.box(cockpit, Vector3(0.14, 1.072, -0.78), Vector3(0.078, 0.026, 0.026), Color("#6e2424"))
+	cabin_finish=Cabin.new().build(self)
 
-func make_mirror(side: float, trim: Color) -> void:
+func make_mirror(side: float) -> void:
 	var mount := Node3D.new()
 	mount.name = "LeftMirror" if side < 0 else "RightMirror"
 	cockpit.add_child(mount)
 	mount.position = Vector3(side*1.16, 1.18, -0.80)
 	mount.rotation.y = atan2(DRIVER_EYE.x-mount.position.x, DRIVER_EYE.z-mount.position.z)
-	Art.box(cockpit, Vector3(side*1.02, 1.05, -0.85), Vector3(0.32, 0.07, 0.10), trim)
-	Art.box(mount, Vector3.ZERO, Vector3(0.43, 0.25, 0.10), trim)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(320, 180)
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -193,21 +192,10 @@ func make_mirror(side: float, trim: Color) -> void:
 	anchor.position = mount.position + Vector3(0, 0, 0.12)
 	anchor.rotation = Vector3(-0.065, PI+side*0.35, 0)
 	anchor.remote_path = anchor.get_path_to(rear)
-	var glass := MeshInstance3D.new()
-	glass.name = "Glass"
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.39, 0.21)
-	glass.mesh = quad
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = viewport.get_texture()
-	mat.uv1_scale.x = -1.0
-	mat.uv1_offset.x = 1.0
-	glass.material_override = mat
-	mount.add_child(glass)
-	glass.position.z = 0.055
+	Cabin.mirror_glass(mount,viewport,false)
 
 func set_headlights(enabled: bool) -> void:
+	cabin_finish.set_shader_parameter("night",enabled)
 	for beam in headlights:
 		beam.visible = enabled
 	for glow in headlight_glows:
@@ -269,15 +257,11 @@ func update_hazards(dt: float) -> void:
 
 func apply_hazard_visuals(lit: bool) -> void:
 	hazard_lit = lit
+	if cabin_finish: cabin_finish.set_shader_parameter("hazard_lit",lit and hazards_on)
 	var ext_mat := Art.emissive(Color("#ffab1f"), 2.3) if lit else Art.material(Color("#822126"))
 	for i in hazard_lamps.size():
 		var active := hazards_on or turn_signal == (-1 if i < 2 else 1)
 		hazard_lamps[i].material_override = ext_mat if active else Art.material(Color("#832026"))
-	var dash_mat := Art.emissive(Color("#ffb020"), 2.4) if lit else Art.material(Color("#2f3c38"))
-	for i in dash_hazard_lamps.size():
-		dash_hazard_lamps[i].material_override = dash_mat if hazards_on or turn_signal == (2*i-1) else Art.material(Color("#263435"))
-	if hazard_switch_mesh:
-		hazard_switch_mesh.material_override = Art.emissive(Color("#ff3c30"), 2.1) if lit and hazards_on else (Art.material(Color("#a8322a")) if hazards_on else Art.material(Color("#6e2424")))
 
 func set_view(index: int) -> void:
 	view = posmod(index, CAMERA_NAMES.size())
@@ -298,6 +282,82 @@ func configure_camera(index: int) -> void:
 	rear_mirror.render_target_update_mode = SubViewport.UPDATE_ONCE if index == 0 else SubViewport.UPDATE_DISABLED
 	camera.size = 39 if long_approach else 31
 
+func start_cruise(pace: float) -> void:
+	speed = pace
+	velocity = Vector3.FORWARD * pace
+	gear = 1
+	while gear < RATIOS.size() and pace * 3.6 >= UP_KMH[gear-1]:
+		gear += 1
+
+func update_gear(dt: float) -> void:
+	var kmh := speed * 3.6
+	shift_wait = maxf(0,shift_wait-dt)
+	if kmh < 5.0:
+		gear = 1
+		shift_wait = 0.0
+	elif shift_wait <= 0:
+		var load := 0.0 if braking else throttle
+		if gear < RATIOS.size() and kmh >= UP_KMH[gear-1]+LOAD_KMH[gear-1]*load:
+			gear += 1
+			shift_wait = .48
+		elif gear > 1 and kmh < UP_KMH[gear-2]+LOAD_KMH[gear-2]*load*.75-7:
+			gear -= 1
+			shift_wait = .32
+
+func regen_available(pace: float) -> float:
+	# Blend out regeneration near a stop or a full battery.
+	return smoothstep(.4,2.8,pace) * (1.0-smoothstep(.79,.87,soc))
+
+func update_hybrid(dt: float, acceleration: float, grade: float) -> void:
+	update_gear(dt)
+	var pace := absf(speed)
+	# Recover wheel demand from actual longitudinal motion before collision
+	# response. Rolling resistance, aerodynamic drag and hills use no battery
+	# charge when coasting. A friction stop can exceed the motor limit.
+	var resistance := .15+.00025*pace*pace
+	var kw := MASS_T*pace*((acceleration+grade)*signf(speed)+resistance)
+	var regen := minf(MOTOR_KW,maxf(0,-kw))*regen_available(pace)
+	var demand := maxf(0,kw)
+	engine_hold = maxf(0,engine_hold-dt)
+	if speed < .4:
+		ev = true
+		engine_hold = 0.0
+	elif demand > 24.0 or (soc < .43 and demand > 0):
+		ev = false
+		engine_hold = 1.5
+	elif engine_hold <= 0 and demand < 10 and (soc > .5 or braking):
+		ev = true
+	var electric := demand if ev else demand*.24*smoothstep(.45,.60,soc)
+	var charge := 7.0 if not ev and soc < .51 and demand > 0 else 0.0
+	soc = clampf(soc + (regen*.78 + charge - minf(MOTOR_KW,electric)/.92)*dt/BATTERY_KJ,0,1)
+	var target_rpm := 0.0 if ev else clampf(pace*RPM_PER_MS*RATIOS[gear-1],1100.0,6000.0)
+	rpm = lerpf(rpm,target_rpm,1.0-exp(-dt*10.0))
+	if ev and rpm < 25.0: rpm = 0.0
+	var output := .47*throttle + .53*smoothstep(0,80,demand)
+	if kw <= 0 or braking: output = -regen/MOTOR_KW
+	hybrid_power = lerpf(hybrid_power,output,1.0-exp(-dt*8.0))
+
+func steering_lock(pace: float) -> float:
+	# Limit keyboard/stick travel at speed by the turn radius supported
+	# by tyre grip. Full parking lock remains available at low speeds.
+	var lock := deg_to_rad(32.0)/(1.0+.013*pace*pace)
+	if short_drive: lock = atan(WHEELBASE*.204/(1+pace*.037))
+	return minf(lock,atan(WHEELBASE*LATERAL_GRIP/maxf(1,pace*pace)))
+
+func update_steering(dt: float, target: float) -> void:
+	var pace := absf(speed)
+	var weight := smoothstep(3.0,60.0/3.6,pace)
+	var rate := lerpf(2.65,1.90,weight) * sensitivity
+	# Self-centring grows stronger at speed. A counter-input crosses the
+	# centre independently of the driver's selected steering sensitivity.
+	if is_zero_approx(target) or target*steering<0:
+		rate = 2.5 + 3.5*smoothstep(0,.65,absf(steering)) + .4*weight
+	steering = move_toward(steering,target,rate*dt)
+	var travel := lerpf(steering,steering*absf(steering),.15 if short_drive else .38)
+	wheel_angle = steering_lock(pace)*travel
+	steering_wheel.rotation.z = -wheel_angle*STEERING_RATIO
+	update_signal_cancel(dt,target)
+
 # Sweep against the actual scene for both translation and a proposed steering angle.
 func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, hold_speed := false) -> KinematicCollision3D:
 	update_hazards(dt)
@@ -314,13 +374,15 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	var was_braking := braking
 	braking = brake or (service_brake and not back) or (gas and v < 0.0)
 	var power := analog_brake if back else (analog_gas if pedal else 0.0)
-	throttle = move_toward(throttle,power,dt*(3.8 if pedal or back else 7.0))
+	throttle = move_toward(throttle,power,dt*(4.6 if pedal or back else 7.0))
+	var grade := 0.0 if short_drive else sin(slope_pitch)*5.0
 	var pressure := analog_brake if service_brake else analog_gas
 	brake_pressure = move_toward(brake_pressure,pressure if braking and not brake else 0.0,dt*4.2)
 	if brake:
 		speed = move_toward(speed,0,BRAKE_DECELERATION*dt)
 	elif braking:
-		var strength := 8.5 if short_drive else lerpf(1.2,6.8,brake_pressure)
+		var strength := lerpf(1.2,6.8,brake_pressure)
+		if short_drive: strength = 8.6*lerpf(pressure,brake_pressure,.08)
 		speed = move_toward(speed,0,strength*dt)
 	elif back:
 		# Low gearing for positioning. Steering and wheel travel use signed speed.
@@ -329,45 +391,26 @@ func drive(dt: float, gas: bool, service_brake: bool, brake: bool, turn: float, 
 	elif v < 0.0:
 		speed = move_toward(v,0,dt*(3.3+.085*v*v))
 	elif pedal:
-		# Keep low-speed maneuvers linear and ease in drag around the first upshift.
+		# Electric launch builds torque progressively. The same pedal curve
+		# works for taps and partial analogue inputs in both game modes.
 		var resistance := smoothstep(5.0,8.0,v) if short_drive else 1.0
 		var rate := accel_rate / (1.0 + resistance*.0025*v*v)
-		if not short_drive:
-			rate = rate*throttle - sin(slope_pitch)*5.0
-		speed += maxf(0.0,rate)*dt
+		var launch := 1.0+.10*(1.0-smoothstep(1.5,5.0,v))
+		speed += maxf(0.0,rate*launch*lerpf(power,throttle,.70)-grade)*dt
 	elif not hold_speed:
-		if short_drive:
-			speed = move_toward(speed,0,1.35*dt)
-		else:
-			# Creep only after pulling away, so a parked car will not launch on its own.
-			var creep := 1.05 if v > .04 else 0.0
-			speed = move_toward(speed,creep,maxf(.12,.72+v*v*.002+sin(slope_pitch)*5)*dt)
+		# Creep only after pulling away, so a parked car will not launch on its own.
+		var creep := 1.05 if not short_drive and v > .04 else 0.0
+		var recovery := (.95 if short_drive else .46)*regen_available(v)
+		var drag := .20 + .0008*v*v
+		speed = move_toward(speed,creep,maxf(.12,drag+recovery+grade)*dt)
 	if was_braking != braking or (v < 0.0) != reversing:
 		apply_brake_lamps()
-	if reversing: gear = 1
-	elif gear < 3 and v > 5.7*gear+1.2: gear += 1
-	elif gear > 1 and v < 5.7*(gear-1)-.65: gear -= 1
-	rpm = lerpf(rpm,clampf(790+absf(v)*[373.0,224.0,161.0][gear-1]+throttle*420,790,4800),1.0-exp(-dt*9.5))
-	var target := clampf(turn,-1,1)
+	var acceleration := (speed-v)/maxf(dt,.0001)
+	update_hybrid(dt,acceleration,grade)
+	update_steering(dt,clampf(turn,-1,1))
 	var old_yaw := rotation.y
-	if short_drive:
-		# Soften taps at speed while keeping full lock and a quick return to centre.
-		var gain := lerpf(2.75,2.15,smoothstep(3.0,60.0/3.6,absf(v))) * sensitivity
-		if is_zero_approx(target) or target * steering < 0: gain = 3.6
-		steering = move_toward(steering,target,gain*dt)
-		var travel := lerpf(steering,steering*absf(steering),.15)
-		wheel_angle = atan(WHEELBASE*travel*.204/(1+absf(v)*.037))
-	else:
-		var unwind := is_zero_approx(target) or signf(target) != signf(steering)
-		var gain := 4.7 if unwind else lerpf(2.95,1.65,smoothstep(3.0,15.0,absf(v))) * sensitivity
-		steering = move_toward(steering,target,gain*dt)
-		var lock := deg_to_rad(32.0)/(1.0+0.013*v*v)
-		wheel_angle = lock * lerpf(steering,steering*absf(steering),.38)
 	var yaw_rate := speed*tan(wheel_angle)/WHEELBASE
 	rotation.y -= yaw_rate*dt
-	steering_wheel.rotation.z = -wheel_angle*6.8
-	update_signal_cancel(dt, target)
-	var acceleration := (speed-v)/maxf(dt,.0001)
 	drive_load = lerpf(drive_load,clampf(acceleration,-10.5,5.0),1.0-exp(-dt*6.8))
 	distance += speed*dt
 	head_pitch = drive_load*.0036*comfort
@@ -538,7 +581,7 @@ func refresh_mirrors() -> void:
 	mirror_frame += 1
 	for i in mirrors.size():
 		var side := 1.0 if i == 0 else -1.0
-		var focus := look_yaw*side > .15
+		var focus := look_yaw*side > .15 or (turn_signal == -side and mirror_frame%3==0)
 		var stride := (8 if low_quality else 4) if i==0 else (12 if low_quality else 8)
 		if focus or mirror_frame % stride == i:
 			mirrors[i].render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -549,10 +592,10 @@ func refresh_mirrors() -> void:
 func make_rear_view(trim: Color) -> void:
 	var mount := Node3D.new()
 	cockpit.add_child(mount)
+	mount.name="RearMirror"
 	mount.position = Vector3(.06,1.55,-.85)
 	mount.rotation.y = -.26
 	Art.box(mount,Vector3(0,.07,0),Vector3(.034,.105,.036),trim)
-	Art.box(mount,Vector3.ZERO,Vector3(.252,.081,.027),trim)
 	rear_mirror = SubViewport.new()
 	rear_mirror.size = Vector2i(320,92)
 	rear_mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -568,29 +611,4 @@ func make_rear_view(trim: Color) -> void:
 	anchor.position = Vector3(0,1.43,1.6)
 	anchor.rotation = Vector3(-.064,PI,0)
 	anchor.remote_path = anchor.get_path_to(rear)
-	var screen := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(.239,.069)
-	screen.mesh = quad
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = rear_mirror.get_texture()
-	mat.uv1_scale.x = -1.0
-	mat.uv1_offset.x = 1.0
-	screen.material_override = mat
-	mount.add_child(screen)
-	screen.position.z = .0145
-
-func make_trim(trim: Color) -> void:
-	for side: float in [-1.0,1.0]:
-		var trim_x := side*.842
-		Art.box(cockpit,Vector3(trim_x,1.015,.08),Vector3(.078,.075,1.98),trim)
-		Art.box(cockpit,Vector3(trim_x-side*.042,.992,.08),Vector3(.008,.01,1.98),Color("#85939b"))
-		Art.box(cockpit,Vector3(trim_x-side*.022,.944,-.31),Vector3(.082,.036,.24),Color("#121820"))
-		Art.box(cockpit,Vector3(trim_x-side*.064,.949,-.31),Vector3(.015,.017,.18),Color("#9aadb0"))
-		var seam := Art.box(cockpit,Vector3(trim_x-side*.039,1.34,-.93),Vector3(.011,.83,.085),Color("#394449"))
-		seam.rotation.x=.37
-	Art.box(cockpit,Vector3(0,.965,-.494),Vector3(1.74,.016,.018),Color("#788689"))
-	Art.box(cockpit,Vector3(-.36,1.026,-.725),Vector3(.464,.112,.13),Color("#121b22"))
-	Art.box(cockpit,Vector3(.084,1.018,-.694),Vector3(.262,.145,.035),Color("#19242a"))
-	Art.box(cockpit,Vector3(.084,1.018,-.672),Vector3(.249,.133,.013),Color("#0d1720"))
+	Cabin.mirror_glass(mount,rear_mirror,true)

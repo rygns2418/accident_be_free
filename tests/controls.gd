@@ -53,17 +53,108 @@ func check_short_controls() -> void:
 	check(d.steering>0 and d.steering<slow_travel,"the same tap turns the wheel less at 60 than at 12 km/h")
 	for i in 6: d.drive(DT,false,false,false,0,true)
 	var heading:=absf(rad_to_deg(d.rotation.y))
-	check(is_zero_approx(d.steering) and heading>1 and heading<2.5,"a 100 ms tap at 60 km/h settles after %.2f degrees"%heading)
+	check(is_zero_approx(d.steering) and heading>.25 and heading<.65,"a 100 ms tap at 60 km/h settles after %.2f degrees"%heading)
 	d.transform=Transform3D.IDENTITY
-	for i in 84:
-		var steer:=1 if i<18 else (-1 if i>=52 and i<70 else 0)
+	# A complete lane change needs room to build and cancel lateral velocity.
+	# The old two 300 ms taps in 1.4 s needed over 2 g of tyre grip.
+	var lateral:=0.0
+	for i in 168:
+		var steer:=1 if i<27 else (-1 if i>=120 and i<147 else 0)
+		var yaw:=d.rotation.y
 		d.drive(DT,false,false,false,steer,true)
+		lateral=maxf(lateral,absf(d.rotation.y-yaw)*d.speed/DT)
+	check(lateral<9.01,"lateral acceleration stays within tyre grip (%.2f m/s²)"%lateral)
 	check(absf(d.position.x-Game.S2_RIGHT_LANE_X)<.25 and absf(d.rotation.y)<deg_to_rad(1),
-		"two opposite 300 ms inputs change lanes %.2f m and straighten at 60 km/h"%d.position.x)
+		"two opposite 450 ms inputs change lanes %.2f m and straighten at 60 km/h"%d.position.x)
 	d.speed=3
 	for i in 24: d.drive(DT,false,false,false,-1,true)
 	check(is_equal_approx(tan(-d.wheel_angle)/d.WHEELBASE,.204/(1+3*.037)),"low speed corners retain the full steering lock")
 	d.free()
+
+func check_hybrid_drive() -> void:
+	var d:=Game.Driver.new()
+	root.add_child(d)
+	d.collision_mask=0
+	var initial:=d.soc
+	for i in 60: d.drive(DT,false,false,false,0)
+	check(d.speed==0 and d.ev and d.rpm==0 and d.hybrid_power==0 and d.soc==initial,
+		"the stopped hybrid stays silent without creeping")
+	d.drive(DT,true,false,false,0)
+	var first:=d.speed/DT
+	for i in 29: d.drive(DT,true,false,false,0)
+	check(d.ev and d.rpm==0 and first>0 and first<d.speed/.5 and d.soc<initial
+		and d.hybrid_power>0 and d.hybrid_power<.65,"electric launch ramps up in ECO")
+	for i in 150: d.drive(DT,true,false,false,0)
+	check(not d.ev and d.rpm>1500 and d.hybrid_power>.65 and d.gear==2,"sustained demand starts the engine and reaches POWER")
+	var gears:=[1,2]
+	for i in 960:
+		d.drive(DT,true,false,false,0)
+		if d.gear!=gears.back(): gears.append(d.gear)
+	check(gears==[1,2,3,4,5,6] and d.speed*3.6>115 and d.rpm<6000,"accelerates through all six ratios")
+	var before:=d.speed
+	var battery:=d.soc
+	for i in 150: d.drive(DT,false,false,false,0)
+	check(d.speed<before and d.ev and d.rpm==0 and d.hybrid_power<0 and d.soc>battery,
+		"lift-off recovers energy and disengages the engine")
+	d.speed=12
+	for i in 45: d.drive(DT,false,false,false,0)
+	var coast:=d.hybrid_power
+	for i in 24: d.drive(DT,false,true,false,0)
+	check(coast<0 and d.hybrid_power<coast and d.hybrid_power>=-1,"braking charges more strongly than coasting")
+	d.soc=.9
+	for i in 100: d.drive(DT,false,false,true,0)
+	check(d.speed==0 and d.gear==1 and d.soc==.9 and absf(d.hybrid_power)<.01,
+		"friction braking still stops the car with regeneration unavailable")
+	d.start_cruise(60/3.6)
+	check(d.gear==5,"a rolling start selects a cruising ratio")
+	for i in 50: d.drive(DT,true,false,false,0)
+	check(d.gear<5 and not d.ev,"asking for power while cruising downshifts the automatic")
+	d.free()
+
+func check_cabin() -> void:
+	await start(1)
+	var d:=g.driver
+	var panel:=d.panel
+	check(panel==g.hud.dash and panel.get_parent()==panel.display and d.cockpit.has_node("Column") and d.column.is_ancestor_of(d.steering_wheel),
+		"cluster and movable steering column belong to the local car")
+	for name in ["HybridCluster","Navigation","Fascia","Column"]:
+		var piece:=d.cockpit.get_node(name)
+		if name=="Column": piece=d.steering_wheel.get_node("LeatherWheel")
+		check(piece.layers==2 and piece.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			"mirror and exterior views exclude "+name)
+	check(panel.speed==60 and panel.gear=="D5" and panel.lane_change,"rolling start shows cruise gear and lane-change cue")
+	press_key(KEY_X)
+	for i in 30:
+		g.simulate(DT,false,false,false,0,0)
+		await physics_frame
+	check(not g.s2_saw_right and not g.s2_lead_braked and panel.waiting_for_glance and panel.check_in>0 and not panel.blind_view,
+		"signalling alone never triggers the encounter or displays a falsely clear lane")
+	for i in 85:
+		if d.position.z<=g.S2_CHECK_ZONE_MAX_Z-2: break
+		g.simulate(DT,false,false,false,0,0)
+		await physics_frame
+	check(panel.waiting_for_glance and panel.check_in==0 and not g.s2_saw_right,"glance prompt appears at the actual observation zone")
+	for i in 12:
+		g.simulate(DT,false,false,false,0,1)
+		await physics_frame
+		if g.s2_saw_right: break
+	check(g.s2_saw_right and not g.s2_lead_braked and not panel.waiting_for_glance and panel.blind_view==d.mirrors[1].get_texture(),
+		"rightward glance opens the live right camera without bypassing the braking delay")
+	g.change_view(1)
+	g.update_hud()
+	check(not panel.visible and g.hud.meter.visible,"external camera uses the detached speed display")
+	g.change_view(0)
+	press_key(KEY_Z)
+	g.update_hud()
+	check(panel.visible and panel.blind_view==d.mirrors[0].get_texture(),"left indicator selects the left camera")
+	press_key(KEY_F)
+	g.update_hud()
+	check(not panel.blind_view and panel.hazards and panel.blink_side==0,"hazards restore both dials")
+	await start(0)
+	d=g.driver
+	steer_at_rest(22,1)
+	check(g.hud.meter.visible and is_equal_approx(d.steering_wheel.rotation.z,-d.wheel_angle*d.STEERING_RATIO),
+		"large steering inputs pivot the 3D wheel and expose the alternate speed readout")
 
 func check_turn_signals() -> void:
 	await start(g.Route.INDEX)
@@ -193,6 +284,8 @@ func run() -> void:
 	check(g.profile.values.auto_replay and not g.hud.settings_open,"settings toggle and close")
 	g.profile.values.auto_replay=false
 	check_short_controls()
+	check_hybrid_drive()
+	await check_cabin()
 	await check_turn_signals()
 	await start(0)
 	g.driver.signal_turn(1)
@@ -200,6 +293,12 @@ func run() -> void:
 		g.simulate(DT,true,false,false,0.0,0.0)
 		await physics_frame
 	var front:=g.driver.position.z
+	var power:=g.driver.hybrid_power
+	var battery:=g.driver.soc
+	var engine:=g.driver.rpm
+	var shift:=g.driver.shift_wait
+	g.recorder.capture(g,true)
+	var launch:=g.recorder.span
 	for i in 45:
 		g.simulate(DT,false,true,false,0,0)
 	check(g.driver.position.z<front and is_zero_approx(g.driver.speed) and g.driver.braking,"a forward brake comes to rest before reversing")
@@ -208,6 +307,11 @@ func run() -> void:
 		g.simulate(DT,false,true,false,0,0)
 	check(g.driver.position.z>stopped_at.z and g.driver.reversing and not g.driver.braking,"holding S through the stop starts reversing")
 	check(g.hud.dash.gear=="R" and g.hud.dash.speed>0 and g.driver.reverse_lamps[0].material_override.emission_enabled,"dashboard and white lights indicate reverse")
+	var reverse_stamp:=g.recorder.span
+	g.recorder.apply(g,launch,true)
+	check(g.driver.hybrid_power==power and g.driver.soc==battery and g.driver.rpm==engine
+		and g.driver.shift_wait==shift and not g.driver.ev,"rewind restores hybrid charge, motor demand and shift state")
+	g.recorder.apply(g,reverse_stamp,true)
 	var back_at:=g.driver.position
 	g.simulate(DT,true,false,false,0,0)
 	check(g.driver.braking and g.driver.reversing,"W brakes backward motion first")
@@ -268,6 +372,11 @@ func run() -> void:
 	g.replay_command("view")
 	g.step_replay(.01)
 	check(g.recorder.active and g.driver.position.z>end.z+5 and g.driver.active_view==2,"seek and change replay camera")
+	g.replay_command("view")
+	g.seek_replay(.1)
+	check(g.driver.active_view==0 and g.driver.panel.visible and g.driver.panel.speed==roundi(absf(g.driver.speed)*3.6)
+		and g.driver.panel.ev==g.driver.ev and is_equal_approx(g.driver.panel.power,snappedf(g.driver.hybrid_power,.01)),
+		"cockpit replay reads speed and hybrid state at the selected time")
 	g.stop_replay()
 	check(g.driver.position.distance_to(end)<.01,"close replay restores final position")
 	press_key(KEY_T)

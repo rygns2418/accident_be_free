@@ -728,13 +728,10 @@ func show_course_mode(practice: bool) -> void:
 	if practice:
 		mode_brief.text="차로 변경 전에는 방향지시등을 켜고 이동할 쪽을 보세요.\n좌회전   Z 깜빡이 · Q 확인      우회전   X 깜빡이 · Q와 E 확인\n신호 위반 · 과속 · 불필요한 저속 · 무리한 진입 · 차량 충돌 시 FAIL"
 
-func show_drive(stage: int,show_intro:=true) -> void:
+func show_drive(stage: int,cluster: Instruments,show_intro:=true) -> void:
 	clear()
 	guide_hint.text = "F1   전체 조작법"
-	dash=Instruments.new()
-	dash.size=Vector2(1280,720)
-	dash.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	root.add_child(dash)
+	dash=cluster
 	var pause_control:=button(root,"Ⅱ",Vector2(23,24),Vector2(42,43),pause_pressed.emit)
 	pause_control.tooltip_text="일시정지   Esc / P"
 	pause_control.add_theme_stylebox_override("normal",style(Color("#101e2994")))
@@ -803,7 +800,10 @@ func update_drive(speed: float,view_name: String,objective: String,hint: String,
 func instruments(car,stage: int,remaining: float,turned: bool,right_lane: bool,cross_z: float) -> void:
 	if not dash: return
 	dash.read(car,stage,remaining,turned,right_lane,cross_z)
-	meter.visible=not dash.visible or absf(car.look_yaw)>.3
+	var glancing: bool=absf(car.look_yaw)>.30
+	# Keep speed available when the steering spokes cross the centre display.
+	meter.visible=not dash.visible or glancing or car.free_pitch>.045 or absf(car.steering_wheel.rotation.z)>.61
+	meter.position.x=28 if dash.visible and not glancing and not show_map else 1022
 	map_panel.visible=show_map or car.active_view!=0
 	if dash.route: hazard_button.position.y=193 if practice_panel else 161
 	if meter.visible and car.turn_signal!=0 and dash.route:

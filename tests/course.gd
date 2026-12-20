@@ -293,6 +293,6 @@ func steer(path: Curve3D) -> float:
 	var diff:=target-p
 	var lateral:=diff.dot(Vector3.RIGHT.rotated(Vector3.UP,g.driver.rotation.y))
 	var k:=2.0*lateral/maxf(diff.length_squared(),.1)
-	var lock:=deg_to_rad(32.0)/(1.0+.013*g.driver.speed*g.driver.speed)
-	var ratio:=clampf(atan(2.51*k)/lock,-1,1)
+	var lock:=g.driver.steering_lock(absf(g.driver.speed))
+	var ratio:=clampf(atan(g.driver.WHEELBASE*k)/lock,-1,1)
 	return signf(ratio)*(sqrt(.62*.62+4*.38*absf(ratio))-.62)/.76

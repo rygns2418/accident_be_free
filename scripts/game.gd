@@ -436,15 +436,12 @@ func begin(index: int,run_seed:=-1) -> void:
 		course.configure_practice(practice_mode,randi() if run_seed<0 else run_seed)
 		course.populate(self)
 	if stage == 1 or crossing:
-		driver.gear=2 if crossing else 3
-		driver.speed=Crossing.START_SPEED if crossing else S2_CRUISE_SPEED
-		driver.rpm=790.0+driver.speed*(224.0 if crossing else 161.0)
-		driver.velocity=Vector3.FORWARD * driver.speed
+		driver.start_cruise(Crossing.START_SPEED if crossing else S2_CRUISE_SPEED)
 	driver.set_view(preferred_view)
 	recorder.bind(self)
 	recorder.capture(self,true)
 	sound.activate(true)
-	hud.show_drive(stage)
+	hud.show_drive(stage,driver.panel)
 	update_hud()
 
 func primary() -> void:
@@ -1850,15 +1847,22 @@ func right_turn_hint() -> String:
 	if short_rules.turn_side==1: return "전방과 오른쪽을 살피며 차로 유지"
 	return short_rules.right_turn_hint(driver)
 
+func short_remaining(after_turn: bool) -> float:
+	if inside_goal(): return 0
+	var goal:=street.goal
+	var pos:=driver.position
+	if stage in [3,4]: return maxf(0,pos.z-goal.z)
+	if after_turn: return pos.distance_to(goal)
+	return maxf(0,pos.z-goal.z)+maxf(0,goal.x-pos.x)
+
 func update_hud() -> void:
 	if course:
 		hud.update_course(driver,course.route,course.distance,course.off_route>0,Driver.CAMERA_NAMES[driver.active_view],course.rules if course.practice_enabled else null)
 		return
 	var goal_pos := street.goal
 	var pos := driver.position
-	var remaining := maxf(0.0, pos.z - goal_pos.z) if (stage == 3 or stage == 4) else (pos.distance_to(goal_pos) if turned else maxf(0.0, pos.z - goal_pos.z) + maxf(0.0, goal_pos.x - pos.x))
-	if inside_goal():
-		remaining = 0.0
+	var remaining := short_remaining(turned)
+	driver.panel.set_glance_prompt(stage==1 and not s2_saw_right and not used_right_lane,pos.z-S2_CHECK_ZONE_MAX_Z)
 	var objective: String = Hud.OBJECTIVES[stage]
 	var hint: String = Hud.HINTS[stage]
 	if turned:
@@ -2081,6 +2085,16 @@ func step_replay(dt: float) -> void:
 	driver.look_yaw=yaw
 	driver.update_camera(maxf(.016,dt),-yaw/Driver.GLANCE_ANGLE,true)
 	if crossing and replay_view==2 and crossing.contact_view: crossing.frame_replay(driver)
+	if replay_view==0:
+		var frame:=recorder.frames[recorder.index]
+		var cluster:=driver.panel
+		if course:
+			cluster.progress=course.display_distance
+			var instruction:=course.route.instruction(cluster.progress)
+			cluster.read(driver,stage,maxf(0,instruction[3]-cluster.progress),false,true,0)
+		else:
+			cluster.set_glance_prompt(stage==1 and not frame.glanced and not frame.merged,driver.position.z-S2_CHECK_ZONE_MAX_Z)
+			cluster.read(driver,stage,short_remaining(frame.turned),frame.turned,frame.merged,street.cross_z)
 	hud.update_replay(recorder,replay_view,driver)
 
 func seek_replay(fraction: float) -> void:
@@ -2123,6 +2137,6 @@ func rewind() -> void:
 	report.clear()
 	state=State.DRIVING
 	driver.set_view(preferred_view)
-	hud.show_drive(stage,false)
+	hud.show_drive(stage,driver.panel,false)
 	sound.activate(true)
 	update_hud()

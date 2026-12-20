@@ -5,7 +5,7 @@ extends RefCounted
 const Shorts = preload("res://scripts/short_stages.gd")
 const SECONDS := 8.0
 const HZ := 20.0
-const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","signal_turn_time","signal_center_time","auto_cancelled_side","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit"]
+const DRIVER_FIELDS := ["speed","velocity","steering","look_yaw","distance","wheel_angle","head_roll","head_pitch","slope_pitch","drive_load","free_pitch","turn_signal","signal_armed","signal_turn_time","signal_center_time","auto_cancelled_side","gear","rpm","throttle","brake_pressure","reverse_wait","braking","hard_braking","hazards_on","hazard_timer","hazard_lit","ev","hybrid_power","soc","engine_hold","shift_wait"]
 const CAR_FIELDS := ["direction","speed","cruise","lane","braking","odometer"]
 var frames: Array[Dictionary] = []
 var actors: Array[Node3D] = []
@@ -107,6 +107,10 @@ func capture(g,force:=false) -> void:
 		f["course"]=g.course.snapshot()
 		if g.course.practice_enabled: f["rules"]=fields(g.course.rules,g.course.rules.FIELDS)
 		f["stats"]=fields(self,METRICS)
+	else:
+		f["glanced"]=g.s2_saw_right
+		f["merged"]=g.used_right_lane
+		f["turned"]=g.turned
 	if g.stage==2:
 		f["turn_lights"]=[]
 		for d in g.s3_left_dists: f.turn_lights.append(d<56 and int(g.elapsed/.34)%2==0)
@@ -171,7 +175,7 @@ func apply(g, t: float, rewind:=false) -> void:
 	g.driver.apply_brake_lamps()
 	g.driver.exterior.rotation.x=g.driver.head_pitch*.65
 	g.driver.exterior.rotation.z=-g.driver.head_roll*.8
-	g.driver.steering_wheel.rotation.z=-g.driver.wheel_angle*6.8
+	g.driver.steering_wheel.rotation.z=-g.driver.wheel_angle*g.driver.STEERING_RATIO
 	g.Street.Art.animate_wheels(g.driver.exterior,g.driver.distance,g.driver.wheel_angle)
 	for entry in f.cars:
 		var car=entry[0]

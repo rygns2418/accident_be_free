@@ -43,12 +43,34 @@ var last_blink := false
 var running := false
 var silent := false
 
+# One second of periodic partials. Bake once so Web and desktop can both
+# pitch the same small loop without streaming generated samples every frame.
+static func traction_loop() -> AudioStreamWAV:
+	const RATE := 12000
+	var pcm := PackedByteArray()
+	pcm.resize(RATE*2)
+	for i in RATE:
+		var t := TAU*i/RATE
+		var phase := 192*t + .06*sin(7*t)
+		var tone := .19*sin(phase) + .08*sin(2*phase) + .033*sin(3*phase+.1*sin(9*t))
+		pcm.encode_s16(i*2, roundi(32767*tone*(1.0+.055*sin(5*t))))
+	var loop := AudioStreamWAV.new()
+	loop.mix_rate = RATE
+	loop.format = AudioStreamWAV.FORMAT_16_BITS
+	loop.data = pcm
+	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	loop.loop_end = RATE
+	return loop
+
 func _ready() -> void:
 	silent = DisplayServer.get_name() == "headless"
-	if silent: return
+	if not silent: setup_players()
+
+func setup_players() -> void:
 	navigation=AudioStreamPlayer.new()
 	add_child(navigation)
 	var library:=SOUNDS.merged(CABIN)
+	library["traction"] = traction_loop()
 	for key in library:
 		var player := AudioStreamPlayer.new()
 		player.stream = library[key]
@@ -78,8 +100,9 @@ func activate(active: bool) -> void:
 		navigation.stop()
 		sounds.tick.stop()
 	duck=1.0
-	for key in ["engine","tire","wind","abs","motor","roll","cabin"]:
+	for key in ["engine","traction","tire","wind","abs","motor","roll","cabin"]:
 		if active and not station_course and key in CABIN: continue
+		if active and station_course and key=="engine": continue
 		if active:
 			sounds[key].volume_db = -60
 			sounds[key].play()
@@ -112,11 +135,24 @@ func update(car, traffic: Array, dt: float) -> void:
 	var base:=.4 if station_course else 1.0
 	if station_course:
 		duck=lerpf(duck,.44 if navigation.playing else 1.0,1.0-exp(-dt*6))
+	# Electric traction follows road speed even when engine rpm is zero.
+	# A descending tone under regenerative braking fades out at a standstill.
+	var moving := smoothstep(.05,1.15,v) * (1.0-.6*smoothstep(10,22,v))
+	var load := clampf(car.hybrid_power,-1.0,1.0)
+	var assist := .11*smoothstep(0,.6,load) if car.ev else .045*maxf(0,load)
+	var regen := maxf(0,-load) * .092
+	bed("traction", cabin*moving*(.016+assist+regen), minf(2.85,.54+.115*v),a)
+	# "motor" and "engine" both synthesize four-cylinder combustion.
+	# Use just the active cabin's loop at its own reference rpm.
+	var combustion := 0.0 if car.ev else smoothstep(450,850,car.rpm)
+	var rpm := maxf(760,car.rpm)
+	if station_course:
 		var inside:=1.0 if car.active_view==0 else .62
-		bed("cabin",inside*.13,.96+.045*car.throttle,a)
-		bed("motor",inside*(.12+.23*car.throttle),clampf(.62+car.rpm/5800.0,.73,1.69),a)
+		bed("cabin",inside*(.07+.04*combustion),.96,a)
+		bed("motor",inside*combustion*(.14+.29*car.throttle),rpm/2670.0,a)
 		bed("roll",inside*.36*smoothstep(.2,15,v),clampf(.65+.027*v,.65,1.56),a)
-	bed("engine",(0.145+0.15*car.throttle+v*.003)*cabin*base,car.rpm/2400.0,a)
+	else:
+		bed("engine",cabin*combustion*(.10+.14*car.throttle),rpm/2400.0,a)
 	bed("tire",minf(.42,v*.024)*cabin*base,.64+.047*v,a)
 	bed("wind",.035+v*v*.0007,.83+v*.019,a)
 	bed("abs",.46 if car.hard_braking and v>3.0 else 0.0,.76+v*.026,a)
