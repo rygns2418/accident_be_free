@@ -1,0 +1,6 @@
+local studio = game:GetService("StudioTestService")
+task.wait(2)
+print("PORT_OPEN", workspace.StreamingEnabled, #workspace.Map:GetDescendants())
+local ok = studio:ExecutePlayModeAsync({})
+print("PORT_PLAY", ok)
+assert(ok, "Play test failed")

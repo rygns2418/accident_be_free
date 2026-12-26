@@ -1,0 +1,6 @@
+*.rbxl binary
+*.luau text eol=lf
+*.gd text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.md text eol=lf
