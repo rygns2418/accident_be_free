@@ -2,6 +2,7 @@ local W = require(script.Parent.Widgets)
 local Catalog = require(script.Parent.Catalog)
 local Road = require(script.Parent.Road)
 local Mirror = require(script.Parent.Mirror)
+local Navigator = require(script.Parent.Navigator)
 local UI = {}
 UI.__index = UI
 local C = Color3.fromHex
@@ -313,18 +314,12 @@ function UI:onRoad(d, practice)
 	self.shade.Visible = false
 	p.Visible = true
 	local desc = Catalog.name(d.key)
-	local n = panel(p, 30, 71, 388, 101)
-	self.arrow = W.mid(n, 9, 4, 85, 90, "↗", 55, W.mint)
-	self.nav = W.label(n, 97, 12, 283, 35, "", 24, W.text)
-	self.navSub = W.label(n, 97, 52, 287, 32, "", 16, W.sub, nil, false)
-	local tag = panel(p, 30, 179, 388, 36)
-	self.street = W.label(tag, 15, 0, 365, 36, "", 15, W.sub, nil, false)
-	if not d.length then
-		self.arrow.Text = string.format("%02d", if d.stage == 7 then 6 else d.stage + 1)
-		self.nav.Text = desc.title
-		self.navSub.Text = desc.tag
-		self.street.Text = "단편 모드"
-	end
+	local n = panel(p, 30, 71, 428, 101)
+	self.navigator = Navigator.new(n, d, self.touch, function()
+		act("map")
+	end)
+	local tag = panel(p, 30, 179, 428, 36)
+	self.street = W.label(tag, 15, 0, 398, 36, "", 15, W.sub, nil, false)
 	local actions = panel(p, 995, 72, 255, 59)
 	W.btn(actions, 6, 6, 80, 47, if self.touch then "시점" else "C 시점", function()
 		act("view")
@@ -345,6 +340,9 @@ function UI:onRoad(d, practice)
 		self.clock.Text = if practice then "주행연습" else "자유모드"
 	else
 		self.limit = nil
+		self.clock.Text = desc.title
+		self.clock.Size = UDim2.fromOffset(188, 25)
+		self.clock.TextSize = 16
 	end
 	self.header = { nav = n, tag = tag, actions = actions, meter = meter }
 	self.dash = W.pin(panel(p, 0, 0, 390, 101), 0.5, 1, 0, if self.touch then -21 else -68)
@@ -390,12 +388,13 @@ function UI:onRoad(d, practice)
 			0,
 			0,
 			51,
-			"W 가속    S 제동·후진    A D 조향    Q E 좌우 확인    Z X 깜빡이    F 비상등    Space 급제동    C 시점    "
+			"↑ 가속    ↓ 제동·후진    ← → 조향    Q E 좌우 확인    Z X 깜빡이    F 비상등    Space 급제동    C 시점    "
 				.. (if d.length then "M 지도    " else "")
 				.. "P 정지    B 메뉴",
 			17,
 			W.text
 		)
+		line.Name = "DrivingKeys"
 		line.Size = UDim2.new(1, -10, 1, 0)
 		line.TextWrapped = true
 	end
@@ -442,15 +441,9 @@ function UI:draw(g, d, mode, replay)
 		b.line.Size = UDim2.fromOffset(133 * time / 4, 3)
 	end
 	local msg = if g.t < 4.2 then self.tipMsg else nil
+	self.navigator:update(g)
+	local nav = self.navigator.route
 	if d.length then
-		local nav = d.signs[Road.index(d.signs, p.s)]
-		local gap = math.max(0, nav[5] - p.s)
-		local ahead = if gap > 999
-			then string.format("%.1f km", gap / 1000)
-			else string.format("%d m", math.round(gap))
-		self.arrow.Text = nav[4]
-		self.nav.Text = ahead .. "  " .. nav[3]
-		self.navSub.Text = nav[2]
 		self.street.Text = d.roads[Road.index(d.roads, p.s)][2]
 		self.limit.Text = tostring(g.limit)
 		self.range.Text = string.format("%.2f km", math.max(0, d.length - p.s) / 1000)
@@ -474,27 +467,23 @@ function UI:draw(g, d, mode, replay)
 			msg = "제한속도를 확인하고 속도를 줄이세요."
 		elseif g.practice and p.slow > 5 then
 			msg = "주변을 확인하고 교통 흐름에 맞춰 가속하세요."
-		elseif g.practice and gap < 50 and nav[3] == "우회전" then
+		elseif g.practice and nav.distance < 50 and nav.action == "우회전" then
 			msg = "X  우측 깜빡이     Q · E  양쪽 확인"
-		elseif g.practice and gap < 36 and nav[3] == "좌회전" then
+		elseif g.practice and nav.distance < 36 and nav.action == "좌회전" then
 			msg = "Z  좌측 깜빡이     Q  왼쪽 확인"
 		end
 	else
-		local x, z = d.goal[1] - p.x, d.goal[3] - p.z
-		self.range.Text = string.format("%d m", math.round(math.sqrt(x * x + z * z)))
-		self.clock.Text = "도착 구역까지"
+		self.range.Text = string.format("%d m 남음", math.round(nav.length - nav.s))
 		local hint = "민트색 구역까지 주행"
 		if d.key == "ThirdLane" and not s.used then
+			local brake = if self.touch then "제동" else "↓ 제동"
 			hint = if not s.seen
 				then "오른쪽 차량 확인   ·   E"
-				elseif not s.passed then "전방 간격 확인   ·   S"
+				elseif not s.passed then "전방 간격 확인   ·   " .. brake
 				else "X 깜빡이   ·   3차로 진입"
 		elseif d.key == "Ramp" then
-			if p.s < d.yieldAt then
-				hint = string.format(
-					"양보선까지 %d m   ·   본선 차량 확인",
-					math.round(d.yieldAt - p.s)
-				)
+			if nav.action == "본선 합류" then
+				hint = "양보선 앞 서행   ·   본선 차량 확인"
 			else
 				hint = "본선 합류 후 직진"
 			end

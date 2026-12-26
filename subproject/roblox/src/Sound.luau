@@ -3,29 +3,36 @@
 local service = game:GetService("SoundService")
 local Sound = {}
 Sound.__index = Sound
-local function sample(name, path, loop, level, rate)
+-- The built-in wind sample peaks at -31 dBFS; landing and horn peak at
+-- -20 and -5 dBFS. Apply make-up gain only to these quiet bundled assets.
+local function sample(name, path, loop, level, rate, gain)
 	local s = Instance.new("Sound")
 	s.Name = name
 	local custom = script:GetAttribute(name)
-	s.SoundId = if custom and custom ~= "" then custom else "rbxasset://sounds/" .. path
-	s.Volume = level
+	if custom and custom ~= "" then
+		s.SoundId = custom
+		gain = 1
+	else
+		s.SoundId = "rbxasset://sounds/" .. path
+	end
+	s.Volume = level * gain
 	s.Looped = loop
 	s.PlaybackSpeed = rate
 	s.Parent = service
-	return s
+	return s, gain
 end
 function Sound.new()
 	local self = setmetatable({ contacts = 0 }, Sound)
-	self.wind = sample("Road", "action_falling.ogg", true, 0, 0.7)
-	self.motor = sample("Motor", "action_falling.ogg", true, 0, 0.32)
+	self.wind, self.roadGain = sample("Road", "action_falling.ogg", true, 0, 0.7, 16)
+	self.motor, self.motorGain = sample("Motor", "action_falling.ogg", true, 0, 0.32, 22)
 	local eq = Instance.new("EqualizerSoundEffect")
 	eq.HighGain = -48
 	eq.MidGain = -12
 	eq.LowGain = 4
 	eq.Parent = self.motor
-	self.relay = sample("Relay", "action_jump_land.mp3", false, 0.115, 2)
-	self.impact = sample("Impact", "action_jump_land.mp3", false, 0.42, 0.61)
-	self.beep = sample("Horn", "volume_slider.ogg", false, 0.36, 0.82)
+	self.relay = sample("Relay", "action_jump_land.mp3", false, 0.115, 2, 6)
+	self.impact = sample("Impact", "action_jump_land.mp3", false, 0.42, 0.61, 3)
+	self.beep = sample("Horn", "volume_slider.ogg", false, 0.36, 0.82, 1.5)
 	return self
 end
 function Sound:horn()
@@ -34,9 +41,10 @@ end
 function Sound:mute()
 	self.wind:Stop()
 	self.motor:Stop()
+	self.wind.Volume, self.motor.Volume = 0, 0
 	self.last = nil
 end
-function Sound:update(g, drive)
+function Sound:update(g, drive, dt)
 	local p = g.p
 	if g.contacts > self.contacts then
 		self.impact:Play()
@@ -54,8 +62,11 @@ function Sound:update(g, drive)
 		self.motor:Play()
 	end
 	self.wind.PlaybackSpeed = 0.58 + math.min(0.82, speed * 0.026)
-	self.wind.Volume = math.min(0.28, 0.008 * speed)
-	self.motor.Volume = if p.rpm > 0 then 0.12 + 0.11 * p.throttle else 0.022 * p.throttle
+	local blend = 1 - math.exp(-dt * 12)
+	local road = math.min(0.28, 0.008 * speed) * self.roadGain
+	local motor = (if p.rpm > 0 then 0.12 + 0.11 * p.throttle else 0.022 * p.throttle) * self.motorGain
+	self.wind.Volume += (road - self.wind.Volume) * blend
+	self.motor.Volume += (motor - self.motor.Volume) * blend
 	self.motor.PlaybackSpeed = 0.26 + math.min(0.65, p.rpm / 7600)
 	local blink = (p.hazard or p.signal ~= 0) and p.blink < 0.41
 	if blink ~= self.last and (self.last or blink) then

@@ -393,17 +393,23 @@ var start_banner: ColorRect
 # This strip is a sibling of the road HUD, so it stays visible through camera
 # changes, pauses and restarts, independently of the optional driving hints.
 const GUIDE_COLUMNS := [
-	[151, ["W","가속"], ["S","제동·후진"]],
-	[276, ["A D","좌우 조향"], ["Z X","방향지시등"]],
+	[151, ["↑","가속"], ["↓","제동·후진"]],
+	[276, ["← →","좌우 조향"], ["Z X","방향지시등"]],
 	[440, ["Space","급제동"], ["F","비상등"]],
 	[604, ["Q E","좌우 확인"], ["우클릭","드래그로 보기"]],
 	[800, ["C","시점 전환"], ["1 2 3","시점 선택"]],
 	[984, ["M","경로 지도"], ["H","경적"]],
 	[1131, ["Esc","일시정지"], ["R","재시작"]],
 ]
+const KEYCAP_NAMES := {
+	KEY_UP:"↑", KEY_DOWN:"↓", KEY_LEFT:"←", KEY_RIGHT:"→",
+	KEY_W:"↑", KEY_S:"↓", KEY_A:"←", KEY_D:"→",
+	KEY_ESCAPE:"Esc", KEY_P:"Esc",
+}
 var guide: ColorRect
 var guide_hint: Label
 var keycaps := {}
+var held_keys := {}
 var key_idle := style(Color("#243947"))
 var key_active := style(MINT)
 
@@ -445,13 +451,18 @@ func set_keycap(caption: String, pressed: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo:
 		var code: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		var names := {KEY_UP:"W",KEY_DOWN:"S",KEY_LEFT:"A",KEY_RIGHT:"D",KEY_ESCAPE:"Esc",KEY_P:"Esc"}
-		set_keycap(names.get(code,OS.get_keycode_string(code)),event.pressed)
+		var caption: String = KEYCAP_NAMES.get(code,OS.get_keycode_string(code))
+		if not keycaps.has(caption): return
+		# Keep the arrow lit until both inputs for that direction are released.
+		if event.pressed: held_keys[code] = caption
+		else: held_keys.erase(code)
+		set_keycap(caption,held_keys.find_key(caption)!=null)
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
 		set_keycap("우클릭",event.pressed)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		held_keys.clear()
 		for caption in keycaps: set_keycap(caption,false)
 
 func _ready() -> void:
@@ -556,7 +567,7 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 	node.offset_right = at.x+dims.x
 	node.offset_bottom = at.y+dims.y
 
-const CONTROLS := "W / ↑   전진      S / ↓   제동 · 정차 후 후진      A / D · ← / →   조향      Space   급제동 · 정차 유지\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
+const CONTROLS := "↑   가속        ↓   제동 · 정차 후 후진        ← / →   좌우 조향        Space   급제동 · 정차 유지\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
 
 func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,tint:=MUTED) -> Label:
 	var v:=label(parent,"",at,dims,px,tint)

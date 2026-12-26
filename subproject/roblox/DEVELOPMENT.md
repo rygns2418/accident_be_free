@@ -62,6 +62,7 @@ pwsh -NoProfile -File .\tools\studio-test.ps1 -Quick
 | 운전 감각, 차로와 충돌, 평가 | [Driver](src/Driver.luau), [Road](src/Road.luau), [Session](src/Session.luau), [Rules](src/Rules.luau) |
 | 신호와 교통, 급제동, 교차 차량, 보행자 | [Traffic](src/Traffic.luau), [View](src/View.luau) |
 | 코스 이름, 메뉴, 키 입력 | [Catalog](src/Catalog.luau), [UI](src/UI.luau), [Start](src/Start.client.luau) |
+| 다음 안내 지점, 실시간 지도 | [Guidance](src/Guidance.luau), [Navigator](src/Navigator.luau) |
 | 실내, 자동차, 거울, 효과음 | [Models](src/Models.luau), [Mirror](src/Mirror.luau), [Sound](src/Sound.luau) |
 
 Studio에서 `ReplicatedStorage → Drive → Sound`를 선택하면 문자열 속성을 추가할 수 있습니다. `Road`, `Motor`, `Relay`, `Impact`, `Horn`에 본인이 사용 권한이 있고 해당 게임에 허용된 소리의 `rbxassetid://숫자`를 넣으면 각 기본 효과음을 교체합니다. 사용자 지정 소리는 게시 전 해당 게임에서 권한과 재생 여부를 확인하세요.
@@ -69,6 +70,7 @@ Studio에서 `ReplicatedStorage → Drive → Sound`를 선택하면 문자열 �
 ## 로컬 검증이 확인하는 범위
 
 - [회귀 검사](tests/regression.luau)는 25cm 간격으로 중심 경로를 확인하고, 방향지시등 자동 해제, 좌우 확인 유효 시간, 후진, 스쿨존 가속, 빨간불, 제한속도 여유, 버스전용차로 침범, 되감기와 중간 출발을 검사합니다.
+- [내비게이션 검사](tests/guidance.luau)는 8개 맵의 출발점부터 도착점까지 3m 간격으로 차량 위치와 경로를 대조하고, 안내 전환 지점과 이전 위치 복귀를 확인합니다. Studio에서는 첫 화면의 경로 표시와 주행 중 안내 문구의 잘림 및 겹침도 검사합니다.
 - [전용차로 검사](tests/bus.luau)는 원본에서 별도로 추출한 전용차로 다각형과 일반 차량의 회전한 차체를 대조합니다.
 - [단편 검사](tests/short.luau)는 6개 성공 경로와 깜빡이, 양쪽 확인 또는 비상등을 일부러 생략한 실패 경로를 비교합니다. [일반 코스 검사](tests/drive.luau)는 시뮬레이션에 가속·감속·조향과 시선 입력을 공급합니다. 두 방향 모두 신호와 회전을 지키며 접촉 없이 도착해야 통과합니다.
 - [Studio 검사](tools/studio-test.ps1)는 [Studio CLI](https://create.roblox.com/docs/studio/cli)로 임시 파일을 열고 [StudioTestService](https://create.roblox.com/docs/reference/engine/classes/StudioTestService)를 사용합니다. 메뉴 전환과 재생을 확인한 뒤 주행을 가속 실행합니다. 60분의 1초 단위로 운전을 계산하고 0.4초마다 렌더링과 레이캐스트로 실제 도로가 차 아래 있는지 확인합니다. 재요청 후에도 지면이 없거나 높이 차이가 25cm를 넘으면 실패합니다. 검사는 게시하거나 계정 설정을 바꾸지 않습니다.

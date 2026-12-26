@@ -93,6 +93,8 @@ local function ready(d, s, preview)
 			ui:selection(course, if course then courseIndex else shortIndex, practice, checkpoint, d)
 		else
 			ui:onRoad(d, practice)
+			-- Populate the map and instruments before the first playable frame.
+			ui:draw(g, d, camera, false)
 			if not ok then
 				g:fail(
 					"도로 로딩 지연",
@@ -373,7 +375,7 @@ local function draw(dt)
 				break
 			end
 		end
-		audio:update(g, mode == "Driving")
+		audio:update(g, mode == "Driving", dt)
 	elseif mode == "Replay" then
 		playTime += math.min(dt, 0.1) * 0.8
 		for _, f in g.frames do

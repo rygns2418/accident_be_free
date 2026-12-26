@@ -221,14 +221,20 @@ func controls_and_speed_checks() -> void:
 	for child in guide.get_children():
 		if child is Label and not rect.encloses(child.get_global_rect()): fits=false
 	check(fits and not g.hud.keycaps.has("G") and g.hud.keycaps.has_all(["Space","우클릭","1","2","3"]),"keyboard and mouse controls fit inside the strip")
-	var event:=InputEventKey.new()
-	event.physical_keycode=KEY_W
-	event.pressed=true
-	root.push_input(event,true)
-	var held: bool=g.hud.keycaps["W"].get_theme_stylebox("normal")==g.hud.key_active
-	event.pressed=false
-	root.push_input(event,true)
-	check(held and g.hud.keycaps["W"].get_theme_stylebox("normal")==g.hud.key_idle,"accelerator key lights up while held and clears on release")
+	for pair in [[KEY_UP,KEY_W,"↑"],[KEY_DOWN,KEY_S,"↓"],[KEY_LEFT,KEY_A,"←"],[KEY_RIGHT,KEY_D,"→"]]:
+		var arrow: String=pair[2]
+		var letter:=OS.get_keycode_string(pair[1])
+		var cap: Label=g.hud.keycaps.get(arrow)
+		check(cap!=null and not g.hud.keycaps.has(letter) and arrow in g.hud.CONTROLS
+			and letter not in g.hud.CONTROLS.split(" "),"guide and help show only "+arrow+" for driving")
+		if not cap: continue
+		var event:=InputEventKey.new()
+		for step in [[0,true,true],[1,true,true],[0,false,true],[1,false,false],[1,true,true],[1,false,false]]:
+			event.physical_keycode=pair[step[0]]
+			event.pressed=step[1]
+			root.push_input(event,true)
+			var expected:=g.hud.key_active if step[2] else g.hud.key_idle
+			check(cap.get_theme_stylebox("normal")==expected,"%s highlight after %s pressed=%s"%[arrow,event.physical_keycode,event.pressed])
 	for view in [1,2,0]:
 		g.change_view(view)
 		press_key(KEY_F1)

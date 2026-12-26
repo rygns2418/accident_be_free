@@ -133,6 +133,8 @@ func update(car, traffic: Array, dt: float) -> void:
 	var cabin: float = 0.73 if car.active_view == 0 else 1.0
 	var a := 1.0-exp(-dt*12)
 	var base:=.4 if station_course else 1.0
+	# Bring out low-speed drive sounds without boosting highway noise or alerts.
+	var drive_gain:=lerpf(1.8,1.0,smoothstep(4.0,22.0,v))
 	if station_course:
 		duck=lerpf(duck,.44 if navigation.playing else 1.0,1.0-exp(-dt*6))
 	# Electric traction follows road speed even when engine rpm is zero.
@@ -141,7 +143,7 @@ func update(car, traffic: Array, dt: float) -> void:
 	var load := clampf(car.hybrid_power,-1.0,1.0)
 	var assist := .11*smoothstep(0,.6,load) if car.ev else .045*maxf(0,load)
 	var regen := maxf(0,-load) * .092
-	bed("traction", cabin*moving*(.016+assist+regen), minf(2.85,.54+.115*v),a)
+	bed("traction", drive_gain*cabin*moving*(.016+assist+regen), minf(2.85,.54+.115*v),a)
 	# "motor" and "engine" both synthesize four-cylinder combustion.
 	# Use just the active cabin's loop at its own reference rpm.
 	var combustion := 0.0 if car.ev else smoothstep(450,850,car.rpm)
@@ -149,11 +151,11 @@ func update(car, traffic: Array, dt: float) -> void:
 	if station_course:
 		var inside:=1.0 if car.active_view==0 else .62
 		bed("cabin",inside*(.07+.04*combustion),.96,a)
-		bed("motor",inside*combustion*(.14+.29*car.throttle),rpm/2670.0,a)
-		bed("roll",inside*.36*smoothstep(.2,15,v),clampf(.65+.027*v,.65,1.56),a)
+		bed("motor",drive_gain*inside*combustion*(.14+.29*car.throttle),rpm/2670.0,a)
+		bed("roll",drive_gain*inside*.36*smoothstep(.2,15,v),clampf(.65+.027*v,.65,1.56),a)
 	else:
-		bed("engine",cabin*combustion*(.10+.14*car.throttle),rpm/2400.0,a)
-	bed("tire",minf(.42,v*.024)*cabin*base,.64+.047*v,a)
+		bed("engine",drive_gain*cabin*combustion*(.10+.14*car.throttle),rpm/2400.0,a)
+	bed("tire",drive_gain*minf(.42,v*.024)*cabin*base,.64+.047*v,a)
 	bed("wind",.035+v*v*.0007,.83+v*.019,a)
 	bed("abs",.46 if car.hard_braking and v>3.0 else 0.0,.76+v*.026,a)
 	if last_blink != car.hazard_lit:

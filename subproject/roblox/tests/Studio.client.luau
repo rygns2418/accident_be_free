@@ -7,6 +7,16 @@ task.spawn(function()
 		until mode == nextState or os.clock() > deadline
 		assert(mode == nextState, "wanted " .. nextState .. ", got " .. mode)
 	end
+	local function checkNavigation(key)
+		local nav = ui.navigator
+		assert(ui.drive.Visible and nav.map.Visible and nav.map.AbsoluteSize.Y > 0, "missing local map")
+		assert(nav.path.lines[1] and nav.path.lines[1].Visible, "no path drawn for " .. key)
+		assert(nav.distance.TextFits and nav.action.TextFits and nav.place.TextFits, "clipped route cue")
+		assert(
+			nav.action.TextBounds.X + nav.place.TextBounds.X < nav.action.AbsoluteSize.X,
+			"overlapping route cue: " .. nav.action.Text .. " / " .. nav.place.Text
+		)
+	end
 	local function fullRun()
 		local store = game:GetService("ReplicatedStorage")
 		if not store:FindFirstChild("CourseChecks") then
@@ -41,6 +51,9 @@ task.spawn(function()
 				view:draw(state, 1, false)
 				ui:draw(state, d, 1, false)
 				task.wait()
+				if not state.result then
+					checkNavigation(key)
+				end
 				local at = V(d.origin[1] + p.x, p.y, d.origin[2] + p.z) * d.scale
 				local function ground()
 					return workspace:Raycast(at + V(0, 1.3, 0), V(0, -7, 0), params)
@@ -108,11 +121,33 @@ task.spawn(function()
 		end
 		action("play")
 		waitFor("Driving")
-		hold("W", true)
+		checkNavigation("Station")
+		assert(not ui.map.Visible and ui.navigator.action.Text == "좌회전")
+		local startGap = ui.navigator.route.distance
+		local legend = ui.drive:FindFirstChild("DrivingKeys", true)
+		assert(
+			legend
+				and legend.TextFits
+				and legend.Text:find("↑ 가속")
+				and legend.Text:find("↓ 제동")
+				and legend.Text:find("← → 조향"),
+			"missing or clipped driving keys"
+		)
+		hold("Left", true)
+		assert(controls().turn == -1)
+		hold("Left", false)
+		hold("Right", true)
+		assert(controls().turn == 1)
+		hold("Right", false)
+		assert(controls().turn == 0)
+		hold("Up", true)
 		task.wait(0.55)
-		hold("W", false)
+		hold("Up", false)
 		print("PORT_MOVE", mode, g.p.s, g.p.speed, g.p.z, #view.scene:GetDescendants())
 		assert(g.p.speed > 0 and ui.drive.Visible and g.p.z < 19)
+		assert(ui.navigator.route.distance < startGap)
+		print("PORT_AUDIO", audio.wind.Volume, audio.motor.Volume, audio.relay.Volume)
+		assert(audio.wind.Volume > 0.04 and audio.motor.Volume > 1 and audio.relay.Volume > 0.5)
 		down("M")
 		down("X")
 		task.wait(0.25)
@@ -130,9 +165,9 @@ task.spawn(function()
 		)
 		down("Z")
 		down("M")
-		hold("S", true)
+		hold("Down", true)
 		task.wait(1.9)
-		hold("S", false)
+		hold("Down", false)
 		assert(
 			g.p.speed < 0 and ui.mirror.box.Visible and ui.mirror.side == 0,
 			"cannot back up with rear view"
@@ -140,6 +175,7 @@ task.spawn(function()
 		print("PORT_REVERSE", g.p.speed, ui.mirror.text.Text)
 		action("pause")
 		waitFor("Paused")
+		assert(not audio.wind.IsPlaying and not audio.motor.IsPlaying)
 		action("pause")
 		waitFor("Driving")
 		action("menu")
@@ -151,6 +187,8 @@ task.spawn(function()
 		waitFor("Driving")
 		print("PORT_HOME", mode, g.d.key, g.practice, #view.root:GetDescendants())
 		assert(g.practice and g.d.key == "Home" and not g.result)
+		checkNavigation("Home")
+		assert(ui.navigator.action.Text == "우회전")
 		action("menu")
 		waitFor("Menu")
 		action("tab", 2)
@@ -172,6 +210,7 @@ task.spawn(function()
 				#view.root:GetDescendants()
 			)
 			assert(g.d.key == Catalog.shorts[k].key and mode == "Driving")
+			checkNavigation(current)
 			if k == 2 then
 				repeat
 					task.wait(0.05)
@@ -180,6 +219,7 @@ task.spawn(function()
 				task.wait(0.75)
 				hold("E", false)
 				assert(g.state.braked and ui.mirror.box.Visible, "head check did not reveal traffic")
+				assert(ui.street.Text:find("↓ 제동"), "missing brake hint after right check")
 				local mirrored = 0
 				for source, copy in ui.mirror.near do
 					local delta = source.Position - ui.mirror.origin
