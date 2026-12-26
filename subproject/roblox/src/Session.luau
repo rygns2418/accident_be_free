@@ -3,6 +3,7 @@ local Driver = require(if script then script.Parent.Driver else "./Driver")
 local Lessons = require(if script then script.Parent.Lessons else "./Lessons")
 local Traffic = require(if script then script.Parent.Traffic else "./Traffic")
 local Rules = require(if script then script.Parent.Rules else "./Rules")
+local Prompts = require(if script then script.Parent.Prompts else "./Prompts")
 
 local Session = {}
 Session.__index = Session
@@ -181,6 +182,7 @@ function Session:step(keys, dt)
 	if not self.result then
 		if d.length then
 			Rules.course(self, s, side, dt)
+			Prompts.advance(self)
 		else
 			Rules.short(self, ox, oz)
 			if not self.result then

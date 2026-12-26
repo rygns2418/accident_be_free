@@ -78,7 +78,13 @@ var report := {}
 var pending: Tween
 var orbit_clock := 0.0
 var replay_view := 1
-var state := State.MENU
+const RESTART_HOLD_SECONDS := 1.0
+var restart_elapsed := -1.0
+var glance_keys := {}
+var state := State.MENU:
+	set(value):
+		if state != value: cancel_restart()
+		state = value
 var stage := 0
 var preferred_view := 0
 var street: Street
@@ -210,6 +216,7 @@ func _ready() -> void:
 	show_menu(0)
 
 func load_stage(index: int) -> void:
+	cancel_restart()
 	if pending and pending.is_valid(): pending.kill()
 	report.clear()
 	sound.activate(false)
@@ -501,8 +508,10 @@ func _notification(what: int) -> void:
 		set_physics_process(false)
 		get_tree().create_timer(.12,true,false,true).timeout.connect(get_tree().quit)
 		return
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.DRIVING:
-		toggle_pause()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		glance_keys.clear()
+		cancel_restart()
+		if state == State.DRIVING: toggle_pause()
 
 func browse_step(step: int) -> void:
 	if not course:
@@ -546,16 +555,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index==JOY_BUTTON_B and state==State.MENU: browse_step(1)
 		elif event.button_index==JOY_BUTTON_BACK and state==State.DRIVING: begin(stage)
 
+func cancel_restart() -> void:
+	if restart_elapsed < 0: return
+	restart_elapsed = -1.0
+	hud.set_restart_progress(0.0)
+
 func _input(event: InputEvent) -> void:
 	# A drag can end over a HUD control that consumes the release.
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and not event.pressed:
 		mouse_drag=false
 		mouse_yaw=0
-	if not event is InputEventKey or not event.pressed or event.echo: return
-	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed: return
+	if not event is InputEventKey or event.echo: return
 	var key: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
 	# Some browser/IME combinations only report the logical name for non-printable keys.
-	if event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F1]: key=event.keycode
+	if event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F1,KEY_BACKSPACE]: key=event.keycode
+	# A glance cancels a pending restart. Releasing it must not re-arm Backspace.
+	if key in [KEY_Q,KEY_E]:
+		if event.pressed:
+			glance_keys[key] = true
+			cancel_restart()
+		else: glance_keys.erase(key)
+	if key == KEY_BACKSPACE:
+		get_viewport().set_input_as_handled()
+		if not event.pressed:
+			cancel_restart()
+		elif state in [State.DRIVING,State.CRASHED,State.CLEAR] and not hud.settings_open \
+				and glance_keys.is_empty() and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed):
+			restart_elapsed = 0.0
+		return
+	if not event.pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed: return
 	if key in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F1]:
 		get_viewport().set_input_as_handled()
 	if hud.settings_open:
@@ -571,14 +599,12 @@ func _input(event: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3:
 				replay_view=key-KEY_1
 				driver.set_view(replay_view)
-			KEY_R: begin(stage)
 			KEY_T: rewind()
 		return
 	if key == KEY_ESCAPE:
 		if state in [State.CRASHED,State.CLEAR]: show_menu(stage)
 		else: toggle_pause()
 	elif key in [KEY_ENTER,KEY_KP_ENTER]: primary()
-	elif key==KEY_R and state!=State.MENU: begin(stage)
 	elif key==KEY_P and state in [State.CRASHED,State.CLEAR]: start_replay()
 	elif key==KEY_P and state in [State.DRIVING,State.PAUSED]: toggle_pause()
 	elif key==KEY_T and state==State.CRASHED: rewind()
@@ -611,6 +637,12 @@ func _input(event: InputEvent) -> void:
 			KEY_F1: hud.help_visible()
 
 func _physics_process(dt: float) -> void:
+	if restart_elapsed >= 0:
+		restart_elapsed += dt
+		if restart_elapsed >= RESTART_HOLD_SECONDS:
+			begin(stage)
+			return
+		hud.set_restart_progress(restart_elapsed / RESTART_HOLD_SECONDS)
 	if recorder.active:
 		step_replay(dt)
 		return
@@ -2070,6 +2102,7 @@ func display_result(allow_auto_replay:=true) -> void:
 
 func start_replay() -> void:
 	if report.is_empty() or recorder.span<.1 or recorder.active: return
+	cancel_restart()
 	if pending and pending.is_valid(): pending.kill()
 	driver.stop_impact_rumble()
 	recorder.start()
@@ -2106,6 +2139,7 @@ func seek_replay(fraction: float) -> void:
 
 func replay_command(cmd: String) -> void:
 	if not recorder.active: return
+	cancel_restart()
 	match cmd:
 		"pause":
 			if recorder.cursor>=recorder.span:
@@ -2123,6 +2157,7 @@ func replay_command(cmd: String) -> void:
 
 func stop_replay() -> void:
 	if not recorder.active: return
+	cancel_restart()
 	recorder.apply(self,recorder.span)
 	recorder.active=false
 	driver.set_view(1)

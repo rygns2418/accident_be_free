@@ -114,9 +114,14 @@ local function pose(a, scale)
 end
 -- A glance and a turn signal can both reveal the mirror. Only an actual
 -- glance can satisfy a check. Looking at the mirror never changes game state.
-function Mirror:draw(g, d)
+function Mirror:draw(g, d, awaitingGlance)
 	local p = g.p
 	local side = if math.abs(p.look) > 0.19 then math.sign(p.look) else p.signal
+	-- An indicator alone would show an empty lane before the approaching
+	-- car enters the lesson. Let an actual glance reveal the side view.
+	if awaitingGlance and side == 1 and p.look <= 0.19 then
+		side = 0
+	end
 	local visible = side ~= 0 or p.speed < 0
 	local now = os.clock()
 	local changed = not self.box.Visible or side ~= self.side

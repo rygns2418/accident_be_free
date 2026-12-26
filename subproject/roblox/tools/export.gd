@@ -123,10 +123,56 @@ func pedestrians() -> void:
 		board.text="00"
 		tags[board]="Speed"+str(roundi(s))
 
+# Mirror Instruments.road_map in world metres. The display owns these lines,
+# independent of the car paths, signal phases and lane violation geometry.
+func map_road(lo: float,hi: float,width: int,path: Array) -> void:
+	var lines=[]
+	for i in range(1,path.size()):
+		var a: Vector3=path[i-1]
+		var b: Vector3=path[i]
+		lines.append([a.x,a.z,b.x,b.z,width])
+	data.mapRoads.append([lo,hi,lines])
+
+func navigation(r) -> void:
+	data.prompts=r.prompts
+	data.promptAdvance=[]
+	for i in r.prompts.size():
+		# Ask the original speed-dependent cue function for its maximum
+		# lead. Fixed prompts (including every 300 m cue) stay at zero.
+		data.promptAdvance.append(roundi(r.prompts[i][0]-r.cue_distance(i,100.0)))
+	data.mapRoads=[]
+	for j in r.junctions:
+		if r.crossing_only(j) or (not r.homebound and j==r.fork): continue
+		var at: Transform3D=r.frame(j-16).translated_local(Vector3(0,0,-17))
+		map_road(j-87,j+32,8,[at*Vector3(-53,0,0),at*Vector3(53,0,0)])
+		var index: int=r.marks.find(j)
+		if index>0 and r.signal_turns.has(index):
+			map_road(j-87,j+32,11,[at.origin,at*Vector3(0,0,-54)])
+	if r.homebound: return
+	for j in [r.fork,r.bridge-20]:
+		var branch=[]
+		for k in range(int(r.split_start(j)-j),18,2):
+			branch.append(r.spot(j+k,r.exit_offset(j+k,j)))
+		map_road(j-128,j+47,9,branch)
+	# Tile the parallel main road. Only tiles within the moving -24..+76 m
+	# map window are needed, even when seeking backwards in replay.
+	var lo: float=r.marks[4]-108
+	for start in range(floori(lo)-24,ceili(r.school)+76,40):
+		var through=[]
+		for s in range(start,start+41,2):
+			through.append(r.spot(s,r.main_edge(s)-3.6))
+		map_road(maxf(lo,start-76),minf(r.school,start+64),10,through)
+	var ramp=[]
+	for k in range(-22,86,2):
+		var s=r.marks[5]+k
+		ramp.append(r.spot(s,r.ramp_offset(s)))
+	map_road(r.marks[5]-96,r.marks[5]+96,8,ramp)
+
 func setup_course() -> void:
 	var r=stage.route
 	data.length=r.length
 	bus_data(r)
+	navigation(r)
 	data.zones=[]
 	data.caution=[]
 	data.stops=[]
@@ -165,6 +211,8 @@ func setup_course() -> void:
 		gate(stage.gate_arm,"Gate",r.marks[6]-3,r.marks[6]+5,-1.48)
 		data.rampLine=r.marks[5]+r.RAMP_BAR
 		tag_lights(stage.scenery.fork_lamps,0)
+	var guide=[]
+	var custom_guide=false
 	for n in range(ceili(r.length)+1):
 		var s=minf(n,r.length)
 		var mask=0
@@ -175,11 +223,16 @@ func setup_course() -> void:
 		data.points.append([s]+v(r.at(s))+[r.median(s),r.driving_edge(s),
 			r.bus_edge_x(s,1) if r.bus_lane(s) and r.clear_of_junction(s,0) else 0,
 			mask,r.ramp_divider(s) if r.ramp_approach(s) else 0])
+		var plotted: Vector3=r.guidance(s)
+		guide.append([s]+v(plotted))
+		if not plotted.is_equal_approx(r.at(s)): custom_guide=true
 		var nav=r.instruction(s)
 		if data.signs.is_empty() or data.signs.back().slice(1)!=nav:
 			data.signs.append([s]+nav)
 		var road=r.lane_hint(s)
 		if data.roads.is_empty() or data.roads.back()[1]!=road: data.roads.append([s,road])
+	# Share the metre samples when guidance follows the physical road.
+	if custom_guide: data.mapPath=guide
 	stage.populate(self)
 	data.stops=Array(stage.bus_stops())
 	var paths={}
@@ -237,6 +290,8 @@ func setup_short(i: int) -> void:
 		stage.set_signal(false)
 		tag_list([stage.signals[0]],"AlleyRed")
 		tag_list([stage.signals[1]],"AlleyGreen")
+	if i==1:
+		data.changeLane=[Game.S2_RIGHT_LANE_X,Street.S2_MERGE_DEADLINE_Z]
 	if i==2:
 		data.ramp=[]
 		data.left=[]
@@ -263,6 +318,8 @@ func setup_short(i: int) -> void:
 	if i==3: tag_list(stage.s4_hazards,"Flash")
 	if i==4: tag_list(stage.s5_bus_hazards,"Flash")
 	if i==7:
+		data.stopZ=Crossing.Road.STOP_Z
+		data.south=Crossing.Road.SOUTH
 		tag_list(stage.walk_lights,"Walk")
 		tag_list(stage.wait_lights,"Wait")
 

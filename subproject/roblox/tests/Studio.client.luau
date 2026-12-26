@@ -12,6 +12,35 @@ task.spawn(function()
 		assert(ui.drive.Visible and nav.map.Visible and nav.map.AbsoluteSize.Y > 0, "missing local map")
 		assert(nav.path.lines[1] and nav.path.lines[1].Visible, "no path drawn for " .. key)
 		assert(nav.distance.TextFits and nav.action.TextFits and nav.place.TextFits, "clipped route cue")
+		assert(nav.following.TextFits, "next turn overflow " .. nav.following.Text)
+		local panel = view.own.navigation
+		assert(
+			panel and panel.path.lines[1] and panel.distance.Text == nav.distance.Text,
+			"missing cabin route"
+		)
+		assert(
+			panel.following.TextFits and panel.action.TextFits and panel.place.TextFits,
+			"clipped dashboard " .. panel.following.Text
+		)
+		assert(view.own.instruments.speed.Text == ui.speed.Text, "cluster out of sync")
+		if ui.tip.Visible and not ui.touch then
+			local top = (ui.tip.AbsolutePosition.Y - ui.drive.AbsolutePosition.Y) / ui.drive.AbsoluteSize.Y
+			assert(
+				ui.tipText.TextFits,
+				"clipped tip " .. ui.tipText.Text .. " " .. tostring(ui.tipText.AbsoluteSize)
+			)
+			assert(
+				top > 0.8,
+				"tip covers instruments "
+					.. key
+					.. " top="
+					.. top
+					.. " size="
+					.. tostring(ui.drive.AbsoluteSize)
+					.. " offset="
+					.. tostring(ui.tip.Position)
+			)
+		end
 		assert(
 			nav.action.TextBounds.X + nav.place.TextBounds.X < nav.action.AbsoluteSize.X,
 			"overlapping route cue: " .. nav.action.Text .. " / " .. nav.place.Text
@@ -49,7 +78,7 @@ task.spawn(function()
 					view:focus(p)
 				end
 				view:draw(state, 1, false)
-				ui:draw(state, d, 1, false)
+				ui:draw(state, d, 1, false, view.own)
 				task.wait()
 				if not state.result then
 					checkNavigation(key)
@@ -108,6 +137,33 @@ task.spawn(function()
 			task.wait(0.3)
 		end
 	end
+	local function checkTouch()
+		-- Exercise the real control layout in Studio's 4:3 test viewport.
+		local d = Catalog.load("ThirdLane")
+		ui.touch = true
+		ui:onRoad(d, false)
+		ui:draw(Session.new(d, false, 0, 1), d, 1, false)
+		task.wait()
+		local boxes = { ui.dash, ui.tip }
+		for _, child in ui.drive:GetChildren() do
+			if child.Name:match("^Pedal_") then
+				table.insert(boxes, child)
+			end
+		end
+		assert(#boxes == 12 and ui.tipText.TextFits, "touch controls missing")
+		for i, a in boxes do
+			for j = i + 1, #boxes do
+				local b = boxes[j]
+				local u, v = a.AbsolutePosition, b.AbsolutePosition
+				local x, y = u + a.AbsoluteSize, v + b.AbsoluteSize
+				assert(
+					x.X <= v.X or x.Y <= v.Y or y.X <= u.X or y.Y <= u.Y,
+					"touch overlap " .. a.Name .. " " .. b.Name
+				)
+			end
+		end
+		print("PORT_TOUCH", #boxes, "separate regions")
+	end
 	local function report()
 		waitFor("Menu")
 		print("PORT_MENU", mode, current, ui.gui.AbsoluteSize, #view.root:GetDescendants())
@@ -124,6 +180,19 @@ task.spawn(function()
 		checkNavigation("Station")
 		assert(not ui.map.Visible and ui.navigator.action.Text == "좌회전")
 		local startGap = ui.navigator.route.distance
+		local before = g
+		hold("E", true)
+		hold("R", true)
+		hold("Backspace", true)
+		assert(not restart.source and g == before)
+		hold("R", false)
+		hold("Backspace", false)
+		hold("E", false)
+		hold("Backspace", true)
+		task.wait(0.21)
+		assert(ui.restartFill.Size.X.Offset > 0)
+		hold("Backspace", false)
+		assert(ui.restartFill.Size.X.Offset == 0 and g == before)
 		local legend = ui.drive:FindFirstChild("DrivingKeys", true)
 		assert(
 			legend
@@ -147,7 +216,17 @@ task.spawn(function()
 		assert(g.p.speed > 0 and ui.drive.Visible and g.p.z < 19)
 		assert(ui.navigator.route.distance < startGap)
 		print("PORT_AUDIO", audio.wind.Volume, audio.motor.Volume, audio.relay.Volume)
-		assert(audio.wind.Volume > 0.04 and audio.motor.Volume > 1 and audio.relay.Volume > 0.5)
+		assert(audio.wind.Volume > 0.04 and audio.motor.Volume > 0.5 and audio.relay.Volume > 0.5)
+		hold("Up", true)
+		task.wait(0.34)
+		hold("Up", false)
+		local speech = audio.voice.cache.left
+		if speech and speech.ready and audio.voice.last == 2 then
+			print("PORT_SPEAK", speech.clip.IsPlaying, speech.clip.TimePosition, speech.clip.Text)
+			assert(
+				audio.voice.active == speech.clip and (speech.clip.IsPlaying or speech.clip.TimePosition > 0)
+			)
+		end
 		down("M")
 		down("X")
 		task.wait(0.25)
@@ -166,19 +245,31 @@ task.spawn(function()
 		down("Z")
 		down("M")
 		hold("Down", true)
-		task.wait(1.9)
+		task.wait(2.25)
 		hold("Down", false)
 		assert(
 			g.p.speed < 0 and ui.mirror.box.Visible and ui.mirror.side == 0,
 			"cannot back up with rear view"
 		)
 		print("PORT_REVERSE", g.p.speed, ui.mirror.text.Text)
+		local line = audio.voice.cache.left
+		print("PORT_KOREAN", line and line.ready, line and line.error, audio.voice.last)
 		action("pause")
 		waitFor("Paused")
 		assert(not audio.wind.IsPlaying and not audio.motor.IsPlaying)
 		action("pause")
 		waitFor("Driving")
-		action("menu")
+		hold("Backspace", true)
+		task.wait(1.17)
+		hold("Backspace", false)
+		waitFor("Driving")
+		assert(g ~= before and g.p.s < 0.1 and not restart.source)
+		hold("B", true)
+		assert(mode == "Paused")
+		hold("B", false)
+		hold("B", true)
+		hold("B", false)
+		print("PORT_RESTART", "safe hold, cancel and menu passed")
 		waitFor("Menu")
 		action("choose", 2)
 		waitFor("Menu")
@@ -212,6 +303,10 @@ task.spawn(function()
 			assert(g.d.key == Catalog.shorts[k].key and mode == "Driving")
 			checkNavigation(current)
 			if k == 2 then
+				down("X")
+				task.wait(0.14)
+				assert(not g.state.seen and not g.state.braked and not ui.mirror.box.Visible)
+				assert(view.own.instruments.check.Visible and ui.street.Text:find("m 후"))
 				repeat
 					task.wait(0.05)
 				until g.p.z < 87 or mode ~= "Driving"
@@ -219,6 +314,8 @@ task.spawn(function()
 				task.wait(0.75)
 				hold("E", false)
 				assert(g.state.braked and ui.mirror.box.Visible, "head check did not reveal traffic")
+				assert(not view.own.instruments.check.Visible and ui.compact.Visible)
+				down("X")
 				assert(ui.street.Text:find("↓ 제동"), "missing brake hint after right check")
 				local mirrored = 0
 				for source, copy in ui.mirror.near do
@@ -248,6 +345,7 @@ task.spawn(function()
 			waitFor("Menu")
 		end
 		fullRun()
+		checkTouch()
 	end
 	local ok, err = xpcall(report, debug.traceback)
 	print("PORT_TEST_FINISH", ok, err or "passed")

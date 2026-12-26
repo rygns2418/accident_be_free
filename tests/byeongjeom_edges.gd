@@ -113,7 +113,7 @@ func check_bus_intrusion(r: City) -> void:
 	g.driver.speed=-2
 	g.simulate(DT,false,true,false,0,0)
 	check(g.state==Game.State.CRASHED and g.driver.reversing,"reversing into the lane fails on the first tick")
-	press_key(KEY_R)
+	hold_restart()
 	check(g.state==Game.State.DRIVING and g.report.is_empty() and g.course.distance==0,"restart clears bus lane failure")
 	g.driver.transform=r.frame(156).translated_local(Vector3(-11,0,0))
 	g.driver.speed=4

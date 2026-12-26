@@ -32,6 +32,7 @@ local Session = require(scripts:WaitForChild("Session"))
 local View = require(scripts:WaitForChild("View"))
 local UI = require(scripts:WaitForChild("UI"))
 local Sound = require(scripts:WaitForChild("Sound"))
+local Restart = require(scripts:WaitForChild("Restart"))
 local view = View.new()
 local audio = Sound.new()
 local touch = Input.TouchEnabled and not Input.KeyboardEnabled
@@ -45,7 +46,30 @@ local current = Catalog.courses[1].key
 local record, playTime, accum = nil, 0, 0
 local lastCamera = 1
 local activeLoad = 0
+local restart = Restart.new()
+local function cancelRestart(source)
+	if restart:cancel(source) then
+		ui:restartProgress(0)
+	end
+end
+local function startRestart(source)
+	local blocked = keys.Q or keys.E or Gui.MenuIsOpen or Input:GetFocusedTextBox()
+	restart:press(source, mode, blocked, os.clock())
+end
+local function bindRestart(button)
+	button.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			startRestart("Mouse")
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			startRestart(input)
+		end
+	end)
+	button.MouseLeave:Connect(function()
+		cancelRestart("Mouse")
+	end)
+end
 local function clear()
+	cancelRestart()
 	table.clear(keys)
 	table.clear(held)
 	accum = 0
@@ -93,12 +117,13 @@ local function ready(d, s, preview)
 			ui:selection(course, if course then courseIndex else shortIndex, practice, checkpoint, d)
 		else
 			ui:onRoad(d, practice)
+			bindRestart(ui.restartButton)
 			-- Populate the map and instruments before the first playable frame.
-			ui:draw(g, d, camera, false)
+			ui:draw(g, d, camera, false, view.own)
 			if not ok then
 				g:fail(
 					"도로 로딩 지연",
-					"주변 도로를 불러오지 못했습니다. R로 다시 시도하세요."
+					"주변 도로를 불러오지 못했습니다. 다시 시작 버튼을 눌러 주세요."
 				)
 				status("Result")
 				ui:modal(g, "result")
@@ -171,7 +196,7 @@ local function action(name, value)
 		end
 		return
 	end
-	if name == "reset" then
+	if name == "reset" and (mode == "Paused" or mode == "Result") then
 		begin()
 	elseif name == "rewind" then
 		if mode == "Replay" then
@@ -244,12 +269,18 @@ local function down(key)
 		action("signal", 0)
 	elseif key == "H" then
 		action("horn")
-	elseif key == "R" then
-		action("reset")
+	elseif key == "Backspace" then
+		startRestart(key)
+	elseif key == "Q" or key == "E" then
+		cancelRestart()
 	elseif key == "P" then
 		action("pause")
 	elseif key == "B" or key == "Tab" then
-		action("menu")
+		-- A first press must never discard the current drive. Require a
+		-- release before a second press can leave the pause/result screen.
+		if not keys.B and not keys.Tab then
+			action(if mode == "Driving" or mode == "Replay" then "pause" else "menu")
+		end
 	elseif key == "T" then
 		action("rewind")
 	elseif key == "C" then
@@ -271,6 +302,7 @@ local function hold(key, on, input)
 		end
 	else
 		keys[key] = nil
+		cancelRestart(key)
 	end
 end
 ui = UI.new(player, action, hold, touch)
@@ -293,7 +325,7 @@ for _, key in
 		"F",
 		"C",
 		"T",
-		"R",
+		"Backspace",
 		"H",
 		"M",
 		"N",
@@ -327,9 +359,24 @@ Actions:BindActionAtPriority("DriveInputs", function(_, state, input)
 	return Enum.ContextActionResult.Sink
 end, false, Enum.ContextActionPriority.High.Value + 30, table.unpack(bindings))
 Input.InputEnded:Connect(function(input)
+	cancelRestart(if input.UserInputType == Enum.UserInputType.MouseButton1 then "Mouse" else input)
 	if held[input] then
 		keys[held[input]] = nil
 		held[input] = nil
+	end
+end)
+Input.TouchMoved:Connect(function(input)
+	if restart.source == input then
+		local button = ui.restartButton
+		local point = Vector2.new(input.Position.X, input.Position.Y) - button.AbsolutePosition
+		if
+			point.X < 0
+			or point.Y < 0
+			or point.X > button.AbsoluteSize.X
+			or point.Y > button.AbsoluteSize.Y
+		then
+			cancelRestart(input)
+		end
 	end
 end)
 local function pause()
@@ -375,7 +422,7 @@ local function draw(dt)
 				break
 			end
 		end
-		audio:update(g, mode == "Driving", dt)
+		audio:update(g, mode == "Driving", dt, ui.voiceEnabled)
 	elseif mode == "Replay" then
 		playTime += math.min(dt, 0.1) * 0.8
 		for _, f in g.frames do
@@ -388,10 +435,18 @@ local function draw(dt)
 			action("pause")
 		end
 	end
+	if restart.source then
+		local fraction = restart:progress(os.clock())
+		if fraction >= 1 then
+			begin()
+			return
+		end
+		ui:restartProgress(fraction)
+	end
 	local frame = if mode == "Replay" then record else g
 	frame.practice = g.practice
 	view:draw(frame, camera, false)
-	ui:draw(frame, g.d, camera, mode == "Replay")
+	ui:draw(frame, g.d, camera, mode == "Replay", view.own)
 end
 Run:BindToRenderStep("DriveFrame", Enum.RenderPriority.Camera.Value + 1, draw)
 showMenu()

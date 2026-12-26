@@ -120,7 +120,7 @@ func run() -> void:
 		check(g.state==Game.State.DRIVING and g.course.distance<16 and g.course.passed==0,"rewind restores guidance and player progress")
 		var lead:=g.course.vehicles[0]
 		check(lead.position.distance_to(route.at(g.course.offsets[0]))<.05 and g.course.offsets[0]<250,"rewind restores traffic to its recorded route distance")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	route=g.course.route
 	check(g.course.distance==0 and g.course.violations==0,"restart clears progress")
@@ -139,9 +139,9 @@ func run() -> void:
 	check(practice and g.recorder.practice_frames.size()==2,"pause offers each visited approach beyond the replay window")
 	if practice: practice.pressed.emit()
 	check(g.state==Game.State.DRIVING and absf(g.course.distance-156)<.1 and g.elapsed==stored_time and g.recorder.frames.size()==1,"revisit restores the checkpoint with a fresh continuous replay")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
-	check(g.recorder.practice_frames.is_empty() and g.course.distance==0,"R remains a full restart")
+	check(g.recorder.practice_frames.is_empty() and g.course.distance==0,"holding Backspace performs a full restart")
 	route=g.course.route
 	var crossing:=route.stop_line(368.0)
 	g.driver.transform=route.frame(crossing-2.2)
@@ -150,7 +150,7 @@ func run() -> void:
 	g.driver.speed=26
 	g.simulate(DT,true,false,false,0,0)
 	check(g.course.violations==1 and g.driver.speed>26 and g.state==Game.State.DRIVING,"a red signal records the crossing without capping acceleration")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	var junction:=crossing+g.course.STOP-2.1
 	g.driver.transform=route.frame(junction)
@@ -168,7 +168,7 @@ func run() -> void:
 		g.simulate(DT,true,false,false,0,0)
 		await physics_frame
 	check(g.state==Game.State.DRIVING and cross_car.visible and not cross_car.braking and cross_car.position.distance_to(blocked_at)>2,"cross traffic continues from the point of contact when the player drives away")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	var wall:=route.marks[5]-36
 	g.driver.transform=route.frame(wall)
@@ -188,7 +188,7 @@ func run() -> void:
 		await physics_frame
 	check(g.state==Game.State.DRIVING and g.course.distance>contact_at+2 and g.driver.camera.h_offset==0 and g.driver.camera.v_offset==0,"steering away continues the drive and the shake settles")
 	g.change_view(0)
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	route=g.course.route
 	g.driver.transform=route.frame(route.length-2)
@@ -201,7 +201,7 @@ func run() -> void:
 	g.driver.speed=0
 	g.simulate(DT,false,false,false,0,0)
 	check(g.state==Game.State.CRASHED and g.report.title=="도착 구역 통과","passing the station apron still ends the drive")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	route=g.course.route
 	g.driver.transform=route.frame(route.length+3.5)

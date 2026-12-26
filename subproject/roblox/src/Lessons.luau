@@ -182,10 +182,30 @@ local function alley(g, dt)
 	move(a.opposite, dt, 7)
 end
 
+-- One observation window for the blue car, the cluster and the driving cue.
+local CHECK_START, CHECK_END, SAFE_GAP = 88, 38, 18
+function Lessons.rightCheck(g, d)
+	local s, p = g.state, g.p
+	if d.key ~= "ThirdLane" or s.seen or s.used then
+		return nil
+	end
+	if p.z < CHECK_END then
+		return "구간 종료", "차로 변경 구간을 지났습니다."
+	end
+	local distance = math.ceil(p.z - CHECK_START)
+	if distance > 0 then
+		return distance .. " m 후",
+			string.format("앞차와 간격 확보   ·   %d m 후 우측 확인", distance)
+	end
+	if p.z - g.actors.lead.z < SAFE_GAP then
+		return "간격 확보", "앞차와 간격을 벌린 뒤 우측을 확인하세요."
+	end
+	return "E", "지금 오른쪽 차량 확인   ·   E"
+end
 local function third(g, dt)
 	local p, s, a = g.p, g.state, g.actors
 	local blue, lead = a.blue, a.lead
-	local zone = p.z <= 88 and p.z >= 38
+	local zone = p.z <= CHECK_START and p.z >= CHECK_END
 	local looking = zone and p.look > math.rad(5)
 	local right = p.x + 0.94 * abs(math.cos(p.yaw)) + 2.06 * abs(math.sin(p.yaw))
 	if not blue.active and (looking or right >= 1.48 and math.sin(p.yaw) * p.speed > 0.45) then
@@ -219,7 +239,7 @@ local function third(g, dt)
 		g.events += 1
 	end
 	local target = if s.braked then 0 else 60 / 3.6
-	if s.braked and s.gap >= 18 and s.passed and p.speed == 0 and g.t - s.braked >= 2.2 then
+	if s.braked and s.gap >= SAFE_GAP and s.passed and p.speed == 0 and g.t - s.braked >= 2.2 then
 		s.ease = s.ease or lead.z - 5.5
 		if lead.z > max(6.5, s.ease) then
 			target = 4.5
@@ -229,7 +249,10 @@ local function third(g, dt)
 	move(a.left, dt, a.left.speed)
 	local middle = abs(p.x) < 2.13 and p.z > -12.8
 	if g.t >= 2 and middle then
-		if not s.seen and (p.speed < 9.5 or p.z - lead.z > 38) or s.seen and s.gap < 18 and p.speed < 5.5 then
+		if
+			not s.seen and (p.speed < 9.5 or p.z - lead.z > 38)
+			or s.seen and s.gap < SAFE_GAP and p.speed < 5.5
+		then
 			s.attack = true
 		end
 	end

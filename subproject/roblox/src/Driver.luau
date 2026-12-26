@@ -50,6 +50,9 @@ function Driver.new(d, s)
 		shake = 0,
 		roll = 0,
 		power = 0,
+		soc = 0.61,
+		ev = true,
+		engineHold = 0,
 		hw = 0.94,
 		hl = 2.06,
 		distance = 0,
@@ -105,7 +108,7 @@ local function view(p, target, dt)
 		end
 	end
 end
-local function transmission(p, dt, speed)
+local function transmission(p, dt, speed, grade)
 	local kmh = p.speed * 3.6
 	p.shift = math.max(0, p.shift - dt)
 	if kmh < 5 then
@@ -120,9 +123,31 @@ local function transmission(p, dt, speed)
 		end
 	end
 	local acc = (p.speed - speed) / dt
-	local rpm = p.speed * ratios[p.gear] * 102.2
-	p.rpm = if p.speed > 13 or p.throttle > 0.5 then math.max(950, rpm) else 0
-	p.power += (clamp((acc + 0.5) * p.speed * 0.016, -0.43, 1) - p.power) * (1 - math.exp(-dt * 8))
+	-- Estimate wheel power before collision response, as in the original game.
+	local pace = abs(p.speed)
+	local kw = 1.59 * pace * ((acc + grade) * math.sign(p.speed) + 0.15 + 0.00025 * pace * pace)
+	local demand = math.max(0, kw)
+	local regen = clamp(-kw, 0, 38.6) * smooth(0.4, 2.8, pace) * (1 - smooth(0.79, 0.87, p.soc))
+	p.engineHold = math.max(0, p.engineHold - dt)
+	if p.speed < 0.4 then
+		p.ev, p.engineHold = true, 0
+	elseif demand > 24 or (p.soc < 0.43 and demand > 0) then
+		p.ev, p.engineHold = false, 1.5
+	elseif p.engineHold == 0 and demand < 10 and (p.soc > 0.5 or p.brake) then
+		p.ev = true
+	end
+	local assist = if p.ev then demand else demand * 0.24 * smooth(0.45, 0.6, p.soc)
+	local charge = if not p.ev and p.soc < 0.51 and demand > 0 then 7 else 0
+	p.soc = clamp(p.soc + (regen * 0.78 + charge - math.min(38.6, assist) / 0.92) * dt / 5400, 0, 1)
+	local rpm = if p.ev then 0 else clamp(pace * ratios[p.gear] * 102.2, 1100, 6000)
+	p.rpm += (rpm - p.rpm) * (1 - math.exp(-dt * 10))
+	if p.ev and p.rpm < 25 then
+		p.rpm = 0
+	end
+	local output = if kw <= 0 or p.brake
+		then -regen / 38.6
+		else 0.47 * p.throttle + 0.53 * smooth(0, 80, demand)
+	p.power += (output - p.power) * (1 - math.exp(-dt * 8))
 	p.kick += (clamp(acc, -10.5, 5) * 0.0036 - p.kick) * (1 - math.exp(-dt * 7))
 end
 function Driver.step(p, d, keys, time, dt)
@@ -169,7 +194,7 @@ function Driver.step(p, d, keys, time, dt)
 		local recovery = (if short then 0.95 else 0.46) * smooth(0.4, 2.8, v)
 		p.speed = approach(v, creep, math.max(0.12, 0.2 + 0.0008 * v * v + recovery + grade) * dt)
 	end
-	transmission(p, dt, v)
+	transmission(p, dt, v, grade)
 	local pace = abs(p.speed)
 	local weight = smooth(3, 60 / 3.6, pace)
 	local rate = 2.65 - 0.75 * weight

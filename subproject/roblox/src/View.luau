@@ -52,6 +52,10 @@ function View:reset(d)
 		self.close:Disconnect()
 	end
 	self.d = d
+	for _, car in self.vehicles or {} do
+		car.model:Destroy()
+	end
+	self.vehicles = {}
 	self.scene:ClearAllChildren()
 	self.own = nil
 	self.pool = {}
@@ -208,13 +212,16 @@ function View:draw(g, mode, preview)
 	end
 	local eye = if preview then 2 elseif math.abs(p.look) > 0.055 then 1 else mode
 	local night = d.key == "Night"
-	-- Keep course markings visible above the route inset.
+	-- Reuse the complete cabin, including both live displays, across
+	-- camera changes and temporary shoulder checks from chase view.
 	if not (preview and d.length) and (not self.own or self.camera ~= eye) then
+		local key = if eye == 1 then 1 else 2
 		if self.own then
-			self.own.model:Destroy()
+			self.own.model.Parent = nil
 		end
 		self.camera = eye
-		self.own = Models.player(eye)
+		self.own = self.vehicles[key] or Models.player(eye)
+		self.vehicles[key] = self.own
 		self.own.model.Parent = self.scene
 	end
 	if self.own then
@@ -265,10 +272,15 @@ function View:draw(g, mode, preview)
 	elseif eye == 1 then
 		local shake = (p.shake / 0.26) ^ 2
 		local k = g.t * 132
+		local bob = math.sin(p.distance * 2.72) * math.min(math.abs(p.speed) * 0.00032, 0.0035) * 0.68
 		transform = base
-			* C(-0.36 * scale, 1.38 * scale, 0.02 * scale)
+			* C((-0.36 + p.roll * 0.48) * scale, (1.38 + bob) * scale, (0.02 + p.kick * 0.65) * scale)
 			* A(0, -p.look, 0)
-			* A(-0.115 + p.kick + 0.022 * shake * math.sin(k), 0, p.roll + 0.025 * shake * math.cos(k * 0.68))
+			* A(
+				-0.115 + p.kick * 0.68 + 0.022 * shake * math.sin(k),
+				0,
+				p.roll * 0.68 + 0.025 * shake * math.cos(k * 0.68)
+			)
 		fov = math.clamp(
 			66 + math.max(0, 1.48 - cam.ViewportSize.X / math.max(1, cam.ViewportSize.Y)) * 29,
 			66,

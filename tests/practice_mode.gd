@@ -21,7 +21,7 @@ func run() -> void:
 	check(g.state==Game.State.CRASHED and g.report.title.contains("방향지시등") and not g.recorder.active,"missing gate signal fails before the turn, even with auto replay")
 	await check_first_turns()
 	scan(1)
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	check(g.course.practice_enabled and g.course.rules.slow_time==0 and g.driver.turn_signal==0 and not g.course.rules.side_checked(1),"restart retains mode but resets assessment and side checks")
 	check_signal_history()

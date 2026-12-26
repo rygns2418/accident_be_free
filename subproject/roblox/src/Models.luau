@@ -230,57 +230,225 @@ function Models.actor(v)
 	return obj
 end
 
-function Models.player(view)
-	local obj = root("Hybrid")
+-- Cabin dimensions are in metres. Build parts in each panel's local plane
+-- before converting to studs so the bezels, glass and keys stay coplanar.
+local function mounted(m, frame, paint, x, y, z, w, h, l, rot, shape)
+	local p = frame * V(x, y, z)
+	local body = part(m, paint, p.X, p.Y, p.Z, w, h, l, frame.Rotation * (rot or CFrame.identity), shape)
+	body.CastShadow = false
+	return body
+end
+
+local function screen(m, frame, name, width, px, py)
+	local glassPanel = mounted(m, frame, "0a151e", 0, 0, -0.004, width, width * py / px, 0.008)
+	glassPanel.Name = name
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = name .. "UI"
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(px, py)
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	gui.Parent = glassPanel
+	return gui
+end
+
+local forward = A(0, math.pi / 2, 0)
+local function dashboard(obj)
 	local m = obj.model
-	if view ~= 1 then
-		sedan(obj, { kind = "sedan", paint = "356678" })
-	else
-		-- Leave the windscreen and side windows clear for shoulder checks.
-		part(m, "386173", 0, 0.837, -1.54, 1.81, 0.117, 1.03, A(0.061, 0, 0))
-		part(m, "17252d", 0, 0.759, -0.765, 1.859, 0.382, 0.615, A(0.049, 0, 0))
-		part(m, "394753", 0, 0.953, -0.796, 1.861, 0.061, 0.543, A(0.12, 0, 0))
-		part(m, "17232c", -0.36, 0.985, -0.73, 0.63, 0.095, 0.345, A(0.07, 0, 0))
-		part(m, "111d22", -0.36, 0.96, -0.542, 0.605, 0.156, 0.035, A(0.14, 0, 0))
-		part(m, "afb9bb", 0, 0.917, -0.453, 1.76, 0.014, 0.028)
-		part(m, "17222a", 0.242, 0.95, -0.541, 0.412, 0.214, 0.047, A(-0.07, -0.13, 0))
-		part(m, "1a4650", 0.24, 0.955, -0.511, 0.389, 0.186, 0.014, A(-0.07, -0.13, 0))
-		for _, k in { -1, 1 } do
-			part(m, "172129", k * 0.874, 1.243, -0.674, 0.087, 1.102, 0.095, A(0.713, 0, k * 0.073))
-			part(m, "26333e", k * 0.892, 0.71, -0.017, 0.092, 0.32, 1.72)
-			part(m, "c1c5c6", k * 0.864, 0.838, -0.017, 0.031, 0.018, 1.6)
-			part(m, "202832", k * 1.004, 0.98, -0.496, 0.257, 0.174, 0.174)
-			part(m, "8ca9b3", k * 1.004, 0.98, -0.404, 0.231, 0.14, 0.017)
-		end
-		local wheel = root("Wheel")
-		for i = 1, 32 do
-			local a = math.pi * i / 16
-			part(
-				wheel.model,
-				if i == 32 then "a6dbd2" else "131c22",
-				0.197 * math.sin(a),
-				0.197 * math.cos(a),
-				0,
-				0.048,
-				0.034,
-				0.034,
-				A(0, 0, -a)
+	local flat = CFrame.identity
+	-- The raised instrument brow and central display follow the driver's
+	-- line of sight. Their screens are populated by the live driving UI.
+	local cluster = C(-0.36, 0.999, -0.838) * A(-0.155, 0, 0)
+	local display = C(0.262, 1.008, -0.786) * A(0, -0.225, 0) * A(-0.155, 0, 0)
+	mounted(m, flat, "1b2228", 0, 0.669, -0.913, 1.77, 0.41, 0.468)
+	mounted(m, flat, "22292f", 0, 0.939, -0.973, 1.77, 0.156, 0.115)
+	mounted(m, flat, "30353b", 0, 1.021, -1.029, 1.78, 0.068, 0.277, A(0.066, 0, 0))
+	mounted(m, cluster, "1b2026", 0, 0, -0.076, 0.503, 0.206, 0.122)
+	mounted(m, cluster, "4b545b", 0, 0, -0.015, 0.471, 0.182, 0.01)
+	mounted(m, cluster, "0c1117", 0, 0, -0.010, 0.457, 0.174, 0.008)
+	mounted(m, cluster, "2e353d", 0, 0.111, -0.047, 0.49, 0.021, 0.145)
+	obj.cluster = screen(m, cluster, "Cluster", 0.395, 384, 144)
+	mounted(m, display, "12171b", 0, 0, -0.035, 0.542, 0.227, 0.044)
+	mounted(m, display, "68747a", 0, 0, -0.013, 0.53, 0.215, 0.01)
+	mounted(m, display, "090f13", 0, 0, -0.007, 0.524, 0.208, 0.008)
+	obj.display = screen(m, display, "Navigation", 0.442, 428, 180)
+	mounted(m, display, "879299", -0.24, 0.063, 0.004, 0.019, 0.034, 0.034, forward, "round")
+	mounted(m, display, "1f2428", -0.24, 0.063, 0.014, 0.007, 0.028, 0.028, forward, "round")
+	mounted(m, display, "f1f4f6", -0.24, 0.072, 0.018, 0.002, 0.006, 0.003)
+	for _, side in { -1, 1 } do
+		for i = 1, (if side == -1 then 4 else 6) do
+			local y = -0.078 + (i - 1) * 0.031
+			mounted(m, display, "242b32", side * 0.24, y, -0.001, 0.03, 0.024, 0.005)
+			mounted(
+				m,
+				display,
+				"a6b4bd",
+				side * 0.24,
+				y,
+				0.002,
+				if i % 2 == 0 then 0.012 else 0.008,
+				0.002,
+				0.002
 			)
 		end
-		part(wheel.model, "202c31", 0, 0, 0, 0.397, 0.054, 0.028)
-		part(wheel.model, "17222a", 0, -0.021, 0.009, 0.178, 0.121, 0.044)
-		part(wheel.model, "687d83", 0, -0.11, 0, 0.046, 0.15, 0.028)
-		wheel.model.Parent = m
-		obj.wheel = wheel.model
 	end
+	-- A continuous walnut strip, thin metal lip and long horizontal vents.
+	local shelf = C(0, 0.845, -0.712) * A(-0.094, 0, 0)
+	mounted(m, shelf, "705448", 0, 0, 0, 1.77, 0.119, 0.081).Material = Enum.Material.Wood
+	mounted(m, shelf, "a7b0b3", 0, -0.062, 0.024, 1.77, 0.009, 0.04).Material = Enum.Material.Metal
+	mounted(m, shelf, "181e24", 0, -0.151, 0.007, 1.76, 0.165, 0.083)
+	for _, side in { -1, 1 } do
+		local x = 0.73 * side
+		mounted(m, flat, "2b333b", x, 1.005, -0.826, 0.303, 0.106, 0.175)
+		mounted(m, flat, "a2a9ad", x, 0.966, -0.726, 0.227, 0.076, 0.062)
+		mounted(m, flat, "0f1319", x, 0.966, -0.694, 0.213, 0.065, 0.009)
+		for n = -1, 1 do
+			mounted(m, flat, "44505b", x, 0.966 + n * 0.015, -0.688, 0.211, 0.004, 0.011)
+		end
+		mounted(m, flat, "bec4c6", x, 0.966, -0.679, 0.061, 0.007, 0.008)
+		for n = -2, 2 do
+			mounted(m, flat, "161d23", x, 1.06, -0.844 + n * 0.012, 0.157, 0.003, 0.007)
+		end
+	end
+	mounted(m, shelf, "11191d", 0.271, -0.014, 0.043, 0.69, 0.054, 0.008)
+	for i = -1, 1 do
+		mounted(m, shelf, "47535c", 0.271, -0.014 + i * 0.012, 0.048, 0.687, 0.003, 0.006)
+	end
+	mounted(m, shelf, "1c2126", 0.177, -0.014, 0.052, 0.061, 0.051, 0.016)
+	for i = -1, 1 do
+		local a = i * math.pi * 2 / 3
+		neon(
+			mounted(
+				m,
+				shelf,
+				"d03f39",
+				0.177 + math.sin(a) * 0.008,
+				-0.014 - math.cos(a) * 0.008,
+				0.061,
+				0.029,
+				0.003,
+				0.003,
+				A(0, 0, a)
+			)
+		)
+	end
+	neon(mounted(m, shelf, "357588", 0.708, -0.044, 0.042, 0.348, 0.004, 0.005))
+end
+
+local function cabinShell(obj)
+	local m, flat = obj.model, CFrame.identity
+	-- Bonnet centre crease and recessed wipers just below the glass.
+	mounted(m, flat, "365e71", 0, 0.886, -1.54, 1.76, 0.104, 1.035, A(-0.084, 0, 0))
+	for i, side in { -1, 1 } do
+		mounted(
+			m,
+			flat,
+			"466f81",
+			0.673 * side,
+			0.941,
+			-1.546,
+			0.089,
+			0.013,
+			0.963,
+			A(-0.084, -0.097 * side, 0)
+		)
+		mounted(m, flat, "192024", 0.384 * side, 1.035, -1.196, 0.698, 0.015, 0.029, A(0, 0.069, 0))
+		mounted(m, flat, "222a30", 0.335 * side, 1.027, -1.166, 0.436, 0.015, 0.024, A(0, 0.261, 0))
+		-- Slim A-pillars leave the side glass open for head checks.
+		local pillar = C(0.871 * side, 1.384, -0.545) * A(0.787, 0, 0.044 * side)
+		mounted(m, pillar, "10151b", 0, 0, 0, 0.086, 1.203, 0.068)
+		mounted(m, pillar, "262c33", 0, 0, 0.012, 0.074, 1.203, 0.064)
+		mounted(m, pillar, "434950", -0.032 * side, 0, 0.045, 0.004, 1.201, 0.003)
+		local door = C(0.877 * side, 0, 0)
+		mounted(m, door, "1c232a", 0, 0.677, 0, 0.105, 0.711, 1.872)
+		mounted(m, door, "30373e", 0, 1.035, 0, 0.109, 0.046, 1.872)
+		mounted(m, door, "6a5144", -0.052 * side, 0.914, 0, 0.012, 0.108, 1.662).Material = Enum.Material.Wood
+		mounted(m, door, "9ba7ad", -0.058 * side, 0.856, 0, 0.008, 0.008, 1.662)
+		neon(mounted(m, door, "35687b", -0.055 * side, 0.973, 0, 0.005, 0.004, 1.662))
+		mounted(m, door, "0c1217", -0.061 * side, 0.926, -0.461, 0.011, 0.067, 0.25)
+		mounted(m, door, "b4bbbf", -0.073 * side, 0.938, -0.479, 0.018, 0.018, 0.157, A(-0.097, 0, 0))
+		mounted(m, door, "273138", -0.053 * side, 0.746, -0.123, 0.153, 0.079, 0.929)
+		-- Indicator repeaters share the same blink phase as the exterior.
+		mounted(m, door, "181f24", 0.112 * side, 1.116, -0.655, 0.255, 0.061, 0.088, A(0, 0, side * 0.339))
+		local mirror = C(side * 1.173, 1.176, -0.637) * A(0, if side < 0 then 0.378 else -0.554, 0)
+		mounted(m, mirror, "294c60", 0, 0, -0.059, 0.26, 0.157, 0.08)
+		mounted(m, mirror, "131c22", 0, 0, -0.016, 0.271, 0.169, 0.03)
+		mounted(m, mirror, "748c98", 0, 0, 0, 0.243, 0.141, 0.004)
+		table.insert(
+			obj.signals[i],
+			mounted(m, mirror, "944a1c", 0.127 * side, -0.039, 0.004, 0.008, 0.041, 0.006)
+		)
+	end
+end
+
+local function steering(obj)
+	local rim = root("Steering")
+	local m = rim.model
+	local count, radius = 40, 0.193
+	local length = 2 * (radius + 0.021) * math.tan(math.pi / count)
+	for i = 1, count do
+		local a = math.pi * 2 * i / count
+		local x, y = math.sin(a), math.cos(a)
+		local grip = math.abs(x) > 0.867
+		local width = if grip then 0.04 else 0.036
+		part(
+			m,
+			if grip then "22282e" else "181f25",
+			radius * x,
+			radius * y,
+			0,
+			length,
+			width,
+			width,
+			A(0, 0, -a),
+			"round"
+		)
+	end
+	part(m, "879da6", 0, radius, 0, 0.007, 0.037, 0.037, nil, "round")
+	for _, side in { -1, 1 } do
+		-- Thumb rests, satin spokes and paired rocker controls.
+		part(m, "20272e", side * 0.164, 0.059, 0, 0.031, 0.058, 0.028, A(0, 0, -side * 0.27))
+		part(m, "22292f", side * 0.113, -0.003, -0.004, 0.136, 0.06, 0.033)
+		part(m, "a1aeb3", side * 0.119, -0.003, 0.013, 0.097, 0.052, 0.012)
+		part(m, "0f151a", side * 0.119, -0.003, 0.019, 0.088, 0.046, 0.01)
+		for _, offset in { -0.018, 0.018 } do
+			local x = side * 0.119 + offset
+			part(m, "282e34", x, -0.003, 0.024, 0.034, 0.042, 0.005)
+			part(m, "a6afb3", x, -0.003, 0.027, 0.021, 0.008, 0.008, nil, "round")
+			part(m, "cbd5d7", x, 0.011, 0.027, 0.008, 0.002, 0.002)
+			part(m, "cbd5d7", x, -0.017, 0.027, 0.008, 0.002, 0.002)
+		end
+		part(m, "343e44", side * 0.041, -0.111, 0, 0.028, 0.158, 0.024, A(0, 0, -side * 0.206))
+		part(m, "929da3", side * 0.035, -0.111, 0.011, 0.008, 0.143, 0.008, A(0, 0, -side * 0.206))
+	end
+	part(m, "3c464d", 0, -0.011, 0.003, 0.048, 0.146, 0.146, forward, "round")
+	part(m, "10171d", 0, -0.011, 0.026, 0.014, 0.136, 0.136, forward, "round")
+	part(m, "272e34", 0, -0.011, 0.034, 0.019, 0.129, 0.129, forward, "round")
+	rim.model.Parent = obj.model
+	obj.wheel = rim.model
+	local stalk = root("IndicatorLever")
+	part(stalk.model, "151b21", -0.15, 0, 0, 0.292, 0.027, 0.027, nil, "round")
+	part(stalk.model, "272f35", -0.27, 0, 0, 0.098, 0.04, 0.04, nil, "round")
+	part(stalk.model, "8f9a9f", -0.292, 0, 0, 0.005, 0.041, 0.041, nil, "round")
+	stalk.model.Parent = obj.model
+	obj.stalk = stalk.model
+	part(obj.model, "151b21", -0.36, 0.942, -0.587, 0.132, 0.106, 0.231, A(-0.508, 0, 0))
+	part(obj.model, "252d34", -0.185, 0.994, -0.556, 0.262, 0.028, 0.028, nil, "round")
+	part(obj.model, "11181d", -0.104, 0.994, -0.556, 0.106, 0.04, 0.04, nil, "round")
+end
+
+function Models.player(view)
+	local obj = root("Hybrid")
 	if view == 1 then
-		for _, s in { -1, 1 } do
-			headlights(obj, m, s * 0.615, 0.721, -2.071)
-		end
+		cabinShell(obj)
+		dashboard(obj)
+		steering(obj)
 	else
-		for _, s in { -1, 1 } do
-			headlights(obj, m, s * 0.615, 0.721, -2.085)
-		end
+		sedan(obj, { kind = "sedan", paint = "356678" })
+	end
+	for _, s in { -1, 1 } do
+		headlights(obj, obj.model, s * 0.615, 0.721, if view == 1 then -2.071 else -2.085)
 	end
 	return obj
 end
@@ -295,8 +463,9 @@ function Models.move(obj, cf, v, t, night, mirrored)
 		obj.model:PivotTo(cf)
 		obj.prev = cf
 	end
-	if obj.wheel then
-		obj.wheel:PivotTo(cf * C(-0.36 * S, 0.993 * S, -0.391 * S) * A(-0.334, 0, -v.angle * 14.6))
+	if obj.wheel and obj.angle ~= v.angle then
+		obj.angle = v.angle
+		obj.wheel:PivotTo(cf * C(-0.36 * S, 1.077 * S, -0.401 * S) * A(-0.21, 0, -v.angle * 14.6))
 	end
 	if obj.brake ~= v.brake then
 		obj.brake = v.brake
@@ -305,6 +474,11 @@ function Models.move(obj, cf, v, t, night, mirrored)
 		end
 	end
 	local side = if v.hazard then 2 else v.signal or v.indicator or 0
+	if obj.stalk and obj.lever ~= side then
+		obj.lever = side
+		local tilt = if side == 2 then 0 else -side * 0.083
+		obj.stalk:PivotTo(cf * C(-0.36 * S, 0.994 * S, -0.556 * S) * A(0, 0, tilt))
+	end
 	if mirrored and side ~= 2 then
 		side = -side
 	end

@@ -1,5 +1,5 @@
 local Road = require(if script then script.Parent.Road else "./Road")
-local Rules = {}
+local Rules = { speedBuffer = 5, overSeconds = 1.5, slowSeconds = 9 }
 local abs = math.abs
 local function signed(p, side)
 	return not p.hazard and (p.signal == side or p.signal == 0 and p.grace > 0 and p.auto == side)
@@ -134,8 +134,8 @@ end
 local function speed(g, dt)
 	local d, p = g.d, g.p
 	local kmh = math.round(abs(p.speed) * 3.6)
-	p.over = if kmh > g.limit + 5 then p.over + dt else 0
-	if p.over >= 1.5 - 1e-6 then
+	p.over = if kmh > g.limit + Rules.speedBuffer then p.over + dt else 0
+	if p.over >= Rules.overSeconds - 1e-6 then
 		g:fail(
 			"제한속도 초과",
 			string.format("%d km/h 구간입니다. 지금 속도는 %d km/h예요.", g.limit, kmh)
@@ -177,7 +177,7 @@ local function speed(g, dt)
 		end
 	end
 	p.slow = if clear then p.slow + dt else 0
-	if p.slow >= 9 then
+	if p.slow >= Rules.slowSeconds then
 		g:fail(
 			"주행 속도 부족",
 			"앞이 트인 도로에서 9초간 "

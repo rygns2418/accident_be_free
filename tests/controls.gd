@@ -19,14 +19,22 @@ func start(stage: int) -> void:
 	g.begin(stage)
 	await physics_frame
 
-func press_key(key: Key, logical_only:=false) -> void:
+func key_event(key: Key, down: bool, logical_only:=false) -> void:
 	var ev:=InputEventKey.new()
 	ev.keycode=key
 	if not logical_only: ev.physical_keycode=key
-	ev.pressed=true
+	ev.pressed=down
 	root.push_input(ev,true)
-	ev.pressed=false
-	root.push_input(ev,true)
+
+func press_key(key: Key, logical_only:=false) -> void:
+	key_event(key,true,logical_only)
+	key_event(key,false,logical_only)
+
+func hold_restart() -> void:
+	# Advance the hold in one tick so traffic fixtures do not move before reset.
+	key_event(KEY_BACKSPACE,true)
+	g._physics_process(1.0)
+	key_event(KEY_BACKSPACE,false)
 
 func steer_at_rest(ticks: int,side: float) -> void:
 	for i in ticks: g.simulate(DT,false,false,true,side,0)
@@ -212,6 +220,44 @@ func check_turn_signals() -> void:
 	d.clear_course_shake()
 	check(d.contact_vehicle==null,"clearing the shake clears the contact vehicle")
 
+func check_restart_input() -> void:
+	var original:=g.driver
+	var notice:=g.hud.restart_notice
+	key_event(KEY_E,true)
+	press_key(KEY_R)
+	key_event(KEY_BACKSPACE,true)
+	key_event(KEY_E,false)
+	for i in 61: g._physics_process(DT)
+	key_event(KEY_BACKSPACE,false)
+	check(g.driver==original and not notice.visible,"E + R and Backspace during a glance cannot restart a short drive")
+	key_event(KEY_BACKSPACE,true,true)
+	for i in 30: g._physics_process(DT)
+	check(notice.visible and is_equal_approx(g.hud.restart_bar.size.x,notice.size.x / 2),"Backspace shows half progress after 500 ms")
+	key_event(KEY_BACKSPACE,false,true)
+	for i in 31: g._physics_process(DT)
+	check(g.driver==original and not notice.visible,"releasing a short Backspace hold cancels without restarting")
+	for interrupt in ["glance","pause","focus"]:
+		key_event(KEY_BACKSPACE,true)
+		for i in 30: g._physics_process(DT)
+		if interrupt=="glance": press_key(KEY_Q)
+		else:
+			if interrupt=="focus": g._notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			else: press_key(KEY_ESCAPE)
+			check(g.state==Game.State.PAUSED and not notice.visible,"pause cancels the Backspace indicator on "+interrupt)
+			press_key(KEY_ESCAPE)
+		for i in 31: g._physics_process(DT)
+		key_event(KEY_BACKSPACE,false)
+		check(g.driver==original and not notice.visible,"Backspace does not re-arm after "+interrupt)
+	key_event(KEY_BACKSPACE,true)
+	for i in 59: g._physics_process(DT)
+	check(g.driver==original and notice.visible,"Backspace waits a full second")
+	g._physics_process(DT)
+	var restarted:=g.driver
+	check(restarted!=original and not notice.visible,"a one-second Backspace hold restarts and hides the progress")
+	for i in 61: g._physics_process(DT)
+	key_event(KEY_BACKSPACE,false)
+	check(g.driver==restarted,"keeping Backspace down does not restart twice")
+
 func controls_and_speed_checks() -> void:
 	await start(4)
 	var guide:=g.hud.guide
@@ -220,7 +266,7 @@ func controls_and_speed_checks() -> void:
 	var fits:=true
 	for child in guide.get_children():
 		if child is Label and not rect.encloses(child.get_global_rect()): fits=false
-	check(fits and not g.hud.keycaps.has("G") and g.hud.keycaps.has_all(["Space","우클릭","1","2","3"]),"keyboard and mouse controls fit inside the strip")
+	check(fits and not g.hud.keycaps.has("G") and not g.hud.keycaps.has("R") and g.hud.keycaps.has_all(["Space","우클릭","1","2","3","Backspace"]),"keyboard and mouse controls fit inside the strip")
 	for pair in [[KEY_UP,KEY_W,"↑"],[KEY_DOWN,KEY_S,"↓"],[KEY_LEFT,KEY_A,"←"],[KEY_RIGHT,KEY_D,"→"]]:
 		var arrow: String=pair[2]
 		var letter:=OS.get_keycode_string(pair[1])
@@ -243,12 +289,13 @@ func controls_and_speed_checks() -> void:
 	g.toggle_pause()
 	g.toggle_pause()
 	check(guide.is_visible_in_tree() and not g.hud.help_panel.visible,"pause and resume keep the permanent strip")
+	check_restart_input()
 	for i in 300:
 		if g.state!=Game.State.DRIVING: break
 		g.simulate(DT,true,false,false,0,0)
 		await physics_frame
 	check(g.state==Game.State.DRIVING and g.driver.gear==3 and g.hud.dash.gear=="D3" and g.driver.speed>14.0,"school zone accelerates past 50.4 km/h in D3 before the crossing")
-	press_key(KEY_R)
+	hold_restart()
 	check(guide==g.hud.guide and guide.is_visible_in_tree() and g.driver.gear==1,"restart retains one controls strip and resets to D1")
 
 func run() -> void:

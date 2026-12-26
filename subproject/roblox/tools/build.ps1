@@ -57,7 +57,7 @@ try {
     if (!$UseCache) { Export-GameRoads }
     $lune = '.work/bin/lune.exe'
     if ($Check) {
-        foreach ($test in @('regression', 'guidance', 'bus', 'short', 'drive')) {
+        foreach ($test in @('regression', 'guidance', 'restart', 'hybrid', 'prompts', 'bus', 'short', 'drive')) {
             Invoke-LocalBuildTool $lune @('run', "tests/$test")
         }
         foreach ($map in @('Station','Home')) {

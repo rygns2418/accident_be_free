@@ -22,6 +22,15 @@ for _, f in fs.readDir("src") do
 	end
 end
 local chat = place:GetService("TextChatService")
+for _, key in { "Station", "Home" } do
+	local d = serde.decode("json", fs.readFile(".work/" .. key .. ".route"))
+	for _, cue in d.prompts do
+		assert(
+			cue[2] == "chime" or storage.Drive.NavigationVoice:GetAttribute(cue[2]),
+			"missing phrase " .. cue[2]
+		)
+	end
+end
 assert(not chat.ChatWindowConfiguration.Enabled and not chat.ChatInputBarConfiguration.Enabled)
 assert(
 	world.Map.Station["0000 m"].Signs["우리마트"].Face.Text.Text == "우리마트",

@@ -69,7 +69,7 @@ func check_turns() -> void:
 			check(missed("좌측 방향지시등" if test=="no indicator" else "좌측 미확인"),
 				"01 left turn rejects "+test)
 			if test=="late": check(g.recorder.checked_left,"01 looking only mid-turn still records the late input")
-	press_key(KEY_R)
+	hold_restart()
 	await physics_frame
 	check(g.short_rules.turn_side==0 and not g.short_rules.side_checked(-1) and g.driver.turn_signal==0
 		and g.report.is_empty(),"retry clears turn, view and signal")

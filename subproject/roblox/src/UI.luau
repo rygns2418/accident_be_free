@@ -3,6 +3,9 @@ local Catalog = require(script.Parent.Catalog)
 local Road = require(script.Parent.Road)
 local Mirror = require(script.Parent.Mirror)
 local Navigator = require(script.Parent.Navigator)
+local Instruments = require(script.Parent.Instruments)
+local Rules = require(script.Parent.Rules)
+local Lessons = require(script.Parent.Lessons)
 local UI = {}
 UI.__index = UI
 local C = Color3.fromHex
@@ -17,39 +20,10 @@ local function textPanel(parent, x, y, w, h, content, size, col)
 	return msg
 end
 
-local function mapView(parent, d, x, y, w, h)
-	local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
-	for _, p in d.points do
-		minX, maxX = math.min(minX, p[2]), math.max(maxX, p[2])
-		minZ, maxZ = math.min(minZ, p[4]), math.max(maxZ, p[4])
-	end
-	local scale = math.min((w - 16) / (maxX - minX), (h - 16) / (maxZ - minZ))
-	local function xy(px, pz)
-		return x + w * 0.5 + scale * (px - 0.5 * (minX + maxX)),
-			y + h * 0.5 + scale * (pz - 0.5 * (minZ + maxZ))
-	end
-	local lx, ly = xy(d.start[1], d.start[3])
-	for n = 1, math.ceil(d.length / 36) do
-		local p = d.points[math.min(1 + n * 36, #d.points)]
-		local tx, ty = xy(p[2], p[4])
-		W.lineSegment(parent, lx, ly, tx, ty, 3.6, W.mint)
-		lx, ly = tx, ty
-	end
-	for i, p in { d.start, d.goal } do
-		local ax, ay = xy(p[1], p[3])
-		W.box(parent, ax - 6, ay - 6, 12, 12, if i == 1 then W.white else W.yellow, 6)
-		W.box(parent, ax - 2, ay - 2, 4, 4, W.panel, 2)
-	end
-	local dot = W.box(parent, 0, 0, 12, 12, W.mint, 6)
-	W.border(dot, W.white, 2)
-	return function(p)
-		local a, b = xy(p.x, p.z)
-		dot.Position = UDim2.fromOffset(a - 6, b - 6)
-	end
-end
+local mapView = require(script.Parent.Overview)
 
 function UI.new(player, action, hold, touch)
-	local self = setmetatable({ action = action, hold = hold, touch = touch }, UI)
+	local self = setmetatable({ action = action, hold = hold, touch = touch, voiceEnabled = true }, UI)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "AccidentBefree"
 	gui.ResetOnSpawn = false
@@ -268,7 +242,7 @@ function UI:pedals(p)
 			{ 22, 519, 96, 92, "◀", "A" },
 			{ 130, 519, 96, 92, "▶", "D" },
 			{ 1059, 508, 90, 110, "제동", "S" },
-			{ 1160, 474, 98, 144, "가속", "W" },
+			{ 1160, 508, 98, 110, "가속", "W" },
 			{ 1059, 626, 199, 73, "급제동", "Space" },
 			{ 22, 431, 204, 65, "왼쪽", "Q" },
 			{ 1059, 427, 199, 65, "오른쪽", "E" },
@@ -292,6 +266,7 @@ function UI:pedals(p)
 			17
 		)
 		local side = if item[1] > 640 then 1 else 0
+		b.Name = "Pedal_" .. key
 		W.pin(b, side, 1, item[1] + (item[3] - 1280) * side, item[2] + item[4] - 720)
 		W.border(b, W.sub)
 		b.BackgroundTransparency = 0.13
@@ -320,16 +295,28 @@ function UI:onRoad(d, practice)
 	end)
 	local tag = panel(p, 30, 179, 428, 36)
 	self.street = W.label(tag, 15, 0, 398, 36, "", 15, W.sub, nil, false)
-	local actions = panel(p, 995, 72, 255, 59)
+	local actions = panel(p, 995, 72, 318, 59)
 	W.btn(actions, 6, 6, 80, 47, if self.touch then "시점" else "C 시점", function()
 		act("view")
 	end, nil, nil, 16)
-	W.btn(actions, 92, 6, 69, 47, if self.touch then "다시" else "R 다시", function()
-		act("reset")
-	end, nil, nil, 16)
-	W.btn(actions, 167, 6, 82, 47, if self.touch then "정지" else "P 정지", function()
+	W.btn(actions, 92, 6, 96, 47, if self.touch then "일시정지" else "P 일시정지", function()
 		act("pause")
-	end, nil, nil, 16)
+	end, nil, nil, 15)
+	self.restartButton = W.btn(actions, 194, 6, 118, 47, "재시작 1초", nil, W.inactive, W.sub, 15)
+	self.restartFill = W.box(self.restartButton, 7, 40, 0, 4, W.yellow, 2)
+	if d.length then
+		self.street.Size = UDim2.fromOffset(320, 36)
+		local voice
+		local function refresh()
+			voice.Text = if self.voiceEnabled then "음성 켬" else "음성 끔"
+			voice.TextColor3 = if self.voiceEnabled then W.mint else W.sub
+		end
+		voice = W.btn(tag, 342, 3, 80, 30, "", function()
+			self.voiceEnabled = not self.voiceEnabled
+			refresh()
+		end, W.inactive, W.text, 13)
+		refresh()
+	end
 	local meter = panel(p, 1034, 141, 216, 78)
 	self.clock = W.label(meter, 16, 10, 178, 25, "", 15, W.sub)
 	self.range = W.label(meter, 16, 36, 165, 32, "", 21, W.text)
@@ -390,8 +377,8 @@ function UI:onRoad(d, practice)
 			51,
 			"↑ 가속    ↓ 제동·후진    ← → 조향    Q E 좌우 확인    Z X 깜빡이    F 비상등    Space 급제동    C 시점    "
 				.. (if d.length then "M 지도    " else "")
-				.. "P 정지    B 메뉴",
-			17,
+				.. "P 일시정지    Backspace 1초 재시작",
+			15,
 			W.text
 		)
 		line.Name = "DrivingKeys"
@@ -399,17 +386,33 @@ function UI:onRoad(d, practice)
 		line.TextWrapped = true
 	end
 	self:layout()
-	self.tip = W.pin(panel(p, 0, 0, 598, 50), 0.5, 1, 0, if self.touch then -134 else -181)
-	self.tipText = W.mid(self.tip, 10, 1, 578, 48, "", 16, W.text, false)
+	self.compact = W.pin(panel(p, 0, 0, 164, 53), 0, 1, 19, -68)
+	self.compactGear = W.mid(self.compact, 5, 0, 43, 53, "", 16, W.mint)
+	self.compactSpeed = W.right(self.compact, 48, 0, 63, 53, "", 32, W.white)
+	W.label(self.compact, 117, 3, 44, 50, "km/h", 10, W.sub)
+	self.compact.Visible = false
+	-- At the narrowest supported layout (992 units), leave both pedal banks clear.
+	local tipWidth = if self.touch then 520 else 598
+	self.tip = panel(p, 0, 0, tipWidth, 50)
+	self.tipText = W.mid(self.tip, 10, 1, tipWidth - 20, 48, "", 16, W.text, false)
 	self.tipText.TextWrapped = true
 	self.tipMsg = desc.tip
 end
 
-function UI:draw(g, d, mode, replay)
+function UI:restartProgress(fraction)
+	if not self.restartButton then
+		return
+	end
+	self.restartFill.Size = UDim2.fromOffset(104 * fraction, 4)
+	self.restartButton.Text = if fraction > 0 then "놓으면 취소" else "재시작 1초"
+	self.restartButton.TextColor3 = if fraction > 0 then W.yellow else W.sub
+end
+
+function UI:draw(g, d, mode, replay, own)
 	local p, s = g.p, g.state
 	local speed = math.round(math.abs(p.speed) * 3.6)
 	self.speed.Text = tostring(speed)
-	self.speed.TextColor3 = if d.length and speed > g.limit + 5 then W.error else W.white
+	self.speed.TextColor3 = if d.length and speed > g.limit + Rules.speedBuffer then W.error else W.white
 	self.gear.Text = if p.speed < 0 then "R" else "D" .. p.gear
 	local blink = p.blink < 0.41
 	self.blinkL.TextColor3 = if (p.hazard or p.signal == -1) and blink then W.mint else W.line
@@ -418,12 +421,34 @@ function UI:draw(g, d, mode, replay)
 	self.gaugeFill.BackgroundColor3 = if p.power < 0 then W.mint else W.white
 	local eye = if math.abs(p.look) > 0.055 then 1 else mode
 	local camera = ({ "운전석", "후방 추적", "탑뷰" })[eye]
+	local check, checkHint = Lessons.rightCheck(g, d)
+	if own and own.cluster then
+		own.instruments = own.instruments or Instruments.new(own.cluster)
+		own.instruments:update(
+			p,
+			self.speed.Text,
+			self.speed.TextColor3,
+			self.gear.Text,
+			self.blinkL.TextColor3,
+			self.blinkR.TextColor3,
+			check
+		)
+	end
+	local cockpit = eye == 1 and own and own.cluster and not self.touch and not replay
+	self.dash.Visible = not cockpit
+	self.compact.Visible = cockpit
+			and (math.abs(p.look) >= 0.055 or math.abs(p.angle * 14.6) >= 0.44 or self.gui.AbsoluteSize.Y < 570)
+		or false
+	self.compactGear.Text = self.gear.Text
+	self.compactSpeed.Text, self.compactSpeed.TextColor3 = self.speed.Text, self.speed.TextColor3
+	-- Keep instructions below the physical instruments, or just above the HUD.
+	W.pin(self.tip, 0.5, 1, 0, if self.touch then -134 elseif cockpit then -68 else -181)
 	if self.eye ~= eye or self.dash ~= self.activeDash then
 		self.eye, self.activeDash = eye, self.dash
-		if not self.touch and eye ~= 1 then
+		if not self.touch then
 			W.pin(self.dash, 0, 1, 19, -68)
 		else
-			W.pin(self.dash, 0.5, 1, 0, if self.touch then -21 else -68)
+			W.pin(self.dash, 0.5, 1, 30, -21)
 		end
 	end
 	local t = math.floor(g.t)
@@ -441,10 +466,10 @@ function UI:draw(g, d, mode, replay)
 		b.line.Size = UDim2.fromOffset(133 * time / 4, 3)
 	end
 	local msg = if g.t < 4.2 then self.tipMsg else nil
-	self.navigator:update(g)
+	self.navigator:update(g, own)
 	local nav = self.navigator.route
 	if d.length then
-		self.street.Text = d.roads[Road.index(d.roads, p.s)][2]
+		self.street.Text = nav.laneHint
 		self.limit.Text = tostring(g.limit)
 		self.range.Text = string.format("%.2f km", math.max(0, d.length - p.s) / 1000)
 		if self.map.Visible then
@@ -461,12 +486,27 @@ function UI:draw(g, d, mode, replay)
 			end
 			self.marker(p)
 		end
-		if d.length - p.s < 23 then
+		local upcoming = d.zones[Road.index(d.zones, p.s) + 1]
+		local warning = upcoming and upcoming[2] < g.limit and upcoming[1] - p.s <= math.max(45, p.speed * 6)
+		self.clock.Text = if warning
+			then string.format("%d m 앞  %d", math.ceil(upcoming[1] - p.s), upcoming[2])
+			else if g.practice then "주행연습" else "자유모드"
+		self.clock.TextColor3 = if warning then W.yellow else W.sub
+		if p.off > 0 then
+			msg = "경로를 벗어났습니다. 주행 방향과 차로를 확인하세요."
+		elseif d.length - p.s < 23 then
 			msg = "민트색 구역 안에서 정차하세요."
 		elseif g.practice and p.over > 0.2 then
-			msg = "제한속도를 확인하고 속도를 줄이세요."
+			msg = string.format(
+				"제한속도 %d km/h   ·   %.1f초 안에 감속하세요.",
+				g.limit,
+				math.max(0, Rules.overSeconds - p.over)
+			)
 		elseif g.practice and p.slow > 5 then
-			msg = "주변을 확인하고 교통 흐름에 맞춰 가속하세요."
+			msg = string.format(
+				"주변 확인 후 교통 흐름에 맞춰 가속하세요.   %.1f초",
+				math.max(0, Rules.slowSeconds - p.slow)
+			)
 		elseif g.practice and nav.distance < 50 and nav.action == "우회전" then
 			msg = "X  우측 깜빡이     Q · E  양쪽 확인"
 		elseif g.practice and nav.distance < 36 and nav.action == "좌회전" then
@@ -477,8 +517,8 @@ function UI:draw(g, d, mode, replay)
 		local hint = "민트색 구역까지 주행"
 		if d.key == "ThirdLane" and not s.used then
 			local brake = if self.touch then "제동" else "↓ 제동"
-			hint = if not s.seen
-				then "오른쪽 차량 확인   ·   E"
+			hint = if checkHint
+				then checkHint
 				elseif not s.passed then "전방 간격 확인   ·   " .. brake
 				else "X 깜빡이   ·   3차로 진입"
 		elseif d.key == "Ramp" then
@@ -503,7 +543,7 @@ function UI:draw(g, d, mode, replay)
 	end
 	self.tip.Visible = msg ~= nil
 	self.tipText.Text = msg or ""
-	self.mirror:draw(g, d)
+	self.mirror:draw(g, d, check ~= nil)
 end
 
 function UI:modal(g, kind)
@@ -579,7 +619,7 @@ function UI:modal(g, kind)
 	else
 		btn(32, 244, 250, "4초 전부터   T", "rewind", true)
 	end
-	btn(293, 244, 249, "다시 시작   R", "reset")
+	btn(293, 244, 249, "다시 시작", "reset")
 	if pause then
 		btn(32, 307, 250, "4초 전부터   T", "rewind")
 	else

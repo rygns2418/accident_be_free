@@ -233,6 +233,13 @@ local function source()
 			scriptFile("ModuleScript", code, name, "src/" .. file)
 		end
 	end
+	-- Share the original offline script's fixed Korean lines, never recorded audio.
+	local lines = fs.readFile("../../tools/byeongjeom_navigation.ps1")
+	for key, phrase in lines:gmatch('%s+(%w+) = "([^"\r\n]+)"') do
+		if phrase:sub(-1) == "." then
+			code.NavigationVoice:SetAttribute(key, phrase)
+		end
+	end
 	if test then
 		scriptFile("Script", server, "PortTest", "tests/Studio.server.luau")
 		local run = starter:FindFirstChild("AccidentBefree")

@@ -397,17 +397,19 @@ const GUIDE_COLUMNS := [
 	[276, ["← →","좌우 조향"], ["Z X","방향지시등"]],
 	[440, ["Space","급제동"], ["F","비상등"]],
 	[604, ["Q E","좌우 확인"], ["우클릭","드래그로 보기"]],
-	[800, ["C","시점 전환"], ["1 2 3","시점 선택"]],
-	[984, ["M","경로 지도"], ["H","경적"]],
-	[1131, ["Esc","일시정지"], ["R","재시작"]],
+	[790, ["C","시점 전환"], ["1 2 3","시점 선택"]],
+	[962, ["M","경로 지도"], ["H","경적"]],
+	[1086, ["Esc","일시정지"], ["Backspace","1초 재시작"]],
 ]
 const KEYCAP_NAMES := {
 	KEY_UP:"↑", KEY_DOWN:"↓", KEY_LEFT:"←", KEY_RIGHT:"→",
 	KEY_W:"↑", KEY_S:"↓", KEY_A:"←", KEY_D:"→",
-	KEY_ESCAPE:"Esc", KEY_P:"Esc",
+	KEY_ESCAPE:"Esc", KEY_P:"Esc", KEY_BACKSPACE:"Backspace",
 }
 var guide: ColorRect
 var guide_hint: Label
+var restart_notice: ColorRect
+var restart_bar: ColorRect
 var keycaps := {}
 var held_keys := {}
 var key_idle := style(Color("#243947"))
@@ -441,6 +443,14 @@ func make_guide() -> void:
 				keycaps[caption] = cap
 				x += width+4
 			label(guide,entry[1],Vector2(x+4,y),Vector2(0,26),16,Color("#d7e4eb"),true)
+	restart_notice = plate(guide,Vector2(1020,-54),Vector2(244,44),Color("#0b1721"))
+	label(restart_notice,"재시작 중  ·  놓으면 취소",Vector2(0,0),Vector2(244,40),18,WHITE,true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	restart_bar = plate(restart_notice,Vector2(0,40),Vector2(0,4),MINT)
+	restart_notice.hide()
+
+func set_restart_progress(fraction: float) -> void:
+	restart_notice.visible = fraction > 0
+	restart_bar.size.x = restart_notice.size.x * fraction
 
 func set_keycap(caption: String, pressed: bool) -> void:
 	if not keycaps.has(caption): return
@@ -567,7 +577,7 @@ func pin(node: Control, anchor: Vector2, at: Vector2) -> void:
 	node.offset_right = at.x+dims.x
 	node.offset_bottom = at.y+dims.y
 
-const CONTROLS := "↑   가속        ↓   제동 · 정차 후 후진        ← / →   좌우 조향        Space   급제동 · 정차 유지\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등       H   경적       C / 1~3   시점       M   경로 지도       R   재시작       Esc / P   일시정지"
+const CONTROLS := "↑   가속        ↓   제동 · 정차 후 후진        ← / →   좌우 조향        Space   급제동 · 정차 유지\nQ / E   좌우 확인          마우스 오른쪽 드래그   자유 시점        Z / X   좌우 방향지시등\nF   비상등    H   경적    C / 1~3   시점    M   경로 지도    Backspace 1초   재시작    Esc / P   일시정지"
 
 func wrapped(parent: Control,wording: String,at: Vector2,dims: Vector2,px: int,tint:=MUTED) -> Label:
 	var v:=label(parent,"",at,dims,px,tint)
@@ -1069,7 +1079,7 @@ func report_card(data: Dictionary,rec) -> void:
 	if rec.can_resume:
 		button(card,"T   직전부터 운전",Vector2(278,530),Vector2(224,46),rewind_requested.emit)
 	elif ok:
-		button(card,"R   다시 주행",Vector2(278,530),Vector2(224,46),retry_pressed.emit)
+		button(card,"다시 주행",Vector2(278,530),Vector2(224,46),retry_pressed.emit)
 
 func show_replay(rec) -> void:
 	clear()

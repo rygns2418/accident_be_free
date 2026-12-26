@@ -62,12 +62,17 @@ pwsh -NoProfile -File .\tools\studio-test.ps1 -Quick
 | 운전 감각, 차로와 충돌, 평가 | [Driver](src/Driver.luau), [Road](src/Road.luau), [Session](src/Session.luau), [Rules](src/Rules.luau) |
 | 신호와 교통, 급제동, 교차 차량, 보행자 | [Traffic](src/Traffic.luau), [View](src/View.luau) |
 | 코스 이름, 메뉴, 키 입력 | [Catalog](src/Catalog.luau), [UI](src/UI.luau), [Start](src/Start.client.luau) |
-| 다음 안내 지점, 실시간 지도 | [Guidance](src/Guidance.luau), [Navigator](src/Navigator.luau) |
-| 실내, 자동차, 거울, 효과음 | [Models](src/Models.luau), [Mirror](src/Mirror.luau), [Sound](src/Sound.luau) |
+| 다음 안내 지점, 실시간 지도, 전체 지도 | [Guidance](src/Guidance.luau), [Navigator](src/Navigator.luau), [Overview](src/Overview.luau) |
+| 안내 문구, 시점, 음성 | [원본 문구](../../tools/byeongjeom_navigation.ps1), [Prompts](src/Prompts.luau), [NavigationVoice](src/NavigationVoice.luau) |
+| 실내, 계기판, 거울, 효과음 | [Models](src/Models.luau), [Instruments](src/Instruments.luau), [Mirror](src/Mirror.luau), [Sound](src/Sound.luau) |
+
+빌더가 원본 문구를 읽어 `NavigationVoice`의 문자열 속성에 넣습니다. 한국어 음성은 [AudioTextToSpeech](https://create.roblox.com/docs/reference/engine/classes/AudioTextToSpeech)로 다음 문장만 미리 불러옵니다. 지점 통과 후 늦게 준비된 안내는 건너뜁니다. 기기나 서비스 상태로 음성이 재생되지 않아도 화면 안내와 주행은 계속됩니다.
 
 Studio에서 `ReplicatedStorage → Drive → Sound`를 선택하면 문자열 속성을 추가할 수 있습니다. `Road`, `Motor`, `Relay`, `Impact`, `Horn`에 본인이 사용 권한이 있고 해당 게임에 허용된 소리의 `rbxassetid://숫자`를 넣으면 각 기본 효과음을 교체합니다. 사용자 지정 소리는 게시 전 해당 게임에서 권한과 재생 여부를 확인하세요.
 
 ## 로컬 검증이 확인하는 범위
+
+- [재시작 검사](tests/restart.luau)는 짧은 누름과 취소, [하이브리드 검사](tests/hybrid.luau)는 회생제동과 배터리 충전량 복원, [안내 검사](tests/prompts.luau)는 양방향 코스의 속도별 발화 지점과 중간 출발·되감기를 확인합니다.
 
 - [회귀 검사](tests/regression.luau)는 25cm 간격으로 중심 경로를 확인하고, 방향지시등 자동 해제, 좌우 확인 유효 시간, 후진, 스쿨존 가속, 빨간불, 제한속도 여유, 버스전용차로 침범, 되감기와 중간 출발을 검사합니다.
 - [내비게이션 검사](tests/guidance.luau)는 8개 맵의 출발점부터 도착점까지 3m 간격으로 차량 위치와 경로를 대조하고, 안내 전환 지점과 이전 위치 복귀를 확인합니다. Studio에서는 첫 화면의 경로 표시와 주행 중 안내 문구의 잘림 및 겹침도 검사합니다.

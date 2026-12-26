@@ -9,53 +9,62 @@ local function branch(lines, x1, z1, x2, z2)
 	table.insert(lines, { x1, z1, x2, z2 })
 end
 
-local function courseBranches(d, lines)
-	local turns, signals = {}, {}
-	for _, turn in d.turns do
-		turns[turn[3]] = true
+-- Reduce a continuous strip of lines at the scale of its display. The fifth
+-- field (road width or start distance) stays attached to the start vertex.
+local function simplify(lines, out, first, last, tolerance2)
+	local a, b = lines[first], lines[last]
+	if first == last then
+		table.insert(out, a)
+		return
 	end
-	for _, light in d.lights do
-		signals[light.at] = #light.cross > 0
-	end
-	for _, j in d.junctions do
-		-- A pedestrian signal alone doesn't imply a cross street. At a
-		-- turn, take the approach bearing before the road starts curving.
-		if signals[j] == false and not turns[j] then
-			continue
-		end
-		local x, _, z, yaw = Road.frame(d.points, j - 16)
-		local a, b = math.cos(yaw), math.sin(yaw)
-		x, z = x + b * 17, z - a * 17
-		branch(lines, x - 53 * a, z - 53 * b, x + 53 * a, z + 53 * b)
-		if turns[j] and j ~= d.markers[1] then
-			branch(lines, x, z, x + 54 * b, z - 54 * a)
+	local dx, dz = b[3] - a[1], b[4] - a[2]
+	local length2 = math.max(dx * dx + dz * dz, 1e-6)
+	local worst, split = tolerance2, nil
+	for i = first, last - 1 do
+		local rx, rz = lines[i][3] - a[1], lines[i][4] - a[2]
+		local f = math.clamp((rx * dx + rz * dz) / length2, 0, 1)
+		local error2 = (rx - f * dx) ^ 2 + (rz - f * dz) ^ 2
+		if error2 > worst then
+			worst, split = error2, i
 		end
 	end
-	-- These three secondary roads are baked into the traffic tracks.
-	-- Use their final active indicator stretch, not the extrapolated track
-	-- after cars have despawned or the long shared approach.
-	local wanted = { slip = true, exit = true, surface = true }
-	for _, spec in d.fleet do
-		if not wanted[spec.role] then
-			continue
-		end
-		wanted[spec.role] = nil
-		local track = d.tracks[spec.path]
-		local last = #track
-		while last > 1 and track[last][5] == 0 do
-			last -= 1
-		end
-		local first = last
-		while first > 1 and track[first - 1][6] ~= 0 and track[first - 1][5] == 1 do
-			first -= 1
-		end
-		local finish = track[last][1]
-		for s = track[first][1], finish - 0.01, 7 do
-			local x, _, z = Road.sample(track, s)
-			local tx, _, tz = Road.sample(track, math.min(finish, s + 7))
-			branch(lines, x, z, tx, tz)
+	if split then
+		simplify(lines, out, first, split, tolerance2)
+		simplify(lines, out, split + 1, last, tolerance2)
+	else
+		table.insert(out, { a[1], a[2], b[3], b[4], a[5] })
+	end
+end
+
+function Guidance.strip(lines, tolerance)
+	local out = {}
+	if #lines > 0 then
+		simplify(lines, out, 1, #lines, tolerance ^ 2)
+	end
+	return out
+end
+
+-- A signal is not always a side road. Use the actual exported map windows
+-- and re-evaluate only when a boundary is crossed (including replay seeks).
+local function visibleRoads(self)
+	if self.windowStart and self.s >= self.windowStart and self.s < self.windowEnd then
+		return
+	end
+	local lo, hi = -math.huge, math.huge
+	table.clear(self.branches)
+	for _, group in self.groups do
+		if self.s < group[1] then
+			hi = math.min(hi, group[1])
+		elseif self.s >= group[2] then
+			lo = math.max(lo, group[2])
+		else
+			lo, hi = math.max(lo, group[1]), math.min(hi, group[2])
+			for _, piece in group[3] do
+				table.insert(self.branches, piece)
+			end
 		end
 	end
+	self.windowStart, self.windowEnd = lo, hi
 end
 
 local function shortPath(d, lines)
@@ -77,13 +86,12 @@ local function shortPath(d, lines)
 		if d.key ~= "Alley" then
 			branch(lines, x, z, x, gz - 53)
 		end
-		if d.key == "ThirdLane" then
-			-- Move into the lane used by Lessons.blue while the separator is
-			-- still dashed. This is a map path, not an instruction to cut in.
-			for i = 0, 12 do
-				add(Road.lerp(x, 4.28, Road.smooth(0, 12, i)), 58 - i * 2)
-			end
-			x = 4.28
+		if d.changeLane then
+			-- HUD.route_points draws the change over this dashed segment.
+			-- The lesson itself still decides when the player has merged.
+			add(x, 68)
+			x = d.changeLane[1]
+			add(x, 54)
 		end
 		-- Tangent arc from the approach lane to the outbound goal lane,
 		-- matching the drivable right-turn radius in the short scenarios.
@@ -100,8 +108,15 @@ end
 function Guidance.new(d)
 	local self = setmetatable({ d = d, branches = {}, s = 0 }, Guidance)
 	if d.length then
-		self.path = d.points
-		courseBranches(d, self.branches)
+		self.path = d.mapPath or d.points
+		self.groups = {}
+		for _, road in d.mapRoads do
+			local lines = Guidance.strip(road[3], 0.1)
+			if #lines > 0 then
+				table.insert(self.groups, { road[1], road[2], lines })
+			end
+		end
+		visibleRoads(self)
 	else
 		self.path = shortPath(d, self.branches)
 	end
@@ -116,6 +131,7 @@ end
 
 function Guidance:update(p, state)
 	local d = self.d
+	self.nextSymbol, self.nextAction, self.nextPlace, self.nextDistance = nil, nil, nil, nil
 	if d.length or d.ramp then
 		self.s = math.clamp(p.s, 0, self.length)
 	else
@@ -124,10 +140,20 @@ function Guidance:update(p, state)
 		self.s = Road.project(self.path, 0, p.x, p.z, #self.path)
 	end
 	if d.length then
-		local cue = d.signs[Road.index(d.signs, self.s)]
+		visibleRoads(self)
+		local index = Road.index(d.signs, self.s)
+		local cue, following = d.signs[index], d.signs[index + 1]
+		self.laneHint = d.roads[Road.index(d.roads, self.s)][2]
 		self.symbol, self.place = cue[4], cue[2]
 		self.action = if self.symbol == "P" then "정차" else cue[3]
 		self.distance = math.max(0, cue[5] - self.s)
+		if following then
+			self.nextSymbol, self.nextPlace = following[4], following[2]
+			self.nextAction = if self.nextSymbol == "P" then "정차" else following[3]
+			-- Measured from the current maneuver, not from the moving car.
+			-- Two instructions may describe the same fork.
+			self.nextDistance = math.max(0, following[5] - cue[5])
+		end
 		return
 	end
 	local aligned = math.abs(p.z - d.goal[3]) < 2.6
@@ -137,16 +163,23 @@ function Guidance:update(p, state)
 		self.symbol, self.action = "↗", "본선 합류"
 		self.distance = math.max(0, d.yieldAt - self.s - halfLength)
 		self.place = if math.round(self.distance) <= 3 then "본선 차량 주의" else "양보선까지"
-	elseif d.key == "ThirdLane" and not state.used then
+	elseif d.changeLane and not state.used then
 		self.symbol, self.action, self.place = "↗", "차로 변경", "3차로 진입"
-		self.distance = math.max(0, p.z - 22)
+		self.distance = math.max(0, p.z - d.changeLane[2])
+		self.nextSymbol, self.nextAction, self.nextPlace = "→", "우회전", "교차로"
+		self.nextDistance = d.changeLane[2] - (d.crossZ + 4.9)
+	elseif d.stopZ and not state.stopped and not state.entered then
+		self.symbol, self.action, self.place = "!", "일시정지", "정지선까지"
+		self.distance = math.max(0, p.z - halfLength - d.stopZ)
+		self.nextSymbol, self.nextAction, self.nextPlace = "→", "우회전", "교차로"
+		self.nextDistance = d.stopZ - d.south
 	elseif #d.entry > 0 and not joined then
 		self.symbol, self.action, self.place = "→", "우회전", "교차로까지"
 		local target = d.crossZ + 4.9
 		if d.key == "Alley" then
 			self.place, target = "정지선까지", 6.2 + halfLength
-		elseif d.key == "Crossing" then
-			target = d.goal[3] + 1.75 + halfLength
+		elseif d.south then
+			target = d.south + halfLength
 		end
 		self.distance = math.max(0, p.z - target)
 		if self.distance <= 0.2 then
